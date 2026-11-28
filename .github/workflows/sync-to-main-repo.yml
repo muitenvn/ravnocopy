@@ -108,16 +108,18 @@ jobs:
           mkdir -p .github/workflows scripts docs
           cp ../src/scripts/sever-ravno-workflow.yml .github/workflows/hunt-servers.yml
           cp ../src/scripts/hunt_bypass_servers.py scripts/hunt_bypass_servers.py
+          cp ../src/scripts/sever-ravno-gamepad-workflow.yml .github/workflows/update-gamepad-layouts.yml
+          cp ../src/scripts/build_gamepad_layouts.py scripts/build_gamepad_layouts.py
 
           if [ ! -f "docs/servers.json" ] && [ -f "../src/docs/servers.json" ]; then
             cp ../src/docs/servers.json docs/servers.json
           fi
 
           if [ ! -f "README.md" ]; then
-            printf '# Ravno Servers\n\nAuto-updated Bypass server catalog for Ravno (`docs/servers.json`).\n' > README.md
+            printf '# Ravno Servers\n\nAuto-updated Bypass server catalog (`docs/servers.json`) and smart gamepad layouts (`docs/gamepad-layouts.json`) for Ravno.\n' > README.md
           fi
 
-          git add .github/workflows/hunt-servers.yml scripts/hunt_bypass_servers.py
+          git add .github/workflows/hunt-servers.yml scripts/hunt_bypass_servers.py .github/workflows/update-gamepad-layouts.yml scripts/build_gamepad_layouts.py
           if [ -f "docs/servers.json" ]; then
             git add docs/servers.json
           fi
@@ -130,7 +132,7 @@ jobs:
             exit 0
           fi
 
-          git commit -m "sync: update server hunter (${GITHUB_SHA::7})"
+          git commit -m "sync: update server & gamepad workflows (${GITHUB_SHA::7})"
           git push -u origin "HEAD:${TARGET_BRANCH}"
           echo "Synced successfully to muitenvn/sever-ravno (branch: ${TARGET_BRANCH})"
 

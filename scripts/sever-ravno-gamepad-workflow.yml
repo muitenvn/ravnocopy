@@ -1,0 +1,118 @@
+name: Auto Update Ravno Gamepad Layouts
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - '.github/workflows/update-gamepad-layouts.yml'
+      - 'scripts/build_gamepad_layouts.py'
+  workflow_dispatch:
+    inputs:
+      max_ai_games:
+        description: 'Số game tối đa gọi AI tối ưu mỗi lần chạy (mặc định 30)'
+        required: false
+        default: '30'
+      refresh_ai:
+        description: 'Làm mới lại các game đã có hồ sơ AI (true/false)'
+        required: false
+        default: 'false'
+      dry_run:
+        description: 'Chạy thử không lưu file (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+  models: read
+
+concurrency:
+  group: update-ravno-gamepad-layouts
+  cancel-in-progress: true
+
+jobs:
+  build_layouts:
+    if: github.repository == 'muitenvn/sever-ravno'
+    name: Update Smart Gamepad Layouts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout sever-ravno
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          fetch-depth: 1
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Self-test gamepad layout builder
+        run: python3 scripts/build_gamepad_layouts.py --self-test
+
+      - name: Build & Validate Smart Gamepad Layouts
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_MAX_AI: ${{ github.event.inputs.max_ai_games || '30' }}
+          INPUT_REFRESH_AI: ${{ github.event.inputs.refresh_ai || 'false' }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          MAX_AI="${INPUT_MAX_AI:-30}"
+          if ! [[ "$MAX_AI" =~ ^[0-9]+$ ]]; then
+            MAX_AI=30
+          fi
+          if [ "$MAX_AI" -gt 80 ]; then
+            MAX_AI=80
+          fi
+          EXTRA_ARGS=""
+          if [ "$INPUT_REFRESH_AI" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --refresh-ai"
+          fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+          fi
+          python3 scripts/build_gamepad_layouts.py \
+            --output docs/gamepad-layouts.json \
+            --max-ai-games "$MAX_AI" \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            $EXTRA_ARGS
+
+      - name: Validate Output JSON Schema
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          python3 -c '
+          import json
+          with open("docs/gamepad-layouts.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          assert data.get("schemaVersion") == 1, "Invalid schemaVersion"
+          games = data.get("games", [])
+          assert isinstance(games, list) and len(games) > 0, "Empty games list"
+          essential = {"btn_menu", "btn_view", "btn_xbox", "left_stick", "abxy"}
+          for g in games:
+              for h in g.get("hiddenButtons", []):
+                  assert h not in essential, f"Essential button hidden: {h}"
+              for k, v in g.get("scales", {}).items():
+                  assert 0.75 <= float(v) <= 1.40, f"Scale out of range: {k}={v}"
+          print(f"Validated docs/gamepad-layouts.json cleanly: {len(games)} profiles.")
+          '
+
+      - name: Commit & Push Updated Gamepad Layouts
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          if [ -z "$(git status --porcelain docs/gamepad-layouts.json)" ]; then
+            echo "No changes to docs/gamepad-layouts.json; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/gamepad-layouts.json
+          COUNT=$(python3 -c 'import json; print(len(json.load(open("docs/gamepad-layouts.json"))["games"]))')
+          git commit -m "chore(gamepad): update ${COUNT} smart gamepad layouts"
+          git pull --rebase --autostash origin "${{ github.event.repository.default_branch || 'main' }}" || true
+          git push origin "HEAD:${{ github.event.repository.default_branch || 'main' }}"
