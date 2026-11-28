@@ -18,13 +18,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -39,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +67,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +84,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.cloudplay.RemotePadTvServer
 import com.example.data.AppLanguage
@@ -294,9 +305,12 @@ fun AdaptivePopupFrame(
         properties = DialogProperties(
             dismissOnBackPress = dismissOnBackPress,
             dismissOnClickOutside = dismissOnClickOutside,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
+        ConfigureFullScreenDialogWindow(clearSystemDim = scrimColor != Color.Transparent)
+
         GamepadSurfaceController(
             enabled = true,
             defaultFocusRequester = activeDefaultFocus,
@@ -305,14 +319,15 @@ fun AdaptivePopupFrame(
             onPreviousTab = onPreviousTab,
             onNextTab = onNextTab,
             onBackPress = onBackPress,
-            onSecondaryY = onSecondaryY
+            onSecondaryY = onSecondaryY,
+            modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (scrimColor != Color.Transparent) {
+                if (scrimColor != Color.Transparent || dismissOnClickOutside) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(scrimColor)
+                            .then(if (scrimColor != Color.Transparent) Modifier.background(scrimColor) else Modifier)
                             .then(
                                 if (dismissOnClickOutside) {
                                     Modifier.pointerInput(onDismissRequest) {
@@ -336,7 +351,7 @@ fun AdaptivePopupFrame(
                                 }
                             }
                         }
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                        .symmetricSafeDialogPadding(),
                     contentAlignment = Alignment.Center
                 ) {
                     val density = LocalDensity.current
@@ -358,16 +373,24 @@ fun AdaptivePopupFrame(
                     val cardWidthFraction = if (useTwoColumnLayout) wideWidthFraction else portraitWidthFraction
                     val cardMaxHeight = winH * (if (useTwoColumnLayout) wideMaxHeightFraction else portraitMaxHeightFraction)
                     val resolvedMaxWidth = maxCardWidth?.invoke(scope)
+                    val targetCardWidth = if (resolvedMaxWidth != null) {
+                        minOf(winW * cardWidthFraction, resolvedMaxWidth)
+                    } else {
+                        winW * cardWidthFraction
+                    }
                     val resolvedCorner = cardCornerOverride?.invoke(scope) ?: scope.cardCorner
                     val resolvedPadOuter = outerPaddingOverride?.invoke(scope) ?: scope.padOuter
 
                     Card(
                         modifier = modifier
-                            .fillMaxWidth(cardWidthFraction)
-                            .then(if (resolvedMaxWidth != null) Modifier.widthIn(max = resolvedMaxWidth) else Modifier)
+                            .width(targetCardWidth)
                             .heightIn(max = cardMaxHeight)
                             .border(scope.borderThin, borderColor, RoundedCornerShape(resolvedCorner))
-                            .then(if (scrimColor != Color.Transparent) Modifier.pointerInput(Unit) {} else Modifier)
+                            .then(
+                                if (dismissOnClickOutside) {
+                                    Modifier.pointerInput(Unit) { detectTapGestures {} }
+                                } else Modifier
+                            )
                             .then(
                                 if (!dialogTestTag.isNullOrBlank()) Modifier.testTag(dialogTestTag)
                                 else Modifier
@@ -388,6 +411,71 @@ fun AdaptivePopupFrame(
             }
         }
     }
+}
+
+/**
+ * Cấu hình cửa sổ Dialog phủ trọn 100% màn hình (kể cả vùng tai thỏ/camera đục lỗ và thanh hệ thống)
+ * để tránh lỗi Compose Dialog bị đẩy lệch phải/xuống dưới và cắt mép trên Android 15/16 (targetSdk 35+).
+ */
+@Composable
+internal fun ConfigureFullScreenDialogWindow(clearSystemDim: Boolean = false) {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        window.setGravity(android.view.Gravity.CENTER)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.decorView.setPadding(0, 0, 0, 0)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            var changed = false
+            val desiredCutoutMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (lp.layoutInDisplayCutoutMode != desiredCutoutMode) {
+                lp.layoutInDisplayCutoutMode = desiredCutoutMode
+                changed = true
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && lp.fitInsetsTypes != 0) {
+                lp.fitInsetsTypes = 0
+                changed = true
+            }
+            if (changed) {
+                window.attributes = lp
+            }
+        }
+        if (clearSystemDim) {
+            window.setDimAmount(0f)
+        }
+    }
+}
+
+/**
+ * Khoảng đệm an toàn đối xứng cho pop-up: lấy phần lớn hơn giữa hai mép trái/phải và trên/dưới
+ * của thanh hệ thống + tai thỏ/camera đục lỗ để pop-up luôn nằm đúng chính giữa màn hình mà không bị che,
+ * đồng thời chừa chỗ cho bàn phím ảo (IME) khi gõ.
+ */
+@Composable
+internal fun Modifier.symmetricSafeDialogPadding(): Modifier {
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeHorizontal = maxOf(
+        insets.calculateStartPadding(layoutDirection),
+        insets.calculateEndPadding(layoutDirection)
+    )
+    val safeVertical = maxOf(
+        insets.calculateTopPadding(),
+        insets.calculateBottomPadding()
+    )
+    return this
+        .padding(horizontal = safeHorizontal, vertical = safeVertical)
+        .imePadding()
 }
 
 /**

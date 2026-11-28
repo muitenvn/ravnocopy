@@ -63,8 +63,10 @@ import com.example.cloudplay.TvRemotePadServerState
 import com.example.cloudplay.TvRemoteRelayStatus
 import com.example.data.AppConfig
 import com.example.ui.components.AdaptiveConfirmPopupDialog
+import com.example.ui.components.ConfigureFullScreenDialogWindow
 import com.example.ui.components.GamepadSurfaceController
 import com.example.ui.components.PopupButtonVariant
+import com.example.ui.components.symmetricSafeDialogPadding
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.muitenvn.cloudplay.protocol.TvServiceStatus
@@ -100,13 +102,18 @@ internal fun TvRemotePadDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        ConfigureFullScreenDialogWindow(clearSystemDim = true)
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(TvBg)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .symmetricSafeDialogPadding()
                 .testTag("tv_remote_pad_dialog")
         ) {
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)

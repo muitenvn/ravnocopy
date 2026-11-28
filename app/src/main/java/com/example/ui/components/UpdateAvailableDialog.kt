@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -208,24 +209,38 @@ fun UpdateAvailableDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.pressed && it.type == PointerType.Touch }) {
-                                GamepadUiNavigation.onTouchInteraction()
+        ConfigureFullScreenDialogWindow(clearSystemDim = false)
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(onDismiss) {
+                        detectTapGestures { onDismiss() }
+                    }
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.any { it.pressed && it.type == PointerType.Touch }) {
+                                    GamepadUiNavigation.onTouchInteraction()
+                                }
                             }
                         }
                     }
-                }
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-            contentAlignment = Alignment.Center
-        ) {
+                    .symmetricSafeDialogPadding(),
+                contentAlignment = Alignment.Center
+            ) {
             val density = LocalDensity.current
             val winW = maxWidth
             val winH = maxHeight
@@ -984,6 +999,9 @@ fun UpdateAvailableDialog(
                         .heightIn(max = cardMaxHeight)
                         .clip(RoundedCornerShape(cardCorner))
                         .border(borderThin, XboxCardBorder, RoundedCornerShape(cardCorner))
+                        .pointerInput(Unit) {
+                            detectTapGestures {}
+                        }
                         .testTag("update_available_dialog"),
                     shape = RoundedCornerShape(cardCorner),
                     colors = CardDefaults.cardColors(containerColor = XboxSurfaceVariant),
@@ -1038,6 +1056,7 @@ fun UpdateAvailableDialog(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -2,15 +2,18 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,34 +60,51 @@ internal fun QuickSettingsSheetDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        ConfigureFullScreenDialogWindow(clearSystemDim = false)
+
         GamepadSurfaceController(
             enabled = true,
             defaultFocusRequester = closeFocusRequester,
             autoRequestDefaultFocus = true,
             attachWindowMotionListener = true,
-            onBackPress = onDismiss
+            onBackPress = onDismiss,
+            modifier = Modifier.fillMaxSize()
         ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val useMultiColumn = maxWidth >= 600.dp
-                val sheetMaxHeight = (maxHeight - 8.dp).coerceAtLeast(260.dp)
-
-                Surface(
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
                     modifier = Modifier
-                        .widthIn(max = 840.dp)
-                        .fillMaxWidth()
-                        .heightIn(max = sheetMaxHeight)
-                        .testTag("in_game_quick_settings_dialog"),
-                    shape = RoundedCornerShape(22.dp),
-                    color = HudSurface2,
-                    shadowElevation = 0.dp
+                        .fillMaxSize()
+                        .pointerInput(onDismiss) {
+                            detectTapGestures { onDismiss() }
+                        }
+                )
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .symmetricSafeDialogPadding()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    val useMultiColumn = maxWidth >= 600.dp
+                    val sheetMaxHeight = (maxHeight - 8.dp).coerceAtLeast(260.dp)
+
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 840.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = sheetMaxHeight)
+                            .pointerInput(Unit) { detectTapGestures {} }
+                            .testTag("in_game_quick_settings_dialog"),
+                        shape = RoundedCornerShape(22.dp),
+                        color = HudSurface2,
+                        shadowElevation = 0.dp
+                    ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Header (.s-head)
                         Row(
@@ -184,6 +204,7 @@ internal fun QuickSettingsSheetDialog(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -14,11 +14,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +37,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +54,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +71,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
 
 /**
@@ -341,9 +353,12 @@ internal fun PadConfirmPopupDialog(
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
+        ConfigurePadFullScreenDialogWindow(clearSystemDim = true)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -374,7 +389,7 @@ internal fun PadConfirmPopupDialog(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                    .padSymmetricSafeDialogPadding(),
                 contentAlignment = Alignment.Center
             ) {
                 val density = LocalDensity.current
@@ -390,16 +405,16 @@ internal fun PadConfirmPopupDialog(
                 with(scope) {
                     val corner = rDp(20f)
                     val isNarrow = winW < rDp(320f) || (confirmText.length + dismissText.length > 26 && winW < rDp(380f))
+                    val targetCardWidth = minOf(winW * 0.90f, rDp(400f))
 
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth(0.90f)
-                            .widthIn(max = rDp(400f))
+                            .width(targetCardWidth)
                             .heightIn(max = winH * 0.90f)
                             .clip(RoundedCornerShape(corner))
                             .background(PadPopupColors.Surface)
                             .border(rDp(1f), PadPopupColors.Line, RoundedCornerShape(corner))
-                            .pointerInput(Unit) {}
+                            .pointerInput(Unit) { detectTapGestures {} }
                             .padding(rDp(20f))
                             .then(if (!dialogTestTag.isNullOrBlank()) Modifier.testTag(dialogTestTag) else Modifier),
                         verticalArrangement = Arrangement.spacedBy(rDp(14f))
@@ -460,4 +475,60 @@ internal fun PadConfirmPopupDialog(
             }
         }
     }
+}
+
+@Composable
+internal fun ConfigurePadFullScreenDialogWindow(clearSystemDim: Boolean = false) {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        window.setGravity(android.view.Gravity.CENTER)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.decorView.setPadding(0, 0, 0, 0)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            var changed = false
+            val desiredCutoutMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (lp.layoutInDisplayCutoutMode != desiredCutoutMode) {
+                lp.layoutInDisplayCutoutMode = desiredCutoutMode
+                changed = true
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && lp.fitInsetsTypes != 0) {
+                lp.fitInsetsTypes = 0
+                changed = true
+            }
+            if (changed) {
+                window.attributes = lp
+            }
+        }
+        if (clearSystemDim) {
+            window.setDimAmount(0f)
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.padSymmetricSafeDialogPadding(): Modifier {
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+    val safeHorizontal = maxOf(
+        insets.calculateStartPadding(layoutDirection),
+        insets.calculateEndPadding(layoutDirection)
+    )
+    val safeVertical = maxOf(
+        insets.calculateTopPadding(),
+        insets.calculateBottomPadding()
+    )
+    return this
+        .padding(horizontal = safeHorizontal, vertical = safeVertical)
+        .imePadding()
 }

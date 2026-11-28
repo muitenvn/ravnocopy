@@ -3,16 +3,21 @@ package com.muitenvn.cloudplay.pad
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -48,20 +53,39 @@ internal fun PadUpdateDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 540.dp)
-                .clip(RoundedCornerShape(m.cardRadius))
-                .background(PadSurface)
-                .border(m.strokeFocus, PadAccent, RoundedCornerShape(m.cardRadius))
-                .padding(m.cardPad * 1.15f)
-                .verticalScroll(rememberScrollState())
-                .testTag("pad_update_dialog"),
-            verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.85f)
-        ) {
+        ConfigurePadFullScreenDialogWindow(clearSystemDim = false)
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
+            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padSymmetricSafeDialogPadding(),
+                contentAlignment = Alignment.Center
+            ) {
+                val targetWidth = minOf(maxWidth * 0.92f, 540.dp)
+                Column(
+                    modifier = Modifier
+                        .width(targetWidth)
+                        .heightIn(max = maxHeight * 0.92f)
+                        .clip(RoundedCornerShape(m.cardRadius))
+                        .background(PadSurface)
+                        .border(m.strokeFocus, PadAccent, RoundedCornerShape(m.cardRadius))
+                        .pointerInput(Unit) { detectTapGestures {} }
+                        .padding(m.cardPad * 1.15f)
+                        .verticalScroll(rememberScrollState())
+                        .testTag("pad_update_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.85f)
+                ) {
             Text(
                 text = PadStrings.updateAvailableTitle(lang, updateInfo.latestVersion),
                 color = PadInk,
@@ -316,6 +340,8 @@ internal fun PadUpdateDialog(
                     textAlign = TextAlign.Center
                 )
             }
+                }
+            }
         }
     }
 }
@@ -337,21 +363,40 @@ internal fun PadTermsDialog(
         properties = DialogProperties(
             dismissOnBackPress = !requireAgreement,
             dismissOnClickOutside = !requireAgreement,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 540.dp)
-                .clip(RoundedCornerShape(m.cardRadius))
-                .background(PadSurface)
-                .border(m.strokeFocus, PadAccent, RoundedCornerShape(m.cardRadius))
-                .padding(m.cardPad * 1.15f)
-                .verticalScroll(rememberScrollState())
-                .testTag("pad_terms_dialog"),
-            verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.85f)
-        ) {
+        ConfigurePadFullScreenDialogWindow(clearSystemDim = false)
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (!requireAgreement) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(onAcceptOrClose) { detectTapGestures { onAcceptOrClose() } }
+                )
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padSymmetricSafeDialogPadding(),
+                contentAlignment = Alignment.Center
+            ) {
+                val targetWidth = minOf(maxWidth * 0.92f, 540.dp)
+                Column(
+                    modifier = Modifier
+                        .width(targetWidth)
+                        .heightIn(max = maxHeight * 0.92f)
+                        .clip(RoundedCornerShape(m.cardRadius))
+                        .background(PadSurface)
+                        .border(m.strokeFocus, PadAccent, RoundedCornerShape(m.cardRadius))
+                        .pointerInput(Unit) { detectTapGestures {} }
+                        .padding(m.cardPad * 1.15f)
+                        .verticalScroll(rememberScrollState())
+                        .testTag("pad_terms_dialog"),
+                    verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.85f)
+                ) {
             Text(
                 text = PadStrings.termsDialogTitle(lang),
                 color = PadInk,
@@ -456,6 +501,8 @@ internal fun PadTermsDialog(
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center
                     )
+                }
+            }
                 }
             }
         }
