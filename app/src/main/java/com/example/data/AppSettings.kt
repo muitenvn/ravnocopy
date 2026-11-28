@@ -375,6 +375,12 @@ enum class AppLanguage(
     }
 }
 
+enum class GamepadLayoutMode {
+    GLOBAL,
+    AUTO_BY_GAME,
+    PER_GAME
+}
+
 enum class GamepadLayoutPreset(
     val titleVi: String,
     val titleEn: String,
@@ -398,6 +404,18 @@ enum class GamepadLayoutPreset(
         "Racing / Driving",
         "Ưu tiên cò ga/phanh LT/RT và cần lái bên trái L",
         "Prioritized LT/RT throttle/brake triggers & Left Stick"
+    ),
+    FIGHTING(
+        "Đối Kháng (Fighting)",
+        "Fighting / Combo",
+        "Phóng to D-Pad và cụm ABXY để ra đòn nhanh",
+        "Larger D-Pad and ABXY cluster for combos"
+    ),
+    SPORTS(
+        "Thể Thao (Sports)",
+        "Sports",
+        "Phóng to cần trái L, cụm ABXY và cò chạy nhanh RT",
+        "Larger Left Stick, ABXY, and RT sprint trigger"
     ),
     COMPACT(
         "Gọn Nhẹ (Compact)",
@@ -806,6 +824,7 @@ data class AppConfig(
     val gamepadHiddenButtons: String = "",
     val gamepadAbxySplitMode: Boolean = false,
     val gamepadDpadSplitMode: Boolean = false,
+    val gamepadLayoutMode: GamepadLayoutMode = GamepadLayoutMode.PER_GAME,
     val usePerGameGamepadLayout: Boolean = true,
     val perGameLayoutsJson: String = "{}",
     val physicalGamepadButtonMap: String = "",
@@ -1060,7 +1079,30 @@ object SettingsRepository {
             gamepadHiddenButtons = sp.getString("gamepad_hidden_buttons", "") ?: "",
             gamepadAbxySplitMode = sp.getBoolean("gamepad_abxy_split_mode", false),
             gamepadDpadSplitMode = sp.getBoolean("gamepad_dpad_split_mode", false),
-            usePerGameGamepadLayout = sp.getBoolean("use_per_game_gamepad_layout", true),
+            gamepadLayoutMode = run {
+                val rawMode = sp.getString("gamepad_layout_mode", null)
+                if (!rawMode.isNullOrBlank()) {
+                    try {
+                        GamepadLayoutMode.valueOf(rawMode)
+                    } catch (_: Exception) {
+                        if (sp.getBoolean("use_per_game_gamepad_layout", true)) GamepadLayoutMode.PER_GAME else GamepadLayoutMode.GLOBAL
+                    }
+                } else {
+                    if (sp.getBoolean("use_per_game_gamepad_layout", true)) GamepadLayoutMode.PER_GAME else GamepadLayoutMode.GLOBAL
+                }
+            },
+            usePerGameGamepadLayout = run {
+                val rawMode = sp.getString("gamepad_layout_mode", null)
+                if (!rawMode.isNullOrBlank()) {
+                    try {
+                        GamepadLayoutMode.valueOf(rawMode) != GamepadLayoutMode.GLOBAL
+                    } catch (_: Exception) {
+                        sp.getBoolean("use_per_game_gamepad_layout", true)
+                    }
+                } else {
+                    sp.getBoolean("use_per_game_gamepad_layout", true)
+                }
+            },
             perGameLayoutsJson = sp.getString("per_game_layouts_json", "{}") ?: "{}",
             physicalGamepadButtonMap = sp.getString("physical_gamepad_button_map", "") ?: "",
             physicalCustomKeyMap = sp.getString("physical_custom_key_map", "") ?: "",
@@ -1215,7 +1257,8 @@ object SettingsRepository {
             putString("gamepad_hidden_buttons", c.gamepadHiddenButtons)
             putBoolean("gamepad_abxy_split_mode", c.gamepadAbxySplitMode)
             putBoolean("gamepad_dpad_split_mode", c.gamepadDpadSplitMode)
-            putBoolean("use_per_game_gamepad_layout", c.usePerGameGamepadLayout)
+            putString("gamepad_layout_mode", c.gamepadLayoutMode.name)
+            putBoolean("use_per_game_gamepad_layout", c.gamepadLayoutMode != GamepadLayoutMode.GLOBAL)
             putString("per_game_layouts_json", c.perGameLayoutsJson)
             putString("physical_gamepad_button_map", c.physicalGamepadButtonMap)
             putString("physical_custom_key_map", c.physicalCustomKeyMap)
@@ -1996,6 +2039,11 @@ object SettingsRepository {
 
     fun resetGamepadCustomOffsets(gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
+        if (_config.value.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && normKey.isNotEmpty()) {
+            useGlobalLayoutForGame(normKey)
+            AppLogger.info("UI", "Reset virtual gamepad layout to auto profile (game=$normKey)")
+            return
+        }
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             savePerGameLayout(normKey, PerGameGamepadLayout())
             AppLogger.info("UI", "Reset virtual gamepad layout (game=$normKey)")
@@ -2018,11 +2066,28 @@ object SettingsRepository {
         AppLogger.info("UI", "Reset virtual gamepad layout (global)")
     }
 
-    fun updateUsePerGameGamepadLayout(enabled: Boolean) {
-        val old = _config.value.usePerGameGamepadLayout
-        _config.update { it.copy(usePerGameGamepadLayout = enabled) }
+    fun updateGamepadLayoutMode(mode: GamepadLayoutMode) {
+        val old = _config.value.gamepadLayoutMode
+        _config.update {
+            it.copy(
+                gamepadLayoutMode = mode,
+                usePerGameGamepadLayout = mode != GamepadLayoutMode.GLOBAL
+            )
+        }
         persist(_config.value)
-        logSettingChange("perGameGamepadLayout", old, enabled)
+        logSettingChange("gamepadLayoutMode", old.name, mode.name)
+    }
+
+    fun updateUsePerGameGamepadLayout(enabled: Boolean) {
+        updateGamepadLayoutMode(if (enabled) GamepadLayoutMode.PER_GAME else GamepadLayoutMode.GLOBAL)
+    }
+
+    fun seedPerGameLayoutIfMissing(gameKey: String?, seed: PerGameGamepadLayout) {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty() || _config.value.gamepadLayoutMode == GamepadLayoutMode.GLOBAL) return
+        if (getPerGameLayout(normKey) == null) {
+            savePerGameLayout(normKey, seed)
+        }
     }
 
     fun normalizeGameLayoutKey(rawKey: String?): String {

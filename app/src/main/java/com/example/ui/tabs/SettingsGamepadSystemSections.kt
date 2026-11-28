@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +49,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.cloudplay.GamepadDetector
 import com.example.data.AppConfig
 import com.example.data.GamepadHapticLevel
+import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
 import com.example.data.SettingsRepository
 import com.example.ui.components.gamepadActionButton
@@ -528,78 +531,105 @@ internal fun SettingsGamepadTouchSection(
                 switchTestTag = "settings_switch_auto_hide_virtual_pad"
             )
 
-            SettingToggleRow(
-                title = if (isEn) "Save Layout Per Game" else "Lưu bố cục riêng theo từng game",
-                subtitle = if (isEn) "Remember custom button positions, sizes, and hidden buttons separately for each game" else "Tự nhớ vị trí, kích thước và các nút ẩn riêng cho từng tựa game đang chơi",
-                checked = config.usePerGameGamepadLayout,
-                onCheckedChange = { SettingsRepository.updateUsePerGameGamepadLayout(it) },
-                activeColor = XboxNeonGreen,
-                switchTestTag = "settings_switch_per_game_layout"
-            )
-
             val savedPerGameCount = remember(config.perGameLayoutsJson) {
                 SettingsRepository.parseAllPerGameLayouts(config.perGameLayoutsJson).size
             }
-            val isGlobalLayoutActive = !config.usePerGameGamepadLayout
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        SettingsRepository.updateUsePerGameGamepadLayout(false)
-                        Toast.makeText(
-                            context,
-                            if (isEn) {
-                                "✓ Active: Global Layout applied to all games"
-                            } else {
-                                "✓ Đang áp dụng bố cục chung cho tất cả game"
-                            },
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .gamepadActionButton(cornerRadius = 10.dp) {
-                            SettingsRepository.updateUsePerGameGamepadLayout(false)
-                            Toast.makeText(
-                                context,
-                                if (isEn) {
-                                    "✓ Active: Global Layout applied to all games"
-                                } else {
-                                    "✓ Đang áp dụng bố cục chung cho tất cả game"
-                                },
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .semantics {
-                            contentDescription = if (isEn) "Use Global Layout" else "Dùng bố cục chung"
-                        }
-                        .testTag("settings_use_global_gamepad_layout_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        if (isGlobalLayoutActive) 1.4.dp else 1.dp,
-                        if (isGlobalLayoutActive) DirectCyan else XboxCardBorder
-                    ),
-                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isGlobalLayoutActive) Color(0xFF10313A) else XboxSurface
-                    )
-                ) {
-                    Text(
-                        text = if (isGlobalLayoutActive) {
-                            config.tr("✓ Đang dùng bố cục chung", "✓ Using Global Layout")
-                        } else {
-                            config.tr("Dùng bố cục chung", "Use Global Layout")
-                        },
-                        color = DirectCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            val modeGlobalLabel = stringResource(R.string.gamepad_layout_mode_global)
+            val modeAutoLabel = stringResource(R.string.gamepad_layout_mode_auto)
+            val modePerGameLabel = stringResource(R.string.gamepad_layout_mode_per_game)
+            val modeAppliedGlobal = stringResource(R.string.gamepad_layout_mode_applied_global)
+            val modeAppliedAuto = stringResource(R.string.gamepad_layout_mode_applied_auto)
+            val modeAppliedPerGame = stringResource(R.string.gamepad_layout_mode_applied_per_game)
+            val activeModeDesc = when (config.gamepadLayoutMode) {
+                GamepadLayoutMode.GLOBAL -> stringResource(R.string.gamepad_layout_mode_global_desc)
+                GamepadLayoutMode.AUTO_BY_GAME -> stringResource(R.string.gamepad_layout_mode_auto_desc)
+                GamepadLayoutMode.PER_GAME -> stringResource(R.string.gamepad_layout_mode_per_game_desc)
+            }
 
-                OutlinedButton(
-                    onClick = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(XboxSurface)
+                    .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.gamepad_layout_mode_title),
+                    color = TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val modeItems = listOf(
+                        Triple(GamepadLayoutMode.GLOBAL, modeGlobalLabel, modeAppliedGlobal),
+                        Triple(GamepadLayoutMode.AUTO_BY_GAME, modeAutoLabel, modeAppliedAuto),
+                        Triple(GamepadLayoutMode.PER_GAME, modePerGameLabel, modeAppliedPerGame)
+                    )
+                    modeItems.forEach { (mode, label, toastMsg) ->
+                        val isSelected = config.gamepadLayoutMode == mode
+                        val accentColor = if (mode == GamepadLayoutMode.AUTO_BY_GAME) DirectCyan else XboxNeonGreen
+                        val selectAction = {
+                            SettingsRepository.updateGamepadLayoutMode(mode)
+                            Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    width = if (isSelected) 1.4.dp else 1.dp,
+                                    color = if (isSelected) accentColor else XboxCardBorder,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .gamepadClickable(cornerRadius = 10.dp) { selectAction() }
+                                .semantics { contentDescription = label }
+                                .testTag("settings_gamepad_layout_mode_${mode.name.lowercase()}"),
+                            color = if (isSelected) Color(0xFF16352A) else XboxSurfaceVariant
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) accentColor else TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = activeModeDesc,
+                    color = TextSecondary,
+                    fontSize = 10.5.sp
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    SettingsRepository.clearAllPerGameLayouts()
+                    SettingsRepository.resetGamepadCustomOffsets()
+                    Toast.makeText(
+                        context,
+                        if (isEn) "✓ Reset all gamepad layouts to default" else "✓ Đã đặt lại bố cục tay cầm ảo về mặc định",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .gamepadActionButton(cornerRadius = 10.dp) {
                         SettingsRepository.clearAllPerGameLayouts()
                         SettingsRepository.resetGamepadCustomOffsets()
                         Toast.makeText(
@@ -607,40 +637,28 @@ internal fun SettingsGamepadTouchSection(
                             if (isEn) "✓ Reset all gamepad layouts to default" else "✓ Đã đặt lại bố cục tay cầm ảo về mặc định",
                             Toast.LENGTH_SHORT
                         ).show()
+                    }
+                    .semantics {
+                        contentDescription = if (isEn) "Reset Gamepad Layout" else "Đặt lại bố cục tay cầm"
+                    }
+                    .testTag("settings_reset_per_game_layouts_btn"),
+                shape = RoundedCornerShape(10.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, XboxCardBorder),
+                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                    containerColor = XboxSurface
+                )
+            ) {
+                Text(
+                    text = if (savedPerGameCount > 0) {
+                        "${config.tr("Đặt lại bố cục", "Reset Layouts")} ($savedPerGameCount)"
+                    } else {
+                        config.tr("Đặt lại bố cục tay cầm", "Reset Gamepad Layouts")
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .gamepadActionButton(cornerRadius = 10.dp) {
-                            SettingsRepository.clearAllPerGameLayouts()
-                            SettingsRepository.resetGamepadCustomOffsets()
-                            Toast.makeText(
-                                context,
-                                if (isEn) "✓ Reset all gamepad layouts to default" else "✓ Đã đặt lại bố cục tay cầm ảo về mặc định",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .semantics {
-                            contentDescription = if (isEn) "Reset Gamepad Layout" else "Đặt lại bố cục tay cầm"
-                        }
-                        .testTag("settings_reset_per_game_layouts_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, XboxCardBorder),
-                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                        containerColor = XboxSurface
-                    )
-                ) {
-                    Text(
-                        text = if (savedPerGameCount > 0) {
-                            "${config.tr("Đặt lại", "Reset")} ($savedPerGameCount)"
-                        } else {
-                            config.tr("Đặt lại", "Reset")
-                        },
-                        color = XboxNeonGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                    color = XboxNeonGreen,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
             }
 
             Column(

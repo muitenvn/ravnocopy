@@ -73,6 +73,7 @@ import com.example.data.AppLogger
 import com.example.data.AppUiMode
 import com.example.data.CellularOptimizationMode
 import com.example.data.GamepadHapticLevel
+import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
 import com.example.data.GyroControlMode
 import com.example.data.POPULAR_XBOX_LANGUAGES
@@ -887,14 +888,32 @@ internal fun TvSettingsScreen(
                         }
 
                         item(key = "tv_set_per_game_layout") {
-                            TvSettingToggleRow(
-                                title = config.tr("Lưu bố cục riêng theo từng game", "Save Layout Per Game"),
-                                subtitle = config.tr(
-                                    "Nhớ vị trí, kích thước và cấu hình nút vai riêng cho mỗi game.",
-                                    "Remembers button layout and shoulder swipe settings per game."
+                            val modeSubtitle = when (config.gamepadLayoutMode) {
+                                GamepadLayoutMode.GLOBAL -> stringResource(R.string.gamepad_layout_mode_global_desc)
+                                GamepadLayoutMode.AUTO_BY_GAME -> stringResource(R.string.gamepad_layout_mode_auto_desc)
+                                GamepadLayoutMode.PER_GAME -> stringResource(R.string.gamepad_layout_mode_per_game_desc)
+                            }
+                            TvSettingSegmentRow(
+                                title = stringResource(R.string.gamepad_layout_mode_title),
+                                subtitle = modeSubtitle,
+                                options = listOf(
+                                    stringResource(R.string.gamepad_layout_mode_global),
+                                    stringResource(R.string.gamepad_layout_mode_auto),
+                                    stringResource(R.string.gamepad_layout_mode_per_game)
                                 ),
-                                checked = config.usePerGameGamepadLayout,
-                                onCheckedChange = { SettingsRepository.updateUsePerGameGamepadLayout(it) },
+                                selectedIndex = when (config.gamepadLayoutMode) {
+                                    GamepadLayoutMode.GLOBAL -> 0
+                                    GamepadLayoutMode.AUTO_BY_GAME -> 1
+                                    GamepadLayoutMode.PER_GAME -> 2
+                                },
+                                onSelect = { idx ->
+                                    val mode = when (idx) {
+                                        0 -> GamepadLayoutMode.GLOBAL
+                                        1 -> GamepadLayoutMode.AUTO_BY_GAME
+                                        else -> GamepadLayoutMode.PER_GAME
+                                    }
+                                    SettingsRepository.updateGamepadLayoutMode(mode)
+                                },
                                 scale = scale,
                                 onMoveLeftToCategory = moveFocusToCategory,
                                 testTag = "tv_setting_per_game_layout_row"

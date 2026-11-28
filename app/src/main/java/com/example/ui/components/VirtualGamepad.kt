@@ -74,8 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.GamepadHapticLevel
+import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
 import com.example.data.SettingsRepository
+import com.example.data.SmartGamepadLayoutCatalog
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -86,6 +88,7 @@ fun VirtualGamepadOverlay(
     opacity: Float? = null,
     gameKey: String? = null,
     gameDisplayName: String? = null,
+    gameUrl: String? = null,
     onOverlayModalOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -93,15 +96,51 @@ fun VirtualGamepadOverlay(
     val density = LocalDensity.current
     val config by SettingsRepository.config.collectAsState()
 
+    LaunchedEffect(Unit) {
+        SmartGamepadLayoutCatalog.ensureLoadedFromCache(context)
+        SmartGamepadLayoutCatalog.ensureSyncedAsync(context)
+    }
+    val smartCatalogVersion by SmartGamepadLayoutCatalog.catalogVersion.collectAsState()
+
+    val normGameKey = remember(gameKey) { SettingsRepository.normalizeGameLayoutKey(gameKey) }
+    val activeAutoProfile = remember(
+        config.gamepadLayoutMode,
+        normGameKey,
+        gameKey,
+        gameDisplayName,
+        gameUrl,
+        smartCatalogVersion
+    ) {
+        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+            (normGameKey.isNotEmpty() || !gameDisplayName.isNullOrBlank() || !gameUrl.isNullOrBlank())
+        ) {
+            SmartGamepadLayoutCatalog.resolveAutoProfile(
+                gameKey = normGameKey.ifEmpty { gameKey },
+                gameDisplayName = gameDisplayName,
+                gameUrl = gameUrl
+            )
+        } else {
+            null
+        }
+    }
+
+    val effectivePreset = if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && activeAutoProfile != null) {
+        activeAutoProfile.basePreset
+    } else {
+        config.gamepadLayoutPreset
+    }
+
     val effectiveOpacity = (opacity ?: config.gamepadOpacity).coerceIn(0.25f, 0.95f)
-    val presetScaleMultiplier = when (config.gamepadLayoutPreset) {
+    val presetScaleMultiplier = when (effectivePreset) {
         GamepadLayoutPreset.STANDARD -> 1.0f
         GamepadLayoutPreset.FPS_PRO -> 1.04f
         GamepadLayoutPreset.RACING -> 1.02f
+        GamepadLayoutPreset.FIGHTING -> 1.06f
+        GamepadLayoutPreset.SPORTS -> 1.02f
         GamepadLayoutPreset.COMPACT -> 0.86f
     }
     val effectiveScale = (config.gamepadScale * presetScaleMultiplier).coerceIn(0.70f, 1.45f)
-    val rightStickBaseScale = if (config.gamepadLayoutPreset == GamepadLayoutPreset.FPS_PRO) {
+    val rightStickBaseScale = if (effectivePreset == GamepadLayoutPreset.FPS_PRO) {
         (effectiveScale * 1.15f).coerceAtMost(1.50f)
     } else {
         effectiveScale
@@ -118,24 +157,29 @@ fun VirtualGamepadOverlay(
     var rootPosInWindow by remember { mutableStateOf(Offset.Zero) }
     val nodeBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
-    val normGameKey = remember(gameKey) { SettingsRepository.normalizeGameLayoutKey(gameKey) }
-    val perGameLayout = remember(normGameKey, config.usePerGameGamepadLayout, config.perGameLayoutsJson) {
-        if (config.usePerGameGamepadLayout && normGameKey.isNotEmpty()) {
+    val perGameLayout = remember(normGameKey, config.gamepadLayoutMode, config.perGameLayoutsJson) {
+        if (config.gamepadLayoutMode != GamepadLayoutMode.GLOBAL && normGameKey.isNotEmpty()) {
             SettingsRepository.getPerGameLayout(normGameKey, config)
         } else null
     }
+    val autoSeed = remember(activeAutoProfile, perGameLayout, config.gamepadLayoutMode) {
+        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout == null) {
+            activeAutoProfile?.toPerGameSeed()
+        } else null
+    }
+    val activeLayer = perGameLayout ?: autoSeed
 
-    val effectiveOffsetsRaw = perGameLayout?.offsets ?: config.gamepadCustomOffsets
-    val effectiveScalesRaw = perGameLayout?.scales ?: config.gamepadButtonScales
-    val effectiveOpacitiesRaw = perGameLayout?.opacities ?: config.gamepadButtonOpacities
-    val effectiveHapticsRaw = perGameLayout?.haptics ?: config.gamepadButtonHaptics
-    val effectiveHiddenRaw = perGameLayout?.hiddenButtons ?: config.gamepadHiddenButtons
-    val effectiveBehaviorsRaw = perGameLayout?.behaviors ?: config.gamepadButtonBehaviors
-    val effectiveCustomButtonsRaw = perGameLayout?.customButtons ?: config.gamepadCustomButtons
-    val abxySplitMode = perGameLayout?.abxySplit ?: config.gamepadAbxySplitMode
-    val dpadSplitMode = perGameLayout?.dpadSplit ?: config.gamepadDpadSplitMode
+    val effectiveOffsetsRaw = activeLayer?.offsets ?: config.gamepadCustomOffsets
+    val effectiveScalesRaw = activeLayer?.scales ?: config.gamepadButtonScales
+    val effectiveOpacitiesRaw = activeLayer?.opacities ?: config.gamepadButtonOpacities
+    val effectiveHapticsRaw = activeLayer?.haptics ?: config.gamepadButtonHaptics
+    val effectiveHiddenRaw = activeLayer?.hiddenButtons ?: config.gamepadHiddenButtons
+    val effectiveBehaviorsRaw = activeLayer?.behaviors ?: config.gamepadButtonBehaviors
+    val effectiveCustomButtonsRaw = activeLayer?.customButtons ?: config.gamepadCustomButtons
+    val abxySplitMode = activeLayer?.abxySplit ?: config.gamepadAbxySplitMode
+    val dpadSplitMode = activeLayer?.dpadSplit ?: config.gamepadDpadSplitMode
 
-    val customOffsets = remember(effectiveOffsetsRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val customOffsets = remember(effectiveOffsetsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, Pair<Float, Float>>().apply {
             val parsed = parseControlOffsets(effectiveOffsetsRaw)
             putAll(parsed)
@@ -163,37 +207,37 @@ fun VirtualGamepadOverlay(
         }
     }
 
-    val customButtonScales = remember(effectiveScalesRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val customButtonScales = remember(effectiveScalesRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, Float>().apply {
             putAll(parseButtonScales(effectiveScalesRaw))
         }
     }
 
-    val customButtonOpacities = remember(effectiveOpacitiesRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val customButtonOpacities = remember(effectiveOpacitiesRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, Float>().apply {
             putAll(parseButtonOpacities(effectiveOpacitiesRaw))
         }
     }
 
-    val customButtonHaptics = remember(effectiveHapticsRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val customButtonHaptics = remember(effectiveHapticsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, GamepadHapticLevel>().apply {
             putAll(parseButtonHaptics(effectiveHapticsRaw))
         }
     }
 
-    val customButtonBehaviors = remember(effectiveBehaviorsRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val customButtonBehaviors = remember(effectiveBehaviorsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, GamepadButtonBehavior>().apply {
             putAll(parseButtonBehaviors(effectiveBehaviorsRaw))
         }
     }
 
-    val customButtonsList = remember(effectiveCustomButtonsRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val customButtonsList = remember(effectiveCustomButtonsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         mutableStateListOf<CustomGamepadButtonDef>().apply {
             addAll(parseCustomButtons(effectiveCustomButtonsRaw))
         }
     }
 
-    val hiddenButtons = remember(effectiveHiddenRaw, normGameKey, config.usePerGameGamepadLayout) {
+    val hiddenButtons = remember(effectiveHiddenRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
         parseHiddenButtons(effectiveHiddenRaw)
     }
 
@@ -234,27 +278,44 @@ fun VirtualGamepadOverlay(
         }
     }
 
+    fun ensureAutoSeedBeforeEdit() {
+        val seed = autoSeed
+        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+            perGameLayout == null &&
+            seed != null &&
+            normGameKey.isNotEmpty()
+        ) {
+            SettingsRepository.seedPerGameLayoutIfMissing(normGameKey, seed)
+        }
+    }
+
     fun saveCustomOffsets() {
+        ensureAutoSeedBeforeEdit()
         SettingsRepository.updateGamepadCustomOffsets(serializeControlOffsets(customOffsets), normGameKey)
     }
 
     fun saveButtonScales() {
+        ensureAutoSeedBeforeEdit()
         SettingsRepository.updateGamepadButtonScales(serializeButtonScales(customButtonScales), normGameKey)
     }
 
     fun saveButtonOpacities() {
+        ensureAutoSeedBeforeEdit()
         SettingsRepository.updateGamepadButtonOpacities(serializeButtonOpacities(customButtonOpacities), normGameKey)
     }
 
     fun saveButtonHaptics() {
+        ensureAutoSeedBeforeEdit()
         SettingsRepository.updateGamepadButtonHaptics(serializeButtonHaptics(customButtonHaptics), normGameKey)
     }
 
     fun saveButtonBehaviors() {
+        ensureAutoSeedBeforeEdit()
         SettingsRepository.updateGamepadButtonBehaviors(serializeButtonBehaviors(customButtonBehaviors), normGameKey)
     }
 
     fun saveCustomButtonsList() {
+        ensureAutoSeedBeforeEdit()
         SettingsRepository.updateGamepadCustomButtons(serializeCustomButtons(customButtonsList), normGameKey)
     }
 
@@ -335,12 +396,14 @@ fun VirtualGamepadOverlay(
             removeCustomButton(nodeId)
             return
         }
+        ensureAutoSeedBeforeEdit()
         val updated = hiddenButtons.toMutableSet()
         updated.add(nodeId)
         SettingsRepository.updateGamepadHiddenButtons(serializeHiddenButtons(updated), normGameKey)
     }
 
     fun restoreButton(nodeId: String) {
+        ensureAutoSeedBeforeEdit()
         val updated = hiddenButtons.toMutableSet()
         updated.remove(nodeId)
         SettingsRepository.updateGamepadHiddenButtons(serializeHiddenButtons(updated), normGameKey)
@@ -647,7 +710,7 @@ fun VirtualGamepadOverlay(
                 if ("btn_lt" !in hiddenButtons) {
                     val ltBehavior = nodeBehavior("btn_lt")
                     val ltAnalogDrag = ltBehavior.analogSwipe
-                        ?: (config.gamepadLayoutPreset == GamepadLayoutPreset.RACING)
+                        ?: (effectivePreset == GamepadLayoutPreset.RACING)
                     Box(modifier = Modifier.draggableGamepadNode("btn_lt")) {
                         GamepadTriggerButton(
                             label = "LT",
@@ -762,7 +825,7 @@ fun VirtualGamepadOverlay(
                 if ("btn_rt" !in hiddenButtons) {
                     val rtBehavior = nodeBehavior("btn_rt")
                     val rtAnalogDrag = rtBehavior.analogSwipe
-                        ?: (config.gamepadLayoutPreset == GamepadLayoutPreset.RACING)
+                        ?: (effectivePreset == GamepadLayoutPreset.RACING)
                     Box(modifier = Modifier.draggableGamepadNode("btn_rt")) {
                         GamepadTriggerButton(
                             label = "RT",
@@ -1393,6 +1456,8 @@ fun VirtualGamepadOverlay(
                         hasActiveGameKey = normGameKey.isNotEmpty(),
                         hasPerGameCustomLayout = perGameLayout != null,
                         gameDisplayName = gameDisplayName,
+                        activeAutoProfile = activeAutoProfile,
+                        effectivePreset = effectivePreset,
                         nodeOffset = customOffsets[popNodeId] ?: (0f to 0f),
                         nodeScaleMult = customButtonScales[popNodeId] ?: 1.0f,
                         nodeOpacity = nodeOpacity(popNodeId),
@@ -1464,6 +1529,7 @@ fun VirtualGamepadOverlay(
                                     }
                                 }
                             }
+                            ensureAutoSeedBeforeEdit()
                             SettingsRepository.updateGamepadAbxySplitMode(nextSplit, normGameKey)
                             val nextId = if (nextSplit) "btn_a" else "abxy"
                             selectedButtonId = nextId
@@ -1504,6 +1570,7 @@ fun VirtualGamepadOverlay(
                                     }
                                 }
                             }
+                            ensureAutoSeedBeforeEdit()
                             SettingsRepository.updateGamepadDpadSplitMode(nextSplit, normGameKey)
                             val nextId = if (nextSplit) "dpad_up" else "dpad"
                             selectedButtonId = nextId
@@ -1524,6 +1591,7 @@ fun VirtualGamepadOverlay(
                         },
                         onShowAll = {
                             vibrate()
+                            ensureAutoSeedBeforeEdit()
                             SettingsRepository.updateGamepadHiddenButtons("", normGameKey)
                         },
                         onResetAll = {

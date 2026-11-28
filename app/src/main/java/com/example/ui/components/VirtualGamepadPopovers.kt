@@ -35,13 +35,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppConfig
+import com.example.data.AutoLayoutSource
 import com.example.data.GamepadButtonPressMode
 import com.example.data.GamepadHapticLevel
+import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
 import com.example.data.GamepadStickCurve
+import com.example.data.ResolvedAutoGamepadProfile
 import com.example.data.SettingsRepository
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlin.math.roundToInt
+
+@Composable
+private fun localizedPresetShortLabel(preset: GamepadLayoutPreset): String = when (preset) {
+    GamepadLayoutPreset.STANDARD -> stringResource(R.string.gamepad_preset_standard)
+    GamepadLayoutPreset.FPS_PRO -> stringResource(R.string.gamepad_preset_fps)
+    GamepadLayoutPreset.RACING -> stringResource(R.string.gamepad_preset_racing)
+    GamepadLayoutPreset.FIGHTING -> stringResource(R.string.gamepad_preset_fighting)
+    GamepadLayoutPreset.SPORTS -> stringResource(R.string.gamepad_preset_sports)
+    GamepadLayoutPreset.COMPACT -> stringResource(R.string.gamepad_preset_compact)
+}
 
 @Composable
 internal fun GamepadNodePopover(
@@ -51,6 +64,8 @@ internal fun GamepadNodePopover(
     hasActiveGameKey: Boolean,
     hasPerGameCustomLayout: Boolean,
     gameDisplayName: String?,
+    activeAutoProfile: ResolvedAutoGamepadProfile? = null,
+    effectivePreset: GamepadLayoutPreset = config.gamepadLayoutPreset,
     nodeOffset: Pair<Float, Float>,
     nodeScaleMult: Float,
     nodeOpacity: Float,
@@ -171,6 +186,7 @@ internal fun GamepadNodePopover(
                         hasActiveGameKey = hasActiveGameKey,
                         hasPerGameCustomLayout = hasPerGameCustomLayout,
                         gameDisplayName = gameDisplayName,
+                        activeAutoProfile = activeAutoProfile,
                         onEnterEditMode = onEnterEditMode,
                         onUseGlobalLayout = onUseGlobalLayout,
                         onShowAll = onShowAll,
@@ -180,6 +196,7 @@ internal fun GamepadNodePopover(
                     SingleNodePopoverBody(
                         nodeId = nodeId,
                         config = config,
+                        effectivePreset = effectivePreset,
                         nodeInfo = nodeInfo,
                         nodeOffset = nodeOffset,
                         nodeScaleMult = nodeScaleMult,
@@ -214,74 +231,187 @@ private fun GlobalPopoverBody(
     hasActiveGameKey: Boolean,
     hasPerGameCustomLayout: Boolean,
     gameDisplayName: String?,
+    activeAutoProfile: ResolvedAutoGamepadProfile?,
     onEnterEditMode: () -> Unit,
     onUseGlobalLayout: () -> Unit,
     onShowAll: () -> Unit,
     onRequestResetAll: () -> Unit
 ) {
-    HudSectionLabel(text = config.tr("Bố cục", "Layout"))
+    HudSectionLabel(text = stringResource(R.string.gamepad_layout_mode_title))
     HudSegmentedControl(
         options = listOf(
-            config.tr("Chung", "Global"),
-            config.tr("Riêng cho game", "Per-game")
+            stringResource(R.string.gamepad_layout_mode_global),
+            stringResource(R.string.gamepad_layout_mode_auto),
+            stringResource(R.string.gamepad_layout_mode_per_game)
         ),
-        selectedIndex = if (config.usePerGameGamepadLayout) 1 else 0,
+        selectedIndex = when (config.gamepadLayoutMode) {
+            GamepadLayoutMode.GLOBAL -> 0
+            GamepadLayoutMode.AUTO_BY_GAME -> 1
+            GamepadLayoutMode.PER_GAME -> 2
+        },
         onSelect = { idx ->
-            SettingsRepository.updateUsePerGameGamepadLayout(idx == 1)
+            val mode = when (idx) {
+                0 -> GamepadLayoutMode.GLOBAL
+                1 -> GamepadLayoutMode.AUTO_BY_GAME
+                else -> GamepadLayoutMode.PER_GAME
+            }
+            SettingsRepository.updateGamepadLayoutMode(mode)
         },
         bgColor = HudSurface,
         minButtonHeight = 30.dp,
-        fontSize = 11.5.sp
+        fontSize = 10.5.sp
     )
 
-    if (config.usePerGameGamepadLayout) {
-        if (hasActiveGameKey) {
-            HudSurfaceRow(minHeight = 34.dp, bgColor = HudSurface) {
-                Text(
-                    text = gameDisplayName?.takeIf { it.isNotBlank() } ?: config.tr("Game hiện tại", "Current game"),
-                    color = if (hasPerGameCustomLayout) HudAccent else HudMuted,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (hasPerGameCustomLayout) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    HudButton(
-                        text = config.tr("Dùng chung", "Use Global"),
-                        onClick = onUseGlobalLayout,
-                        minHeight = 28.dp,
-                        fontSize = 10.5.sp,
-                        containerOverride = HudSurface2,
-                        contentOverride = HudCyan,
-                        modifier = Modifier.testTag("tuner_use_global_layout_btn")
-                    )
+    when (config.gamepadLayoutMode) {
+        GamepadLayoutMode.AUTO_BY_GAME -> {
+            if (hasActiveGameKey || activeAutoProfile != null) {
+                val presetName = activeAutoProfile?.let { localizedPresetShortLabel(it.basePreset) }
+                    ?: localizedPresetShortLabel(config.gamepadLayoutPreset)
+                val badgeText = when (activeAutoProfile?.source) {
+                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> stringResource(R.string.gamepad_auto_badge_community)
+                    AutoLayoutSource.AI_GITHUB -> stringResource(R.string.gamepad_auto_badge_ai)
+                    AutoLayoutSource.GENRE_AUTO, null -> stringResource(R.string.gamepad_auto_badge_genre, presetName)
                 }
+                val badgeColor = when (activeAutoProfile?.source) {
+                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> HudAccent
+                    AutoLayoutSource.AI_GITHUB -> HudCyan
+                    AutoLayoutSource.GENRE_AUTO, null -> HudAccent
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = HudSurface,
+                    border = BorderStroke(1.dp, HudLine),
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = gameDisplayName?.takeIf { it.isNotBlank() }
+                                ?: activeAutoProfile?.matchedTitle?.takeIf { it.isNotBlank() }
+                                ?: config.tr("Game hiện tại", "Current game"),
+                            color = HudInk,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = badgeText,
+                            color = badgeColor,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (hasPerGameCustomLayout) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.gamepad_auto_customized_note),
+                                    color = HudMuted,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                HudButton(
+                                    text = stringResource(R.string.gamepad_auto_reset_to_auto_btn),
+                                    onClick = onUseGlobalLayout,
+                                    minHeight = 26.dp,
+                                    fontSize = 10.sp,
+                                    containerOverride = HudSurface2,
+                                    contentOverride = HudCyan,
+                                    modifier = Modifier.testTag("tuner_reset_to_auto_layout_btn")
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.gamepad_auto_lobby_hint),
+                    color = HudFaint,
+                    fontSize = 11.sp
+                )
             }
-        } else {
-            Text(
-                text = config.tr(
-                    "Đang ở sảnh Xbox — vào một game cụ thể để lưu bố cục riêng.",
-                    "In Xbox hub — launch a game to store a per-game layout."
-                ),
-                color = HudFaint,
-                fontSize = 11.sp
-            )
         }
+
+        GamepadLayoutMode.PER_GAME -> {
+            if (hasActiveGameKey) {
+                HudSurfaceRow(minHeight = 34.dp, bgColor = HudSurface) {
+                    Text(
+                        text = gameDisplayName?.takeIf { it.isNotBlank() } ?: config.tr("Game hiện tại", "Current game"),
+                        color = if (hasPerGameCustomLayout) HudAccent else HudMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (hasPerGameCustomLayout) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        HudButton(
+                            text = stringResource(R.string.gamepad_layout_mode_global),
+                            onClick = onUseGlobalLayout,
+                            minHeight = 28.dp,
+                            fontSize = 10.5.sp,
+                            containerOverride = HudSurface2,
+                            contentOverride = HudCyan,
+                            modifier = Modifier.testTag("tuner_use_global_layout_btn")
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = config.tr(
+                        "Đang ở sảnh Xbox — vào một game cụ thể để lưu bố cục riêng.",
+                        "In Xbox hub — launch a game to store a per-game layout."
+                    ),
+                    color = HudFaint,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        GamepadLayoutMode.GLOBAL -> Unit
     }
 
     HudSectionLabel(text = config.tr("Kiểu có sẵn", "Preset"))
+    val row1Presets = listOf(
+        GamepadLayoutPreset.STANDARD,
+        GamepadLayoutPreset.FPS_PRO,
+        GamepadLayoutPreset.RACING
+    )
+    val row2Presets = listOf(
+        GamepadLayoutPreset.FIGHTING,
+        GamepadLayoutPreset.SPORTS,
+        GamepadLayoutPreset.COMPACT
+    )
     HudSegmentedControl(
-        options = listOf("Xbox", "FPS", "Racing", "Compact"),
-        selectedIndex = GamepadLayoutPreset.entries.indexOf(config.gamepadLayoutPreset).coerceAtLeast(0),
+        options = row1Presets.map { localizedPresetShortLabel(it) },
+        selectedIndex = row1Presets.indexOf(config.gamepadLayoutPreset),
         onSelect = { idx ->
-            GamepadLayoutPreset.entries.getOrNull(idx)?.let {
-                SettingsRepository.updateGamepadLayoutPreset(it)
-            }
+            row1Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
         },
         bgColor = HudSurface,
-        minButtonHeight = 30.dp,
+        minButtonHeight = 28.dp,
+        fontSize = 10.sp
+    )
+    HudSegmentedControl(
+        options = row2Presets.map { localizedPresetShortLabel(it) },
+        selectedIndex = row2Presets.indexOf(config.gamepadLayoutPreset),
+        onSelect = { idx ->
+            row2Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
+        },
+        bgColor = HudSurface,
+        minButtonHeight = 28.dp,
         fontSize = 10.sp
     )
 
@@ -386,6 +516,7 @@ private fun GlobalPopoverBody(
 private fun SingleNodePopoverBody(
     nodeId: String,
     config: AppConfig,
+    effectivePreset: GamepadLayoutPreset,
     nodeInfo: GamepadEditableNodeInfo?,
     nodeOffset: Pair<Float, Float>,
     nodeScaleMult: Float,
@@ -744,7 +875,7 @@ private fun SingleNodePopoverBody(
             // Individual Analog Trigger Swipe toggle for LT / RT
             if (nodeId == "btn_lt" || nodeId == "btn_rt") {
                 val effectiveAnalog = nodeBehavior.analogSwipe
-                    ?: (config.gamepadLayoutPreset == GamepadLayoutPreset.RACING)
+                    ?: (effectivePreset == GamepadLayoutPreset.RACING)
                 HudSwitchRow(
                     title = config.tr("Vuốt chỉnh lực cò", "Analog Trigger Swipe"),
                     subtitle = config.tr("Vuốt xuống để rà ga/phanh 0–100%", "Swipe down for 0–100% throttle/brake"),

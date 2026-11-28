@@ -1902,16 +1902,47 @@ fun CloudBrowserScreen(
                 ?: activeGameKey
         }
 
-        LaunchedEffect(activeGameKey, activeGameDisplayName, gameProfile.gameId, config.gamepadLayoutPreset, isRemotePadConnected) {
+        val activeGameUrl = currentMainFrameUrl.ifBlank { initialUrl }
+        val smartLayoutVersion by com.example.data.SmartGamepadLayoutCatalog.catalogVersion.collectAsState()
+
+        LaunchedEffect(
+            activeGameKey,
+            activeGameDisplayName,
+            activeGameUrl,
+            gameProfile.gameId,
+            config.gamepadLayoutPreset,
+            config.gamepadLayoutMode,
+            smartLayoutVersion,
+            isRemotePadConnected
+        ) {
+            val resolvedPreset = if (config.gamepadLayoutMode == com.example.data.GamepadLayoutMode.AUTO_BY_GAME) {
+                com.example.data.SmartGamepadLayoutCatalog.resolveAutoProfile(
+                    gameKey = activeGameKey,
+                    gameDisplayName = activeGameDisplayName,
+                    gameUrl = activeGameUrl
+                )?.basePreset ?: config.gamepadLayoutPreset
+            } else {
+                config.gamepadLayoutPreset
+            }
             val keyLower = (activeGameKey ?: gameProfile.gameId).lowercase()
             val presetId = when {
+                config.gamepadLayoutMode == com.example.data.GamepadLayoutMode.AUTO_BY_GAME -> when (resolvedPreset) {
+                    com.example.data.GamepadLayoutPreset.FPS_PRO -> "fps"
+                    com.example.data.GamepadLayoutPreset.RACING -> "racing"
+                    com.example.data.GamepadLayoutPreset.FIGHTING -> "action"
+                    com.example.data.GamepadLayoutPreset.COMPACT -> "action"
+                    com.example.data.GamepadLayoutPreset.SPORTS -> "standard"
+                    com.example.data.GamepadLayoutPreset.STANDARD -> "standard"
+                }
                 keyLower.contains("fortnite") || keyLower.contains("halo") || keyLower.contains("call_of_duty") || keyLower.contains("cod") || keyLower.contains("apex") || keyLower.contains("battlefield") -> "fps"
                 keyLower.contains("forza") || keyLower.contains("f1") || keyLower.contains("dirt") || keyLower.contains("need_for_speed") || keyLower.contains("asphalt") -> "racing"
                 keyLower.contains("starfield") || keyLower.contains("gta") || keyLower.contains("elden") || keyLower.contains("assassin") || keyLower.contains("mortal_kombat") -> "action"
-                else -> when (config.gamepadLayoutPreset) {
+                else -> when (resolvedPreset) {
                     com.example.data.GamepadLayoutPreset.FPS_PRO -> "fps"
                     com.example.data.GamepadLayoutPreset.COMPACT -> "action"
+                    com.example.data.GamepadLayoutPreset.FIGHTING -> "action"
                     com.example.data.GamepadLayoutPreset.RACING -> "racing"
+                    com.example.data.GamepadLayoutPreset.SPORTS -> "standard"
                     com.example.data.GamepadLayoutPreset.STANDARD -> "standard"
                 }
             }
@@ -1928,6 +1959,7 @@ fun CloudBrowserScreen(
                 webView = webViewInstance,
                 gameKey = activeGameKey,
                 gameDisplayName = activeGameDisplayName,
+                gameUrl = activeGameUrl,
                 onOverlayModalOpenChanged = { isVirtualPadModalOpen = it },
                 modifier = Modifier.fillMaxSize()
             )
