@@ -309,4 +309,42 @@
     <string name="confirm_clear_cookies_title">Effacer la session Xbox ?</string>
     <string name="confirm_clear_cookies_msg">Tous les cookies et données de connexion WebView enregistrés seront effacés afin de vous reconnecter.</string>
     <string name="confirm_clear_cookies_btn">Déconnexion</string>
+
+    <!-- In-Game Notice System (Stage T1: Slot A & Slot B) -->
+    <string name="notice_severity_info">Info</string>
+    <string name="notice_severity_success">Succès</string>
+    <string name="notice_severity_warning">Avertissement</string>
+    <string name="notice_severity_error">Erreur</string>
+    <string name="notice_queue_more_cd">%1$d autres avis en attente</string>
+    <string name="notice_tv_hold_view_hint">Maintenir View</string>
+    <string name="notice_auto_vpn_launch">VPN régional activé automatiquement pour lancer le jeu…</string>
+    <string name="notice_launching_will_bypass">Lancement · Le VPN se coupera dès la connexion</string>
+    <string name="notice_manual_vpn_disconnect">Jeu chargé · Coupez le VPN pour réduire la latence</string>
+    <string name="notice_btn_disconnect_vpn">Couper le VPN</string>
+    <string name="notice_direct_connected">Connecté directement au flux de jeu</string>
+    <string name="notice_exited_game_reenable_vpn">Jeu quitté · Réactivation du VPN régional…</string>
+    <string name="notice_kept_vpn">Connexion VPN conservée</string>
+    <string name="notice_countdown_auto_bypass">Coupure du VPN dans %1$ds</string>
+    <string name="notice_auto_bypass_done">VPN coupé · Réseau direct actif</string>
+    <string name="notice_shortcut_stats_hidden">Statistiques masquées</string>
+    <string name="notice_shortcut_stats_shown">Statistiques affichées</string>
+    <string name="notice_shortcut_vpad_on">Manette virtuelle activée</string>
+    <string name="notice_shortcut_vpad_off">Manette virtuelle désactivée</string>
+    <string name="notice_clarity_auto_disabled_title">Filtre de netteté désactivé</string>
+    <string name="notice_clarity_auto_disabled_sub">Charge de décodage élevée (&gt; 12 ms)</string>
+    <string name="notice_external_page_title">Sur une page externe</string>
+    <string name="notice_return_to_game_btn">Retour au jeu</string>
+    <string name="notice_unlock_fail_title">Déblocage régional échoué : %1$s</string>
+    <string name="notice_unlock_fail_auto_switched_sub">Basculé automatiquement vers : %1$s</string>
+    <string name="notice_unlock_fail_suggested_sub">Suggestion : %1$s</string>
+    <string name="notice_unlock_fail_generic_sub">Changer de serveur ?</string>
+    <string name="notice_btn_switch_server">Changer de serveur</string>
+    <string name="notice_btn_dismiss">Fermer</string>
+    <string name="notice_market_fallback_title">Échec sur la région %1$s</string>
+    <string name="notice_market_fallback_sub">Revenir à la région stable en-US ?</string>
+    <string name="notice_btn_return_en_us">Revenir à en-US</string>
+    <string name="notice_classic_bounce_title">Xbox redirige vers la nouvelle interface (play.xbox.com)</string>
+    <string name="notice_classic_bounce_sub">Nouvelle tentative auto en pause</string>
+    <string name="notice_btn_retry">Réessayer</string>
+    <string name="notice_btn_use_new_ui">Nouvelle interface</string>
 </resources>

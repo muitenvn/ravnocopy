@@ -69,12 +69,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.cloudplay.BannerType
 import com.example.cloudplay.GamepadDetector
+import com.example.cloudplay.StreamBannerKind
 import com.example.cloudplay.StreamController
 import com.example.cloudplay.XboxBridge
 import com.example.data.SettingsRepository
 import com.example.ui.components.FloatingHud
+import com.example.ui.components.InGameNoticeHost
+import com.example.ui.components.NoticeAction
+import com.example.ui.components.NoticeItem
+import com.example.ui.components.NoticePriority
+import com.example.ui.components.NoticeSeverity
+import com.example.ui.components.NoticeSlot
+import com.example.ui.components.PopupButtonVariant
 import com.example.ui.components.VirtualGamepadOverlay
 import com.example.ui.theme.DirectCyan
 import com.example.ui.theme.TextPrimary
@@ -84,8 +94,6 @@ import com.example.ui.theme.XboxNeonGreen
 import com.example.ui.theme.XboxSurface
 import com.example.vpn.NetworkMode
 import com.example.vpn.VpnManager
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 private const val EDGE_DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36 Edg/135.0.0.0"
 
@@ -1757,10 +1765,25 @@ fun CloudBrowserScreen(
         val isLoadingOverlayVisible = !suppressLoadingOverlayAfterExitPreview && isPageLoading && pageLoadingProgress < 0.80f
         var isHudOpen by remember { mutableStateOf(false) }
         var isVirtualPadModalOpen by remember { mutableStateOf(false) }
+        var isBottomNoticeFocused by remember { mutableStateOf(false) }
+        var isMarketFallbackLatched by remember { mutableStateOf(false) }
         LaunchedEffect(effectiveShowVirtualController) {
             if (!effectiveShowVirtualController) isVirtualPadModalOpen = false
         }
-        val shouldRouteGamepadToAppUi = isHudOpen || isVirtualPadModalOpen || showQuickSettingsDialog || showTranslatorDialog || isLoadingOverlayVisible
+        val otherAppUiOpen = isHudOpen || isVirtualPadModalOpen || showQuickSettingsDialog || showTranslatorDialog || isLoadingOverlayVisible
+        LaunchedEffect(otherAppUiOpen) {
+            if (otherAppUiOpen && isBottomNoticeFocused) {
+                isBottomNoticeFocused = false
+            }
+        }
+        LaunchedEffect(hasUnlockFailPrompt, effectiveLocale, streamUiState.isStreamConnected) {
+            if (streamUiState.isStreamConnected || effectiveLocale.equals("en-US", ignoreCase = true)) {
+                isMarketFallbackLatched = false
+            } else if (hasUnlockFailPrompt) {
+                isMarketFallbackLatched = true
+            }
+        }
+        val shouldRouteGamepadToAppUi = otherAppUiOpen || isBottomNoticeFocused
 
         DisposableEffect(webViewInstance) {
             com.example.cloudplay.PhysicalGamepadCaptureBus.attachInGameWebView(webViewInstance)
@@ -1790,163 +1813,69 @@ fun CloudBrowserScreen(
             )
         }
 
-        // Heads-up Notification Banner (hidden while full-screen loading overlay is visible so it never overlaps top bar)
-        if (!isLoadingOverlayVisible) {
-            IsolatedStatusBanner(
-                streamController = streamController,
-                isEnglishUI = config.isEnglishUI(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 16.dp, start = 16.dp, end = 16.dp)
-            )
-        }
-
-        // Mục 7e: Khi người dùng đã tự đổi thị trường Xbox khác en-US và vào game thất bại (unlock fail),
-        // hiện gợi ý "Quay về en-US" để người dùng bấm (không tự ý đổi ngầm).
-        AnimatedVisibility(
-            visible = hasUnlockFailPrompt && !effectiveLocale.equals("en-US", ignoreCase = true),
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 72.dp, start = 16.dp, end = 16.dp)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(14.dp))
-                    .testTag("market_fallback_en_us_banner"),
-                color = XboxSurface.copy(alpha = 0.96f),
-                shadowElevation = 8.dp
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = if (config.isEnglishUI()) {
-                            "Market $effectiveLocale failed to launch. Return to verified en-US market?"
-                        } else {
-                            "Thị trường $effectiveLocale không vào được game. Bạn có muốn quay về en-US?"
-                        },
-                        color = TextPrimary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            SettingsRepository.resetXboxMarketToDefault()
-                            VpnManager.dismissUnlockFailPrompt()
-                            val baseForReset = currentMainFrameUrl.ifBlank { initialUrl }
-                            val enUsUrl = SettingsRepository.formatXboxUrlWithLocale(baseForReset, "en-US")
-                            pendingAppNavReason = "banner-reset-en-US"
-                            com.example.data.AppLogger.info(
-                                "RESET",
-                                "Reset market -> en-US: ${com.example.data.AppLogger.safeUrlHostPath(baseForReset)} -> ${com.example.data.AppLogger.safeUrlHostPath(enUsUrl)} mode=${config.xboxWebUiMode.name}"
-                            )
-                            webViewInstance?.loadUrl(enUsUrl)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = XboxNeonGreen),
-                        modifier = Modifier.testTag("reset_market_to_en_us_banner_btn")
-                    ) {
-                        Text(
-                            text = if (config.isEnglishUI()) "Return to en-US" else "Quay về en-US",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.Black
-                        )
-                    }
-                }
-            }
-        }
-
-        // A2: Nhắc nhở nhỏ không chặn khi máy chủ lặp lại lỗi không mở khóa được vùng (kèm gợi ý máy chủ đã đo thật / báo đã tự đổi ở chế độ tự chọn)
-        if (!streamUiState.isStreamConnected) {
-            IsolatedServerUnlockFailReminderChip(
-                config = config,
-                effectiveLocale = effectiveLocale,
-                webViewInstance = webViewInstance,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-        }
-
-        // A1: Nhắc nhở nhỏ không chặn khi Xbox liên tục đẩy ngược từ Giao diện cũ về play.xbox.com (>= 2 lần trong cùng một game)
-        if (classicBounceLoopStopped &&
-            !isClassicBounceBannerDismissed &&
-            config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-            !streamUiState.isStreamConnected
-        ) {
-            ClassicUiBounceReminderChip(
-                config = config,
-                onRetryClassic = {
-                    isClassicBounceBannerDismissed = true
-                    classicBounceLoopStopped = false
-                    consecutiveClassicBounceCount = 1
-                    switchWebViewToClassicUi("banner-retry")
-                },
-                onContinueNewUi = {
-                    isClassicBounceBannerDismissed = true
-                    classicBounceLoopStopped = false
-                    consecutiveClassicBounceCount = 0
-                    lastAppliedUiMode = com.example.data.XboxWebUiMode.NEW_UI
-                    SettingsRepository.updateXboxWebUiMode(com.example.data.XboxWebUiMode.NEW_UI)
-                    com.example.data.AppLogger.info("WEB-UI", "Banner: keep New UI")
-                },
-                onDismiss = {
-                    isClassicBounceBannerDismissed = true
-                    dismissedAtWebMarket = lastSeenWebMarketLocale
-                    com.example.data.AppLogger.info(
-                        "WEB-UI",
-                        "Banner: dismiss New UI prompt (mkt=${lastSeenWebMarketLocale.ifBlank { "default" }})"
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-            )
-        }
-
-        // Floating "Return to Game" Pill when navigating away to external untrusted websites (e.g. 3D Secure / Payment / External Links)
-        AnimatedVisibility(
-            visible = showReturnButton,
-            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 16.dp, end = 16.dp)
-        ) {
-            val returnLabel = if (config.isEnglishUI()) "Return to Game" else "Quay trở lại trò chơi"
-            Surface(
-                onClick = { returnToGame() },
-                shape = RoundedCornerShape(20.dp),
-                color = XboxSurface.copy(alpha = 0.95f),
-                border = BorderStroke(1.5.dp, XboxNeonGreen),
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 44.dp)
-                    .testTag("return_to_game_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = returnLabel,
-                        tint = XboxNeonGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = returnLabel,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
+        // Hệ thống thông báo trong game hợp nhất: Khe A (trạng thái trên cùng) & Khe B (nhắc có hành động dưới cùng)
+        IsolatedInGameNoticeLayer(
+            streamController = streamController,
+            isLoadingOverlayVisible = isLoadingOverlayVisible,
+            isStreamConnected = streamUiState.isStreamConnected,
+            isTvMode = isTvMode,
+            isVirtualGamepadVisible = effectiveShowVirtualController && !isLoadingOverlayVisible,
+            lowEndDeviceMode = config.lowEndDeviceMode,
+            showReturnButton = showReturnButton,
+            onReturnToGame = { returnToGame() },
+            effectiveLocale = effectiveLocale,
+            isMarketFallbackLatched = isMarketFallbackLatched,
+            onResetMarketToEnUs = {
+                isMarketFallbackLatched = false
+                SettingsRepository.resetXboxMarketToDefault()
+                VpnManager.dismissUnlockFailPrompt()
+                val baseForReset = currentMainFrameUrl.ifBlank { initialUrl }
+                val enUsUrl = SettingsRepository.formatXboxUrlWithLocale(baseForReset, "en-US")
+                pendingAppNavReason = "banner-reset-en-US"
+                com.example.data.AppLogger.info(
+                    "RESET",
+                    "Reset market -> en-US: ${com.example.data.AppLogger.safeUrlHostPath(baseForReset)} -> ${com.example.data.AppLogger.safeUrlHostPath(enUsUrl)} mode=${config.xboxWebUiMode.name}"
+                )
+                webViewInstance?.loadUrl(enUsUrl)
+            },
+            onDismissMarketFallback = {
+                isMarketFallbackLatched = false
+            },
+            onClearMarketFallbackOnServerSwitch = {
+                isMarketFallbackLatched = false
+            },
+            showClassicBounceNotice = classicBounceLoopStopped &&
+                !isClassicBounceBannerDismissed &&
+                config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC,
+            onRetryClassic = {
+                isClassicBounceBannerDismissed = true
+                classicBounceLoopStopped = false
+                consecutiveClassicBounceCount = 1
+                switchWebViewToClassicUi("banner-retry")
+            },
+            onContinueNewUi = {
+                isClassicBounceBannerDismissed = true
+                classicBounceLoopStopped = false
+                consecutiveClassicBounceCount = 0
+                lastAppliedUiMode = com.example.data.XboxWebUiMode.NEW_UI
+                SettingsRepository.updateXboxWebUiMode(com.example.data.XboxWebUiMode.NEW_UI)
+                com.example.data.AppLogger.info("WEB-UI", "Banner: keep New UI")
+            },
+            onDismissClassicBounce = {
+                isClassicBounceBannerDismissed = true
+                dismissedAtWebMarket = lastSeenWebMarketLocale
+                com.example.data.AppLogger.info(
+                    "WEB-UI",
+                    "Banner: dismiss New UI prompt (mkt=${lastSeenWebMarketLocale.ifBlank { "default" }})"
+                )
+            },
+            webViewInstance = webViewInstance,
+            isBottomNoticeFocused = isBottomNoticeFocused,
+            otherAppUiOpen = otherAppUiOpen,
+            onRequestBottomNoticeFocus = { isBottomNoticeFocused = true },
+            onReleaseBottomNoticeFocus = { isBottomNoticeFocused = false },
+            modifier = Modifier.fillMaxSize()
+        )
 
         val activeGameKey = remember(currentMainFrameUrl, initialUrl, gameProfile.gameId, streamUiState.gameTitle) {
             when {
@@ -2336,88 +2265,369 @@ private fun IsolatedInGameLoadingOverlay(
     )
 }
 
+private data class UnlockFailBannerSlice(
+    val promptServer: com.example.vpn.ServerLocation?,
+    val suggestedServer: com.example.vpn.ServerLocation?,
+    val suggestedPingMs: Int?,
+    val consecutiveCount: Int,
+    val autoSwitchedFromServer: com.example.vpn.ServerLocation?,
+    val currentServer: com.example.vpn.ServerLocation
+)
+
 @Composable
-private fun IsolatedStatusBanner(
+private fun IsolatedInGameNoticeLayer(
     streamController: StreamController,
-    isEnglishUI: Boolean,
+    isLoadingOverlayVisible: Boolean,
+    isStreamConnected: Boolean,
+    isTvMode: Boolean,
+    isVirtualGamepadVisible: Boolean,
+    lowEndDeviceMode: Boolean,
+    showReturnButton: Boolean,
+    onReturnToGame: () -> Unit,
+    effectiveLocale: String,
+    isMarketFallbackLatched: Boolean,
+    onResetMarketToEnUs: () -> Unit,
+    onDismissMarketFallback: () -> Unit,
+    onClearMarketFallbackOnServerSwitch: () -> Unit,
+    showClassicBounceNotice: Boolean,
+    onRetryClassic: () -> Unit,
+    onContinueNewUi: () -> Unit,
+    onDismissClassicBounce: () -> Unit,
+    webViewInstance: WebView?,
+    isBottomNoticeFocused: Boolean,
+    otherAppUiOpen: Boolean,
+    onRequestBottomNoticeFocus: () -> Unit,
+    onReleaseBottomNoticeFocus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val streamUiState by streamController.uiState.collectAsState()
     val vpnMode by remember {
         VpnManager.state.map { it.mode }.distinctUntilChanged()
     }.collectAsState(initial = VpnManager.state.value.mode)
 
-    AnimatedVisibility(
-        visible = streamUiState.showBanner,
-        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-        modifier = modifier
-    ) {
-        Surface(
-            modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, XboxCardBorder, RoundedCornerShape(16.dp))
-                .testTag("status_banner"),
-            color = XboxSurface.copy(alpha = 0.95f),
-            shadowElevation = 8.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = when (streamUiState.bannerType) {
-                        BannerType.COUNTDOWN -> Icons.Default.FlashOn
-                        BannerType.SUCCESS -> Icons.Default.CheckCircle
-                        else -> Icons.Default.Info
-                    },
-                    contentDescription = null,
-                    tint = when (streamUiState.bannerType) {
-                        BannerType.COUNTDOWN -> DirectCyan
-                        BannerType.SUCCESS -> XboxNeonGreen
-                        else -> TextPrimary
-                    },
-                    modifier = Modifier.size(20.dp)
-                )
+    val unlockSlice by remember {
+        VpnManager.state.map { s ->
+            UnlockFailBannerSlice(
+                promptServer = s.unlockFailPromptServer,
+                suggestedServer = s.unlockFailSuggestedServer,
+                suggestedPingMs = s.unlockFailSuggestedPingMs,
+                consecutiveCount = s.unlockFailConsecutiveCount,
+                autoSwitchedFromServer = s.unlockFailAutoSwitchedFromServer,
+                currentServer = s.currentServer
+            )
+        }.distinctUntilChanged()
+    }.collectAsState(
+        initial = VpnManager.state.value.let { s ->
+            UnlockFailBannerSlice(
+                promptServer = s.unlockFailPromptServer,
+                suggestedServer = s.unlockFailSuggestedServer,
+                suggestedPingMs = s.unlockFailSuggestedPingMs,
+                consecutiveCount = s.unlockFailConsecutiveCount,
+                autoSwitchedFromServer = s.unlockFailAutoSwitchedFromServer,
+                currentServer = s.currentServer
+            )
+        }
+    )
 
-                Text(
-                    text = streamUiState.bannerMessage,
-                    color = TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
+    val autoSwitchedFrom = unlockSlice.autoSwitchedFromServer
+    val promptServer = unlockSlice.promptServer
 
-                if (streamUiState.bannerType == BannerType.COUNTDOWN) {
-                    Button(
-                        onClick = { streamController.cancelAutoBypass() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray),
-                        modifier = Modifier.testTag("cancel_bypass_button")
-                    ) {
-                        Text(
-                            text = if (isEnglishUI) "Cancel" else "Hủy",
-                            fontSize = 11.sp,
-                            color = Color.White
+    // Khi đang ở chế độ tự chọn và VpnManager đã tự đổi sang máy chủ khác có số đo thật,
+    // cập nhật vùng cho WebView và tải lại trang danh mục để mở khóa ngay.
+    LaunchedEffect(autoSwitchedFrom?.id, unlockSlice.currentServer.id, webViewInstance) {
+        if (autoSwitchedFrom != null && webViewInstance != null && autoSwitchedFrom.id != unlockSlice.currentServer.id) {
+            val safeCountry = org.json.JSONObject.quote(unlockSlice.currentServer.countryCode)
+            val safeIp = org.json.JSONObject.quote(unlockSlice.currentServer.ip)
+            val safeAzure = org.json.JSONObject.quote(unlockSlice.currentServer.azureEndpoint)
+            val safeLocale = org.json.JSONObject.quote(effectiveLocale)
+            webViewInstance.evaluateJavascript(
+                "window.__lastUnlockSignal = null; if (window.__updateRegionAndLocale) window.__updateRegionAndLocale({ country: $safeCountry, ip: $safeIp, azureEndpoint: $safeAzure, bypassEnabled: true, locale: $safeLocale }); location.reload();",
+                null
+            )
+        }
+    }
+
+    // ---- KHE A: Thông báo trạng thái (giữa-trên) ----
+    val topNotices = buildList {
+        if (showReturnButton) {
+            add(
+                NoticeItem(
+                    id = "return_to_game",
+                    slot = NoticeSlot.TOP,
+                    severity = NoticeSeverity.INFO,
+                    priority = NoticePriority.RETURN_TO_GAME,
+                    title = stringResource(R.string.notice_external_page_title),
+                    actions = listOf(
+                        NoticeAction(
+                            label = stringResource(R.string.notice_return_to_game_btn),
+                            variant = PopupButtonVariant.PRIMARY,
+                            testTag = "return_to_game_button",
+                            onClick = onReturnToGame
                         )
-                    }
-                } else if (streamUiState.bannerType == BannerType.WARNING && vpnMode == NetworkMode.VPN_JAPAN) {
-                    Button(
-                        onClick = { streamController.forceSwitchToDirectNetwork() },
-                        colors = ButtonDefaults.buttonColors(containerColor = XboxNeonGreen),
-                        modifier = Modifier.testTag("disconnect_vpn_banner_button")
-                    ) {
-                        Text(
-                            text = if (isEnglishUI) "Disconnect VPN" else "Ngắt VPN ngay",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                    ),
+                    testTag = "return_to_game_notice"
+                )
+            )
+        }
+
+        if (!isLoadingOverlayVisible && streamUiState.showBanner) {
+            val resolvedTitle = when (streamUiState.bannerKind) {
+                StreamBannerKind.AUTO_VPN_LAUNCH -> stringResource(R.string.notice_auto_vpn_launch)
+                StreamBannerKind.LAUNCHING_WILL_BYPASS -> stringResource(R.string.notice_launching_will_bypass)
+                StreamBannerKind.MANUAL_VPN_DISCONNECT -> stringResource(R.string.notice_manual_vpn_disconnect)
+                StreamBannerKind.DIRECT_CONNECTED -> stringResource(R.string.notice_direct_connected)
+                StreamBannerKind.EXITED_GAME_REENABLE_VPN -> stringResource(R.string.notice_exited_game_reenable_vpn)
+                StreamBannerKind.KEPT_VPN -> stringResource(R.string.notice_kept_vpn)
+                StreamBannerKind.COUNTDOWN_AUTO_BYPASS -> {
+                    val sec = streamUiState.countdownRemainingSeconds ?: 1
+                    stringResource(R.string.notice_countdown_auto_bypass, sec)
+                }
+                StreamBannerKind.AUTO_BYPASS_DONE -> stringResource(R.string.notice_auto_bypass_done)
+                StreamBannerKind.SHORTCUT_STATS_HIDDEN -> stringResource(R.string.notice_shortcut_stats_hidden)
+                StreamBannerKind.SHORTCUT_STATS_SHOWN -> stringResource(R.string.notice_shortcut_stats_shown)
+                StreamBannerKind.SHORTCUT_VPAD_ON -> stringResource(R.string.notice_shortcut_vpad_on)
+                StreamBannerKind.SHORTCUT_VPAD_OFF -> stringResource(R.string.notice_shortcut_vpad_off)
+                StreamBannerKind.NONE -> streamUiState.bannerMessage
+            }
+            val severity = when (streamUiState.bannerType) {
+                BannerType.SUCCESS -> NoticeSeverity.SUCCESS
+                BannerType.WARNING -> NoticeSeverity.WARNING
+                BannerType.COUNTDOWN, BannerType.INFO -> NoticeSeverity.INFO
+            }
+            val priority = when (streamUiState.bannerType) {
+                BannerType.COUNTDOWN -> NoticePriority.VPN_COUNTDOWN
+                BannerType.WARNING -> NoticePriority.VPN_WARNING
+                BannerType.SUCCESS, BannerType.INFO -> NoticePriority.STREAM_STATUS
+            }
+            val actions = when {
+                streamUiState.bannerType == BannerType.COUNTDOWN -> listOf(
+                    NoticeAction(
+                        label = stringResource(R.string.btn_cancel),
+                        variant = PopupButtonVariant.SECONDARY,
+                        testTag = "cancel_bypass_button",
+                        onClick = { streamController.cancelAutoBypass() }
+                    )
+                )
+                streamUiState.bannerType == BannerType.WARNING && vpnMode == NetworkMode.VPN_JAPAN -> listOf(
+                    NoticeAction(
+                        label = stringResource(R.string.notice_btn_disconnect_vpn),
+                        variant = PopupButtonVariant.PRIMARY,
+                        testTag = "disconnect_vpn_banner_button",
+                        onClick = { streamController.forceSwitchToDirectNetwork() }
+                    )
+                )
+                else -> emptyList()
+            }
+            add(
+                NoticeItem(
+                    id = "stream_status_banner",
+                    slot = NoticeSlot.TOP,
+                    severity = severity,
+                    priority = priority,
+                    title = resolvedTitle,
+                    actions = actions,
+                    testTag = "status_banner"
+                )
+            )
+        }
+
+        if (!isLoadingOverlayVisible && streamUiState.clarityAutoDisabledActive) {
+            add(
+                NoticeItem(
+                    id = "clarity_auto_disabled",
+                    slot = NoticeSlot.TOP,
+                    severity = NoticeSeverity.WARNING,
+                    priority = NoticePriority.CLARITY_AUTO_OFF,
+                    title = stringResource(R.string.notice_clarity_auto_disabled_title),
+                    subtitle = stringResource(R.string.notice_clarity_auto_disabled_sub),
+                    testTag = "clarity_auto_disabled_banner"
+                )
+            )
+        }
+    }
+
+    // ---- KHE B: Nhắc có hành động (giữa-dưới, một khe duy nhất theo ưu tiên) ----
+    val dismissLabel = stringResource(R.string.notice_btn_dismiss)
+    val bottomNotices = buildList {
+        if (!isLoadingOverlayVisible && !isStreamConnected) {
+            if (promptServer != null || autoSwitchedFrom != null) {
+                val pingSuffix = unlockSlice.suggestedPingMs?.takeIf { it > 0 }?.let { " · $it ms" } ?: ""
+                val failedSrv = autoSwitchedFrom ?: promptServer!!
+                val failedLabel = "${failedSrv.flag} ${failedSrv.name}".trim()
+                val titleText = stringResource(R.string.notice_unlock_fail_title, failedLabel)
+                val subtitleText = if (autoSwitchedFrom != null) {
+                    val targetSrv = unlockSlice.suggestedServer ?: unlockSlice.currentServer
+                    val targetLabel = "${targetSrv.flag} ${targetSrv.name}".trim()
+                    stringResource(R.string.notice_unlock_fail_auto_switched_sub, "$targetLabel$pingSuffix")
+                } else {
+                    val suggested = unlockSlice.suggestedServer
+                    if (suggested != null) {
+                        val suggestedLabel = "${suggested.flag} ${suggested.name}".trim()
+                        stringResource(R.string.notice_unlock_fail_suggested_sub, "$suggestedLabel$pingSuffix")
+                    } else {
+                        stringResource(R.string.notice_unlock_fail_generic_sub)
                     }
                 }
+                val actions = buildList {
+                    if (autoSwitchedFrom == null && promptServer != null) {
+                        add(
+                            NoticeAction(
+                                label = stringResource(R.string.notice_btn_switch_server),
+                                variant = PopupButtonVariant.PRIMARY,
+                                testTag = "webview_unlock_fail_switch_btn",
+                                onClick = {
+                                    onClearMarketFallbackOnServerSwitch()
+                                    val nextServer = VpnManager.confirmSwitchToNextBestServer(context)
+                                    if (nextServer != null && webViewInstance != null) {
+                                        val safeCountry = org.json.JSONObject.quote(nextServer.countryCode)
+                                        val safeIp = org.json.JSONObject.quote(nextServer.ip)
+                                        val safeAzure = org.json.JSONObject.quote(nextServer.azureEndpoint)
+                                        val safeLocale = org.json.JSONObject.quote(effectiveLocale)
+                                        webViewInstance.evaluateJavascript(
+                                            "window.__lastUnlockSignal = null; if (window.__updateRegionAndLocale) window.__updateRegionAndLocale({ country: $safeCountry, ip: $safeIp, azureEndpoint: $safeAzure, bypassEnabled: true, locale: $safeLocale }); location.reload();",
+                                            null
+                                        )
+                                    }
+                                }
+                            )
+                        )
+                    }
+                    add(
+                        NoticeAction(
+                            label = dismissLabel,
+                            variant = PopupButtonVariant.SECONDARY,
+                            testTag = "webview_unlock_fail_dismiss_btn",
+                            onClick = { VpnManager.dismissUnlockFailPrompt() }
+                        )
+                    )
+                }
+                add(
+                    NoticeItem(
+                        id = "unlock_fail_reminder",
+                        slot = NoticeSlot.BOTTOM,
+                        severity = if (autoSwitchedFrom == null) NoticeSeverity.ERROR else NoticeSeverity.WARNING,
+                        priority = NoticePriority.UNLOCK_FAIL,
+                        title = titleText,
+                        subtitle = subtitleText,
+                        actions = actions,
+                        onDismiss = { VpnManager.dismissUnlockFailPrompt() },
+                        testTag = "webview_unlock_fail_reminder_banner"
+                    )
+                )
+            }
+
+            if (isMarketFallbackLatched && !effectiveLocale.equals("en-US", ignoreCase = true)) {
+                add(
+                    NoticeItem(
+                        id = "market_fallback_en_us",
+                        slot = NoticeSlot.BOTTOM,
+                        severity = NoticeSeverity.WARNING,
+                        priority = NoticePriority.MARKET_FALLBACK,
+                        title = stringResource(R.string.notice_market_fallback_title, effectiveLocale),
+                        subtitle = stringResource(R.string.notice_market_fallback_sub),
+                        actions = listOf(
+                            NoticeAction(
+                                label = stringResource(R.string.notice_btn_return_en_us),
+                                variant = PopupButtonVariant.PRIMARY,
+                                testTag = "reset_market_to_en_us_banner_btn",
+                                onClick = onResetMarketToEnUs
+                            ),
+                            NoticeAction(
+                                label = dismissLabel,
+                                variant = PopupButtonVariant.SECONDARY,
+                                testTag = "market_fallback_dismiss_btn",
+                                onClick = onDismissMarketFallback
+                            )
+                        ),
+                        onDismiss = onDismissMarketFallback,
+                        testTag = "market_fallback_en_us_banner"
+                    )
+                )
+            }
+
+            if (showClassicBounceNotice) {
+                add(
+                    NoticeItem(
+                        id = "classic_bounce_reminder",
+                        slot = NoticeSlot.BOTTOM,
+                        severity = NoticeSeverity.WARNING,
+                        priority = NoticePriority.CLASSIC_BOUNCE,
+                        title = stringResource(R.string.notice_classic_bounce_title),
+                        subtitle = stringResource(R.string.notice_classic_bounce_sub),
+                        actions = listOf(
+                            NoticeAction(
+                                label = stringResource(R.string.notice_btn_retry),
+                                variant = PopupButtonVariant.PRIMARY,
+                                testTag = "classic_bounce_retry_btn",
+                                onClick = onRetryClassic
+                            ),
+                            NoticeAction(
+                                label = stringResource(R.string.notice_btn_use_new_ui),
+                                variant = PopupButtonVariant.SECONDARY,
+                                testTag = "classic_bounce_continue_new_ui_btn",
+                                onClick = onContinueNewUi
+                            ),
+                            NoticeAction(
+                                label = dismissLabel,
+                                variant = PopupButtonVariant.SECONDARY,
+                                testTag = "classic_bounce_dismiss_btn",
+                                onClick = onDismissClassicBounce
+                            )
+                        ),
+                        onDismiss = onDismissClassicBounce,
+                        testTag = "classic_bounce_reminder_banner"
+                    )
+                )
             }
         }
     }
+
+    val activeBottomNotice = bottomNotices.maxByOrNull { it.priority }
+    val hasFocusableBottom = activeBottomNotice != null && activeBottomNotice.actions.isNotEmpty() && !otherAppUiOpen
+
+    LaunchedEffect(hasFocusableBottom) {
+        com.example.ui.components.GamepadUiNavigation.hasFocusableBottomNotice = hasFocusableBottom
+        if (!hasFocusableBottom && isBottomNoticeFocused) {
+            onReleaseBottomNoticeFocus()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            com.example.ui.components.GamepadUiNavigation.hasFocusableBottomNotice = false
+        }
+    }
+
+    val noticeFocusTick = com.example.ui.components.GamepadUiNavigation.noticeFocusRequestTick
+    var lastHandledNoticeFocusTick by remember { mutableStateOf(noticeFocusTick) }
+    LaunchedEffect(noticeFocusTick, hasFocusableBottom) {
+        if (noticeFocusTick != lastHandledNoticeFocusTick) {
+            lastHandledNoticeFocusTick = noticeFocusTick
+            if (hasFocusableBottom) {
+                onRequestBottomNoticeFocus()
+            }
+        }
+    }
+
+    BackHandler(enabled = isBottomNoticeFocused) {
+        activeBottomNotice?.onDismiss?.invoke()
+        onReleaseBottomNoticeFocus()
+    }
+
+    InGameNoticeHost(
+        topNotices = topNotices,
+        bottomNotices = bottomNotices,
+        isTvUiMode = isTvMode,
+        isVirtualGamepadVisible = isVirtualGamepadVisible,
+        lowEndDeviceMode = lowEndDeviceMode,
+        isBottomNoticeFocused = isBottomNoticeFocused,
+        onReleaseBottomNoticeFocus = onReleaseBottomNoticeFocus,
+        onDismissFocusedBottomNotice = {
+            activeBottomNotice?.onDismiss?.invoke()
+            onReleaseBottomNoticeFocus()
+        },
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -2580,314 +2790,7 @@ private fun IsolatedFloatingHud(
     }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun ClassicUiBounceReminderChip(
-    config: com.example.data.AppConfig,
-    onRetryClassic: () -> Unit,
-    onContinueNewUi: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val minSide = minOf(maxWidth, maxHeight)
-        val unit = minSide * 0.01f
-        val outerMarginH = unit * 3.5f
-        val outerMarginBottom = unit * 11.0f
-        val padH = unit * 3.2f
-        val padV = unit * 2.2f
-        val gap = unit * 2.0f
-        val cornerRadius = unit * 3.0f
-        val btnRadius = unit * 2.2f
-        val borderStroke = unit * 0.28f
-        val chipPadH = unit * 2.6f
-        val chipPadV = unit * 1.4f
-        val textFontSp = with(density) { (unit * 3.1f).toSp() }
-        val actionFontSp = with(density) { (unit * 2.9f).toSp() }
 
-        val messageText = config.tr(
-            "Xbox đang tự chuyển về giao diện mới (play.xbox.com). Đã dừng tự thử lại.",
-            "Xbox is redirecting to the new UI (play.xbox.com). Auto-retry paused."
-        )
-        val retryLabel = config.tr("Thử lại", "Retry")
-        val continueNewUiLabel = config.tr("Dùng giao diện mới", "Use New UI")
-        val dismissLabel = config.tr("Đóng", "Dismiss")
-
-        Box(
-            modifier = Modifier
-                .padding(start = outerMarginH, end = outerMarginH, bottom = outerMarginBottom)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(XboxSurface)
-                .border(borderStroke, XboxCardBorder, RoundedCornerShape(cornerRadius))
-                .padding(horizontal = padH, vertical = padV)
-                .testTag("classic_bounce_reminder_banner")
-        ) {
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalArrangement = Arrangement.spacedBy(gap),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = messageText,
-                    color = TextPrimary,
-                    fontSize = textFontSp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .weight(1f, fill = true)
-                        .align(Alignment.CenterVertically)
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(btnRadius))
-                            .background(XboxNeonGreen)
-                            .clickable(onClick = onRetryClassic)
-                            .padding(horizontal = chipPadH, vertical = chipPadV)
-                            .testTag("classic_bounce_retry_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = retryLabel,
-                            color = Color.Black,
-                            fontSize = actionFontSp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(btnRadius))
-                            .background(XboxCardBorder)
-                            .clickable(onClick = onContinueNewUi)
-                            .padding(horizontal = chipPadH, vertical = chipPadV)
-                            .testTag("classic_bounce_continue_new_ui_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = continueNewUiLabel,
-                            color = TextPrimary,
-                            fontSize = actionFontSp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(btnRadius))
-                            .border(borderStroke, XboxCardBorder, RoundedCornerShape(btnRadius))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = chipPadH, vertical = chipPadV)
-                            .testTag("classic_bounce_dismiss_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = dismissLabel,
-                            color = TextSecondary,
-                            fontSize = actionFontSp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class UnlockFailBannerSlice(
-    val promptServer: com.example.vpn.ServerLocation?,
-    val suggestedServer: com.example.vpn.ServerLocation?,
-    val suggestedPingMs: Int?,
-    val consecutiveCount: Int,
-    val autoSwitchedFromServer: com.example.vpn.ServerLocation?,
-    val currentServer: com.example.vpn.ServerLocation
-)
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun IsolatedServerUnlockFailReminderChip(
-    config: com.example.data.AppConfig,
-    effectiveLocale: String,
-    webViewInstance: WebView?,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val slice by remember {
-        VpnManager.state.map { s ->
-            UnlockFailBannerSlice(
-                promptServer = s.unlockFailPromptServer,
-                suggestedServer = s.unlockFailSuggestedServer,
-                suggestedPingMs = s.unlockFailSuggestedPingMs,
-                consecutiveCount = s.unlockFailConsecutiveCount,
-                autoSwitchedFromServer = s.unlockFailAutoSwitchedFromServer,
-                currentServer = s.currentServer
-            )
-        }.distinctUntilChanged()
-    }.collectAsState(
-        initial = VpnManager.state.value.let { s ->
-            UnlockFailBannerSlice(
-                promptServer = s.unlockFailPromptServer,
-                suggestedServer = s.unlockFailSuggestedServer,
-                suggestedPingMs = s.unlockFailSuggestedPingMs,
-                consecutiveCount = s.unlockFailConsecutiveCount,
-                autoSwitchedFromServer = s.unlockFailAutoSwitchedFromServer,
-                currentServer = s.currentServer
-            )
-        }
-    )
-
-    val autoSwitchedFrom = slice.autoSwitchedFromServer
-    val promptServer = slice.promptServer
-
-    // Khi đang ở chế độ tự chọn và VpnManager đã tự đổi sang máy chủ khác có số đo thật,
-    // cập nhật vùng cho WebView và tải lại trang danh mục để mở khóa ngay.
-    LaunchedEffect(autoSwitchedFrom?.id, slice.currentServer.id, webViewInstance) {
-        if (autoSwitchedFrom != null && webViewInstance != null && autoSwitchedFrom.id != slice.currentServer.id) {
-            val safeCountry = org.json.JSONObject.quote(slice.currentServer.countryCode)
-            val safeIp = org.json.JSONObject.quote(slice.currentServer.ip)
-            val safeAzure = org.json.JSONObject.quote(slice.currentServer.azureEndpoint)
-            val safeLocale = org.json.JSONObject.quote(effectiveLocale)
-            webViewInstance.evaluateJavascript(
-                "window.__lastUnlockSignal = null; if (window.__updateRegionAndLocale) window.__updateRegionAndLocale({ country: $safeCountry, ip: $safeIp, azureEndpoint: $safeAzure, bypassEnabled: true, locale: $safeLocale }); location.reload();",
-                null
-            )
-        }
-    }
-
-    if (promptServer == null && autoSwitchedFrom == null) return
-
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val minSide = minOf(maxWidth, maxHeight)
-        val unit = minSide * 0.01f
-        val outerMarginH = unit * 3.5f
-        val outerMarginBottom = unit * 11.0f
-        val padH = unit * 3.2f
-        val padV = unit * 2.2f
-        val gap = unit * 2.0f
-        val cornerRadius = unit * 3.0f
-        val btnRadius = unit * 2.2f
-        val borderStroke = unit * 0.28f
-        val chipPadH = unit * 2.6f
-        val chipPadV = unit * 1.4f
-        val textFontSp = with(density) { (unit * 3.1f).toSp() }
-        val actionFontSp = with(density) { (unit * 2.9f).toSp() }
-
-        val pingSuffix = slice.suggestedPingMs?.takeIf { it > 0 }?.let { " · $it ms" } ?: ""
-        val messageText = if (autoSwitchedFrom != null) {
-            val failedLabel = "${autoSwitchedFrom.flag} ${autoSwitchedFrom.name}".trim()
-            val targetSrv = slice.suggestedServer ?: slice.currentServer
-            val targetLabel = "${targetSrv.flag} ${targetSrv.name}".trim()
-            "${config.tr("Máy chủ không mở khóa được vùng:", "Server cannot unlock region:")} $failedLabel. " +
-                "${config.tr("Đã tự chuyển sang máy chủ đo thật:", "Auto-switched to measured server:")} $targetLabel$pingSuffix"
-        } else {
-            val failed = promptServer ?: return@BoxWithConstraints
-            val failedLabel = "${failed.flag} ${failed.name}".trim()
-            val suggested = slice.suggestedServer
-            val baseMsg = "${config.tr("Máy chủ không mở khóa được vùng:", "Server cannot unlock region:")} $failedLabel."
-            if (suggested != null) {
-                val suggestedLabel = "${suggested.flag} ${suggested.name}".trim()
-                "$baseMsg ${config.tr("Gợi ý máy chủ đã đo thật:", "Suggested measured server:")} $suggestedLabel$pingSuffix"
-            } else {
-                "$baseMsg ${config.tr("Máy chủ này không mở khóa được vùng, đổi sang máy chủ khác?", "This server cannot unlock the region, switch to another server?")}"
-            }
-        }
-
-        val switchLabel = config.tr("Chuyển máy chủ", "Switch server")
-        val dismissLabel = config.tr("Đóng", "Dismiss")
-
-        Box(
-            modifier = Modifier
-                .padding(start = outerMarginH, end = outerMarginH, bottom = outerMarginBottom)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(XboxSurface)
-                .border(borderStroke, XboxCardBorder, RoundedCornerShape(cornerRadius))
-                .padding(horizontal = padH, vertical = padV)
-                .testTag("webview_unlock_fail_reminder_banner")
-        ) {
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalArrangement = Arrangement.spacedBy(gap),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = messageText,
-                    color = TextPrimary,
-                    fontSize = textFontSp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .weight(1f, fill = true)
-                        .align(Alignment.CenterVertically)
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                ) {
-                    if (autoSwitchedFrom == null && promptServer != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(btnRadius))
-                                .background(XboxNeonGreen)
-                                .clickable {
-                                    val nextServer = VpnManager.confirmSwitchToNextBestServer(context)
-                                    if (nextServer != null && webViewInstance != null) {
-                                        val safeCountry = org.json.JSONObject.quote(nextServer.countryCode)
-                                        val safeIp = org.json.JSONObject.quote(nextServer.ip)
-                                        val safeAzure = org.json.JSONObject.quote(nextServer.azureEndpoint)
-                                        val safeLocale = org.json.JSONObject.quote(effectiveLocale)
-                                        webViewInstance.evaluateJavascript(
-                                            "window.__lastUnlockSignal = null; if (window.__updateRegionAndLocale) window.__updateRegionAndLocale({ country: $safeCountry, ip: $safeIp, azureEndpoint: $safeAzure, bypassEnabled: true, locale: $safeLocale }); location.reload();",
-                                            null
-                                        )
-                                    }
-                                }
-                                .padding(horizontal = chipPadH, vertical = chipPadV)
-                                .testTag("webview_unlock_fail_switch_btn"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = switchLabel,
-                                color = Color.Black,
-                                fontSize = actionFontSp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(btnRadius))
-                            .border(borderStroke, XboxCardBorder, RoundedCornerShape(btnRadius))
-                            .clickable { VpnManager.dismissUnlockFailPrompt() }
-                            .padding(horizontal = chipPadH, vertical = chipPadV)
-                            .testTag("webview_unlock_fail_dismiss_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = dismissLabel,
-                            color = TextSecondary,
-                            fontSize = actionFontSp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 
 

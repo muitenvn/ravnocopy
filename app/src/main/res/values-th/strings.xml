@@ -309,4 +309,42 @@
     <string name="confirm_clear_cookies_title">ล้างเซสชันล็อกอิน Xbox หรือไม่?</string>
     <string name="confirm_clear_cookies_msg">คุกกี้และข้อมูลล็อกอิน WebView ที่บันทึกไว้ทั้งหมดจะถูกล้างเพื่อให้คุณลงชื่อเข้าใช้ใหม่</string>
     <string name="confirm_clear_cookies_btn">ออกจากระบบ</string>
+
+    <!-- In-Game Notice System (Stage T1: Slot A & Slot B) -->
+    <string name="notice_severity_info">ข้อมูล</string>
+    <string name="notice_severity_success">สำเร็จ</string>
+    <string name="notice_severity_warning">คำเตือน</string>
+    <string name="notice_severity_error">ข้อผิดพลาด</string>
+    <string name="notice_queue_more_cd">มีแจ้งเตือนรออยู่อีก %1$d รายการ</string>
+    <string name="notice_tv_hold_view_hint">กด View ค้าง</string>
+    <string name="notice_auto_vpn_launch">เปิด VPN ปลดล็อกภูมิภาคอัตโนมัติเพื่อเข้าเกม…</string>
+    <string name="notice_launching_will_bypass">กำลังเข้าเกม · จะปิด VPN อัตโนมัติเมื่อเชื่อมต่อ</string>
+    <string name="notice_manual_vpn_disconnect">โหลดเกมแล้ว · ปิด VPN เพื่อลดความหน่วง</string>
+    <string name="notice_btn_disconnect_vpn">ปิด VPN ทันที</string>
+    <string name="notice_direct_connected">เชื่อมต่อสตรีมเกมโดยตรงแล้ว</string>
+    <string name="notice_exited_game_reenable_vpn">ออกจากเกม · กำลังเปิด VPN ปลดล็อกภูมิภาคอีกครั้ง…</string>
+    <string name="notice_kept_vpn">คงการเชื่อมต่อ VPN ไว้ตามคำขอ</string>
+    <string name="notice_countdown_auto_bypass">จะปิด VPN อัตโนมัติใน %1$d วินาที</string>
+    <string name="notice_auto_bypass_done">ปิด VPN แล้ว · เปลี่ยนเป็นเครือข่ายตรง</string>
+    <string name="notice_shortcut_stats_hidden">ซ่อนแถบสถิติสตรีมแล้ว</string>
+    <string name="notice_shortcut_stats_shown">แสดงแถบสถิติสตรีมแล้ว</string>
+    <string name="notice_shortcut_vpad_on">เปิดจอยเสมือนแล้ว</string>
+    <string name="notice_shortcut_vpad_off">ปิดจอยเสมือนแล้ว</string>
+    <string name="notice_clarity_auto_disabled_title">ปิดฟิลเตอร์ความคมชัดอัตโนมัติ</string>
+    <string name="notice_clarity_auto_disabled_sub">ภาระการถอดรหัสสูง (&gt; 12ms)</string>
+    <string name="notice_external_page_title">กำลังอยู่หน้าเว็บภายนอก</string>
+    <string name="notice_return_to_game_btn">กลับสู่เกม</string>
+    <string name="notice_unlock_fail_title">ปลดล็อกภูมิภาคไม่สำเร็จ: %1$s</string>
+    <string name="notice_unlock_fail_auto_switched_sub">สลับอัตโนมัติไปที่: %1$s</string>
+    <string name="notice_unlock_fail_suggested_sub">แนะนำ: %1$s</string>
+    <string name="notice_unlock_fail_generic_sub">เปลี่ยนไปใช้เซิร์ฟเวอร์อื่นหรือไม่?</string>
+    <string name="notice_btn_switch_server">เปลี่ยนเซิร์ฟเวอร์</string>
+    <string name="notice_btn_dismiss">ปิด</string>
+    <string name="notice_market_fallback_title">ภูมิภาค %1$s เข้าเกมไม่สำเร็จ</string>
+    <string name="notice_market_fallback_sub">กลับไปใช้ภูมิภาค en-US ที่เสถียรหรือไม่?</string>
+    <string name="notice_btn_return_en_us">กลับเป็น en-US</string>
+    <string name="notice_classic_bounce_title">Xbox เปลี่ยนไปหน้าใหม่ (play.xbox.com)</string>
+    <string name="notice_classic_bounce_sub">หยุดลองใหม่อัตโนมัติแล้ว</string>
+    <string name="notice_btn_retry">ลองอีกครั้ง</string>
+    <string name="notice_btn_use_new_ui">ใช้หน้าใหม่</string>
 </resources>

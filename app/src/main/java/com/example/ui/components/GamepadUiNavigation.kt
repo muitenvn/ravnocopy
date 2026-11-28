@@ -309,6 +309,20 @@ object GamepadUiNavigation {
     var hudToggleComboTick by mutableIntStateOf(0)
         private set
 
+    /**
+     * Cho biết khe B (thông báo nhắc có hành động dưới đáy) đang hiện và có nút hành động hay không.
+     * Chỉ dùng để kích hoạt thao tác giữ nút View (0,6s) chuyển focus sang thông báo trên TV / tay cầm.
+     */
+    @Volatile
+    var hasFocusableBottomNotice: Boolean = false
+
+    /**
+     * Tăng lên mỗi khi người dùng giữ riêng nút View (SELECT) khoảng 0,6 giây trong lúc có thông báo khe B.
+     * Nhận phím theo kiểu nghe lén (passive): không chặn hay đổi cách phím đi vào game.
+     */
+    var noticeFocusRequestTick by mutableIntStateOf(0)
+        private set
+
     private var hatOrStickDirection: FocusDirection? = null
     private var lastKeyDownCode: Int = KeyEvent.KEYCODE_UNKNOWN
     private var lastKeyDownTimeMs: Long = 0L
@@ -316,12 +330,23 @@ object GamepadUiNavigation {
     private var isSelectHeld: Boolean = false
     private var isStartHeld: Boolean = false
     private var comboFiredForCurrentHold: Boolean = false
+    private var viewOnlyFiredForCurrentHold: Boolean = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val comboHoldRunnable = Runnable {
         if (isSelectHeld && isStartHeld && !comboFiredForCurrentHold) {
             comboFiredForCurrentHold = true
+            mainHandler.removeCallbacks(viewOnlyHoldRunnable)
             onGamepadInteraction()
             hudToggleComboTick++
+        }
+    }
+    private val viewOnlyHoldRunnable = Runnable {
+        if (isSelectHeld && !isStartHeld && !comboFiredForCurrentHold &&
+            !viewOnlyFiredForCurrentHold && hasFocusableBottomNotice && !shouldRouteToAppUi
+        ) {
+            viewOnlyFiredForCurrentHold = true
+            onGamepadInteraction()
+            noticeFocusRequestTick++
         }
     }
 
@@ -330,21 +355,40 @@ object GamepadUiNavigation {
     }
 
     /**
-     * Nghe lén tổ hợp giữ View (nút 8) + Menu (nút 9) trên tay cầm ảo trong ~0,6 giây (600ms).
+     * Nghe lén tổ hợp giữ View (nút 8) + Menu (nút 9) hoặc giữ riêng View (nút 8) trên tay cầm ảo trong ~0,6 giây (600ms).
      */
     fun observeVirtualSelectStartPassively(buttonIndex: Int, pressed: Boolean) {
-        if (buttonIndex != 8 && buttonIndex != 9) return
+        if (buttonIndex != 8 && buttonIndex != 9) {
+            if (pressed && isSelectHeld) {
+                mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+            }
+            return
+        }
         if (pressed) {
             val wasBothHeld = isSelectHeld && isStartHeld
-            if (buttonIndex == 8) isSelectHeld = true
-            if (buttonIndex == 9) isStartHeld = true
+            if (buttonIndex == 8) {
+                isSelectHeld = true
+                if (!isStartHeld && hasFocusableBottomNotice && !shouldRouteToAppUi && !viewOnlyFiredForCurrentHold) {
+                    mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+                    mainHandler.postDelayed(viewOnlyHoldRunnable, 600L)
+                }
+            }
+            if (buttonIndex == 9) {
+                isStartHeld = true
+                mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+            }
             val nowBothHeld = isSelectHeld && isStartHeld
             if (!wasBothHeld && nowBothHeld && !comboFiredForCurrentHold) {
+                mainHandler.removeCallbacks(viewOnlyHoldRunnable)
                 mainHandler.removeCallbacks(comboHoldRunnable)
                 mainHandler.postDelayed(comboHoldRunnable, 600L)
             }
         } else {
-            if (buttonIndex == 8) isSelectHeld = false
+            if (buttonIndex == 8) {
+                isSelectHeld = false
+                viewOnlyFiredForCurrentHold = false
+                mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+            }
             if (buttonIndex == 9) isStartHeld = false
             if (!isSelectHeld || !isStartHeld) {
                 comboFiredForCurrentHold = false
@@ -354,29 +398,47 @@ object GamepadUiNavigation {
     }
 
     /**
-     * Nghe lén tổ hợp phím giữ View (KEYCODE_BUTTON_SELECT) + Menu (KEYCODE_BUTTON_START) trong ~0,6 giây (600ms).
+     * Nghe lén tổ hợp phím giữ View (KEYCODE_BUTTON_SELECT) + Menu (KEYCODE_BUTTON_START)
+     * hoặc giữ riêng View (0,6 giây) để focus thông báo khe B.
      * Hàm này KHÔNG bao giờ tiêu thụ sự kiện phím để mọi nút vẫn đi thẳng vào WebView game bình thường.
      */
     fun observeKeyEventPassively(event: KeyEvent) {
         val keyCode = event.keyCode
         if (keyCode != KeyEvent.KEYCODE_BUTTON_SELECT && keyCode != KeyEvent.KEYCODE_BUTTON_START) {
+            if (event.action == KeyEvent.ACTION_DOWN && isSelectHeld) {
+                mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+            }
             return
         }
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
                     val wasBothHeld = isSelectHeld && isStartHeld
-                    if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) isSelectHeld = true
-                    if (keyCode == KeyEvent.KEYCODE_BUTTON_START) isStartHeld = true
+                    if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                        isSelectHeld = true
+                        if (!isStartHeld && hasFocusableBottomNotice && !shouldRouteToAppUi && !viewOnlyFiredForCurrentHold) {
+                            mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+                            mainHandler.postDelayed(viewOnlyHoldRunnable, 600L)
+                        }
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+                        isStartHeld = true
+                        mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+                    }
                     val nowBothHeld = isSelectHeld && isStartHeld
                     if (!wasBothHeld && nowBothHeld && !comboFiredForCurrentHold) {
+                        mainHandler.removeCallbacks(viewOnlyHoldRunnable)
                         mainHandler.removeCallbacks(comboHoldRunnable)
                         mainHandler.postDelayed(comboHoldRunnable, 600L)
                     }
                 }
             }
             KeyEvent.ACTION_UP -> {
-                if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) isSelectHeld = false
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
+                    isSelectHeld = false
+                    viewOnlyFiredForCurrentHold = false
+                    mainHandler.removeCallbacks(viewOnlyHoldRunnable)
+                }
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_START) isStartHeld = false
                 if (!isSelectHeld || !isStartHeld) {
                     comboFiredForCurrentHold = false

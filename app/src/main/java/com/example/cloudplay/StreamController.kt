@@ -30,6 +30,8 @@ data class StreamUiState(
     val showBanner: Boolean = false,
     val bannerMessage: String = "",
     val bannerType: BannerType = BannerType.INFO,
+    val bannerKind: StreamBannerKind = StreamBannerKind.NONE,
+    val clarityAutoDisabledActive: Boolean = false,
     val shortcutToggleRecordingTick: Long = 0L,
     val shortcutVirtualPadOverrideTick: Long = 0L
 )
@@ -41,6 +43,22 @@ enum class BannerType {
     WARNING
 }
 
+enum class StreamBannerKind {
+    NONE,
+    AUTO_VPN_LAUNCH,
+    LAUNCHING_WILL_BYPASS,
+    MANUAL_VPN_DISCONNECT,
+    DIRECT_CONNECTED,
+    EXITED_GAME_REENABLE_VPN,
+    KEPT_VPN,
+    COUNTDOWN_AUTO_BYPASS,
+    AUTO_BYPASS_DONE,
+    SHORTCUT_STATS_HIDDEN,
+    SHORTCUT_STATS_SHOWN,
+    SHORTCUT_VPAD_ON,
+    SHORTCUT_VPAD_OFF
+}
+
 class StreamController(private val context: Context) {
 
     private var scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -49,6 +67,7 @@ class StreamController(private val context: Context) {
 
     private var countdownJob: Job? = null
     private var bannerDismissJob: Job? = null
+    private var clarityWarningJob: Job? = null
     private var launchFallbackJob: Job? = null
     private var sessionSampleJob: Job? = null
 
@@ -85,6 +104,8 @@ class StreamController(private val context: Context) {
         countdownJob = null
         bannerDismissJob?.cancel()
         bannerDismissJob = null
+        clarityWarningJob?.cancel()
+        clarityWarningJob = null
         launchFallbackJob?.cancel()
         launchFallbackJob = null
         sessionSampleJob?.cancel()
@@ -183,13 +204,15 @@ class StreamController(private val context: Context) {
                     showTemporaryBanner(
                         if (isEn) "Auto-enabled region unlock VPN for game launch..." else "Đã tự động bật VPN mở khóa vùng để vào game...",
                         BannerType.INFO,
-                        3500
+                        3500,
+                        StreamBannerKind.AUTO_VPN_LAUNCH
                     )
                 } else if (config.autoBypassEnabled) {
                     showTemporaryBanner(
                         if (isEn) "Launching game: VPN will auto-disconnect once stream connects..." else "Đang vào game: Sẽ tự động tắt VPN khi luồng game kết nối...",
                         BannerType.INFO,
-                        3500
+                        3500,
+                        StreamBannerKind.LAUNCHING_WILL_BYPASS
                     )
                 }
             }
@@ -241,25 +264,20 @@ class StreamController(private val context: Context) {
 
             if (config.autoBypassEnabled && !_uiState.value.autoBypassTriggered && isVpnActive) {
                 val delaySec = config.autoBypassDelaySeconds.coerceIn(1, 15)
-                try {
-                    android.widget.Toast.makeText(
-                        context,
-                        if (isEn) "Game loaded! Auto-disconnecting VPN in ${delaySec}s to lower latency..." else "Game đã tải thành công! Tự động ngắt VPN sau ${delaySec}s để giảm độ trễ...",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                } catch (_: Exception) {}
                 scheduleAutoBypass(delaySec, if (isEn) "Game stream connected" else "Luồng game đã kết nối")
             } else if (isVpnActive) {
                 showTemporaryBanner(
                     if (isEn) "! Game loaded successfully! Disconnect VPN now to lower latency." else "! Game đã tải thành công! Hãy ngắt VPN ngay để giảm độ trễ.",
                     BannerType.WARNING,
-                    9000
+                    6000,
+                    StreamBannerKind.MANUAL_VPN_DISCONNECT
                 )
             } else {
                 showTemporaryBanner(
                     if (isEn) "✓ In-game! Direct stream connected." else "✓ Đã vào game! Đang kết nối trực tiếp ổn định.",
                     BannerType.SUCCESS,
-                    5000
+                    5000,
+                    StreamBannerKind.DIRECT_CONNECTED
                 )
             }
         }
@@ -554,16 +572,10 @@ class StreamController(private val context: Context) {
                     showTemporaryBanner(
                         if (isEn) "Exited game: Re-enabling region unlock VPN..." else "Đã thoát game: Tự động bật lại VPN mở khóa vùng...",
                         BannerType.INFO,
-                        4000
+                        4000,
+                        StreamBannerKind.EXITED_GAME_REENABLE_VPN
                     )
                     VpnManager.autoTurnOnForLaunch(context)
-                    try {
-                        android.widget.Toast.makeText(
-                            context,
-                            if (isEn) "Exited game: Auto-reenabled region unlock VPN" else "Đã thoát game: Tự động bật lại VPN mở khóa vùng",
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    } catch (_: Exception) {}
                 }
             }
         }
@@ -575,13 +587,15 @@ class StreamController(private val context: Context) {
         bannerDismissJob?.cancel()
         _uiState.value = _uiState.value.copy(
             countdownRemainingSeconds = null,
-            showBanner = false
+            showBanner = false,
+            bannerKind = StreamBannerKind.NONE
         )
         val isEn = SettingsRepository.config.value.isEnglishUI()
         showTemporaryBanner(
             if (isEn) "Kept VPN connection active as requested." else "Đã giữ nguyên kết nối VPN theo yêu cầu.",
             BannerType.INFO,
-            3000
+            3000,
+            StreamBannerKind.KEPT_VPN
         )
     }
 
@@ -589,6 +603,17 @@ class StreamController(private val context: Context) {
         cancelAutoBypass()
         val isEn = SettingsRepository.config.value.isEnglishUI()
         executeBypass(if (isEn) "Manual network switch" else "Chuyển mạng thủ công")
+    }
+
+    fun onClarityBoostAutoDisabled() {
+        scope.launch {
+            clarityWarningJob?.cancel()
+            _uiState.value = _uiState.value.copy(clarityAutoDisabledActive = true)
+            clarityWarningJob = scope.launch {
+                delay(5000L)
+                _uiState.value = _uiState.value.copy(clarityAutoDisabledActive = false)
+            }
+        }
     }
 
     private fun scheduleAutoBypass(delaySeconds: Int, triggerReason: String) {
@@ -605,7 +630,8 @@ class StreamController(private val context: Context) {
                     } else {
                         "Đã vào game: Tự động TẮT VPN sau ${sec}s... (Chạm Hủy nếu muốn giữ)"
                     },
-                    bannerType = BannerType.COUNTDOWN
+                    bannerType = BannerType.COUNTDOWN,
+                    bannerKind = StreamBannerKind.COUNTDOWN_AUTO_BYPASS
                 )
                 delay(1000)
             }
@@ -626,39 +652,43 @@ class StreamController(private val context: Context) {
             } else {
                 "✓ Đã TỰ ĐỘNG TẮT VPN khi vào game! Đang dùng mạng trực tiếp."
             },
-            bannerType = BannerType.SUCCESS
+            bannerType = BannerType.SUCCESS,
+            bannerKind = StreamBannerKind.AUTO_BYPASS_DONE
         )
 
         vibrateFeedback()
         VpnManager.switchToDirectNetwork(context, reason)
-        scope.launch {
-            try {
-                android.widget.Toast.makeText(
-                    context,
-                    if (isEn) "✓ VPN Disconnected — Switched to Direct ISP!" else "✓ Đã TỰ ĐỘNG TẮT VPN — Chuyển sang mạng trực tiếp!",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
-            } catch (_: Exception) {}
-        }
 
-        // Dismiss banner after 6.5 seconds
+        // Dismiss banner after 5.5 seconds
         bannerDismissJob = scope.launch {
-            delay(6500)
-            _uiState.value = _uiState.value.copy(showBanner = false)
+            delay(5500)
+            _uiState.value = _uiState.value.copy(
+                showBanner = false,
+                bannerKind = StreamBannerKind.NONE
+            )
         }
     }
 
-    private fun showTemporaryBanner(message: String, type: BannerType, durationMs: Long = 3500) {
+    private fun showTemporaryBanner(
+        message: String,
+        type: BannerType,
+        durationMs: Long = 3500,
+        kind: StreamBannerKind = StreamBannerKind.NONE
+    ) {
         bannerDismissJob?.cancel()
         _uiState.value = _uiState.value.copy(
             showBanner = true,
             bannerMessage = message,
-            bannerType = type
+            bannerType = type,
+            bannerKind = kind
         )
         bannerDismissJob = scope.launch {
             delay(durationMs)
-            if (_uiState.value.bannerType == type) {
-                _uiState.value = _uiState.value.copy(showBanner = false)
+            if (_uiState.value.bannerType == type && _uiState.value.bannerKind == kind) {
+                _uiState.value = _uiState.value.copy(
+                    showBanner = false,
+                    bannerKind = StreamBannerKind.NONE
+                )
             }
         }
     }
@@ -746,7 +776,8 @@ class StreamController(private val context: Context) {
                             if (isEn) "Stream stats shown (Combo Shortcut)" else "Đã hiện thanh thông số (Phím tắt tay cầm)"
                         },
                         BannerType.INFO,
-                        2200
+                        2200,
+                        if (nextHide) StreamBannerKind.SHORTCUT_STATS_HIDDEN else StreamBannerKind.SHORTCUT_STATS_SHOWN
                     )
                 }
                 "TOGGLE_VPAD" -> {
@@ -762,7 +793,8 @@ class StreamController(private val context: Context) {
                             if (isEn) "Virtual Gamepad OFF (Combo Shortcut)" else "Đã tắt Tay cầm ảo (Phím tắt tay cầm)"
                         },
                         BannerType.INFO,
-                        2200
+                        2200,
+                        if (nextShow) StreamBannerKind.SHORTCUT_VPAD_ON else StreamBannerKind.SHORTCUT_VPAD_OFF
                     )
                 }
                 "TOGGLE_REC" -> {

@@ -832,8 +832,6 @@ class XboxBridge(
 
                                             if (foundTargetRegion) {
                                                 window.__lastUnlockSignal = 'UNLOCK_OK';
-                                                const oldBanner = document.getElementById('__cloudplay_unlock_fail_banner');
-                                                if (oldBanner) oldBanner.remove();
                                                 notify('onRegionUnlockSignal', 'UNLOCK_OK');
                                                 if (isActiveBypass()) {
                                                     notify('onRegionBypassed', JSON.stringify({
@@ -2021,44 +2019,6 @@ class XboxBridge(
                         return false;
                     }
 
-                    function showUnlockFailBannerDom() {
-                        if (document.getElementById('__cloudplay_unlock_fail_banner')) return;
-                        const bar = document.createElement('div');
-                        bar.id = '__cloudplay_unlock_fail_banner';
-                        bar.setAttribute('translate', 'no');
-                        bar.setAttribute('data-cloudplay-ui', '1');
-                        bar.className = 'notranslate';
-                        bar.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(12,20,15,0.96);border:1.5px solid #ef4444;border-radius:14px;padding:10px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,0.65);font-family:sans-serif;max-width:92vw;color:#fff;';
-                        const isViUi = !window.__cloudPlayIsEnglishUi;
-                        const msg = document.createElement('span');
-                        msg.style.cssText = 'font-size:12.5px;font-weight:700;line-height:1.35;';
-                        msg.textContent = isViUi
-                            ? 'Máy chủ này không mở khóa được vùng, đổi sang máy chủ khác?'
-                            : 'This server cannot unlock the region, switch to another server?';
-                        const btnOk = document.createElement('button');
-                        btnOk.style.cssText = 'background:#107C10;color:#fff;border:1px solid #22c55e;border-radius:9px;padding:6px 12px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;';
-                        btnOk.textContent = isViUi ? 'Chuyển máy chủ' : 'Switch server';
-                        btnOk.onclick = function() {
-                            bar.remove();
-                            if (window.CloudPlayBridge && window.CloudPlayBridge.confirmSwitchBestServer) {
-                                window.CloudPlayBridge.confirmSwitchBestServer();
-                            }
-                        };
-                        const btnClose = document.createElement('button');
-                        btnClose.style.cssText = 'background:transparent;color:#9ca3af;border:none;padding:4px 6px;font-size:12px;cursor:pointer;';
-                        btnClose.textContent = '✕';
-                        btnClose.onclick = function() {
-                            bar.remove();
-                            if (window.CloudPlayBridge && window.CloudPlayBridge.dismissUnlockFailPrompt) {
-                                window.CloudPlayBridge.dismissUnlockFailPrompt();
-                            }
-                        };
-                        bar.appendChild(msg);
-                        bar.appendChild(btnOk);
-                        bar.appendChild(btnClose);
-                        if (document.body) document.body.appendChild(bar);
-                    }
-
                     function hasActionLoadingSpinner() {
                         return !!document.querySelector('[data-testid*="PlayButton" i] [role="progressbar"], [data-testid*="launch" i] [role="progressbar"], button[aria-busy="true"], [class*="PlayButton" i] [class*="spinner" i], [class*="ActionButtons" i] [role="progressbar"]');
                     }
@@ -2067,8 +2027,6 @@ class XboxBridge(
                         // Never read document.body.innerText during active stream, on /launch/ page, or more than 4 times per URL (avoids layout reflow)
                         if (notifiedStreamConnection || !document.body || location.href.indexOf('/launch/') !== -1) return;
                         if (hasPlayButtonOnPage()) {
-                            const oldBanner = document.getElementById('__cloudplay_unlock_fail_banner');
-                            if (oldBanner) oldBanner.remove();
                             if (window.__lastUnlockSignal === 'UNLOCK_FAIL') {
                                 window.__lastUnlockSignal = 'UNLOCK_OK';
                                 notify('onRegionUnlockSignal', 'UNLOCK_OK');
@@ -4334,16 +4292,7 @@ class XboxBridge(
                 null
             )
             if (!wasActive) return@launch
-            val ctx = webViewRef?.get()?.context
-            if (ctx != null) {
-                val isEn = com.example.data.SettingsRepository.config.value.isEnglishUI()
-                val msg = if (isEn) {
-                    "Auto-disabled Clarity filter due to high decode load (> 12ms)"
-                } else {
-                    "Đã tự tắt bộ lọc làm nét do tải giải mã cao (> 12ms)"
-                }
-                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
-            }
+            controller.onClarityBoostAutoDisabled()
         }
     }
 

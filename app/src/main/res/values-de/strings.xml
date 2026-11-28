@@ -309,4 +309,42 @@
     <string name="confirm_clear_cookies_title">Xbox-Anmeldung löschen?</string>
     <string name="confirm_clear_cookies_msg">Alle gespeicherten WebView-Cookies und Anmeldedaten werden gelöscht, damit du dich neu anmelden kannst.</string>
     <string name="confirm_clear_cookies_btn">Abmelden</string>
+
+    <!-- In-Game Notice System (Stage T1: Slot A & Slot B) -->
+    <string name="notice_severity_info">Info</string>
+    <string name="notice_severity_success">Erfolg</string>
+    <string name="notice_severity_warning">Warnung</string>
+    <string name="notice_severity_error">Fehler</string>
+    <string name="notice_queue_more_cd">%1$d weitere Hinweise warten</string>
+    <string name="notice_tv_hold_view_hint">View halten</string>
+    <string name="notice_auto_vpn_launch">Regions-VPN zum Spielstart automatisch aktiviert…</string>
+    <string name="notice_launching_will_bypass">Spiel startet · VPN trennt bei Verbindung</string>
+    <string name="notice_manual_vpn_disconnect">Spiel geladen · VPN für weniger Latenz trennen</string>
+    <string name="notice_btn_disconnect_vpn">VPN trennen</string>
+    <string name="notice_direct_connected">Direkt mit dem Spielestream verbunden</string>
+    <string name="notice_exited_game_reenable_vpn">Spiel beendet · Regions-VPN wird wieder aktiviert…</string>
+    <string name="notice_kept_vpn">VPN-Verbindung beibehalten</string>
+    <string name="notice_countdown_auto_bypass">VPN trennt in %1$d Sek.</string>
+    <string name="notice_auto_bypass_done">VPN getrennt · Direktverbindung aktiv</string>
+    <string name="notice_shortcut_stats_hidden">Stream-Statistik ausgeblendet</string>
+    <string name="notice_shortcut_stats_shown">Stream-Statistik eingeblendet</string>
+    <string name="notice_shortcut_vpad_on">Virtuelles Gamepad eingeschaltet</string>
+    <string name="notice_shortcut_vpad_off">Virtuelles Gamepad ausgeschaltet</string>
+    <string name="notice_clarity_auto_disabled_title">Schärfefilter deaktiviert</string>
+    <string name="notice_clarity_auto_disabled_sub">Hohe Dekodierlast (&gt; 12 ms)</string>
+    <string name="notice_external_page_title">Auf externer Seite</string>
+    <string name="notice_return_to_game_btn">Zurück zum Spiel</string>
+    <string name="notice_unlock_fail_title">Region nicht entsperrt: %1$s</string>
+    <string name="notice_unlock_fail_auto_switched_sub">Automatisch gewechselt zu: %1$s</string>
+    <string name="notice_unlock_fail_suggested_sub">Vorschlag: %1$s</string>
+    <string name="notice_unlock_fail_generic_sub">Zu anderem Server wechseln?</string>
+    <string name="notice_btn_switch_server">Server wechseln</string>
+    <string name="notice_btn_dismiss">Schließen</string>
+    <string name="notice_market_fallback_title">Markt %1$s konnte nicht starten</string>
+    <string name="notice_market_fallback_sub">Zu stabilem en-US-Markt zurückkehren?</string>
+    <string name="notice_btn_return_en_us">Zurück zu en-US</string>
+    <string name="notice_classic_bounce_title">Xbox leitet zur neuen UI um (play.xbox.com)</string>
+    <string name="notice_classic_bounce_sub">Auto-Wiederholung pausiert</string>
+    <string name="notice_btn_retry">Erneut versuchen</string>
+    <string name="notice_btn_use_new_ui">Neue UI nutzen</string>
 </resources>
