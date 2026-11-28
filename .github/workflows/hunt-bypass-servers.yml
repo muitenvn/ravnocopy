@@ -1,11 +1,6 @@
 name: Hunt & Verify Bypass Servers (Experimental)
 
 on:
-  workflow_run:
-    workflows:
-      - "Build & Release Android APK"
-    types:
-      - completed
   workflow_dispatch:
     inputs:
       hunt_minutes:
@@ -26,6 +21,7 @@ concurrency:
 
 jobs:
   hunt:
+    if: github.repository == 'muitenvn/Ravno-App'
     name: Hunt Safe & Fast Bypass Servers (10m Budget)
     runs-on: ubuntu-latest
     timeout-minutes: 12

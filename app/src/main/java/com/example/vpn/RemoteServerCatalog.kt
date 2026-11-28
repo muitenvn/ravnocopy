@@ -34,6 +34,8 @@ data class RemoteServerCatalogData(
  */
 object RemoteServerCatalog {
 
+    const val SEVER_RAVNO_RAW_CATALOG_URL = "https://raw.githubusercontent.com/muitenvn/sever-ravno/main/docs/servers.json"
+    const val SEVER_RAVNO_PAGES_CATALOG_URL = "https://muitenvn.github.io/sever-ravno/servers.json"
     const val GITHUB_PAGES_CATALOG_URL = "https://muitenvn.github.io/Ravno-App/servers.json"
     const val GITHUB_RAW_CATALOG_URL = "https://raw.githubusercontent.com/muitenvn/Ravno-App/main/docs/servers.json"
 
@@ -86,6 +88,8 @@ object RemoteServerCatalog {
     suspend fun fetchFromGitHub(timeoutMs: Int = 3500): Pair<String, RemoteServerCatalogData>? =
         withContext(Dispatchers.IO) {
             val urls = listOf(
+                "sever-ravno Raw" to SEVER_RAVNO_RAW_CATALOG_URL,
+                "sever-ravno Pages" to SEVER_RAVNO_PAGES_CATALOG_URL,
                 "GitHub Pages" to GITHUB_PAGES_CATALOG_URL,
                 "GitHub Raw" to GITHUB_RAW_CATALOG_URL
             )

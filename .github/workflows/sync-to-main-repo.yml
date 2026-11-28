@@ -36,10 +36,101 @@ jobs:
           git config user.name "sync-bot"
           git config user.email "sync-bot@users.noreply.github.com"
           TARGET_BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "main")
+          PRESERVED_SERVERS=""
+          if [ -f "docs/servers.json" ]; then
+            PRESERVED_SERVERS=$(mktemp)
+            cp docs/servers.json "$PRESERVED_SERVERS"
+          fi
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
-          rsync -a --exclude .git --exclude .github ../src/ ./
+          rsync -a --exclude .git --exclude .github --exclude '/docs/servers.json' ../src/ ./
+          if [ -n "$PRESERVED_SERVERS" ] && [ -f "$PRESERVED_SERVERS" ]; then
+            mkdir -p docs
+            mv "$PRESERVED_SERVERS" docs/servers.json
+          elif [ -f "../src/docs/servers.json" ]; then
+            mkdir -p docs
+            cp ../src/docs/servers.json docs/servers.json
+          fi
           git add -A
           if git diff --cached --quiet; then echo "No changes compared to ${TARGET_BRANCH}"; exit 0; fi
           git commit -m "sync: ravnocopy ${GITHUB_SHA::7}"
           git push origin "HEAD:${TARGET_BRANCH}"
           echo "Synced successfully to muitenvn/Ravno-App (branch: ${TARGET_BRANCH})"
+
+  sync_servers_repo:
+    if: github.repository != 'muitenvn/Ravno-App'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify SYNC_TOKEN secret
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::Missing SYNC_TOKEN secret in repository Actions secrets."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Sync hunter workflow and script to muitenvn/sever-ravno
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH_B64=$(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w 0)
+          echo "::add-mask::$AUTH_B64"
+          git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic ${AUTH_B64}"
+          trap 'git config --global --unset-all http.https://github.com/.extraheader || true' EXIT
+
+          mkdir -p dst_servers
+          cd dst_servers
+
+          IS_EMPTY=false
+          if git clone --depth 1 https://github.com/muitenvn/sever-ravno.git . 2>/dev/null; then
+            if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
+              IS_EMPTY=true
+            fi
+          else
+            IS_EMPTY=true
+            git init
+            git remote add origin https://github.com/muitenvn/sever-ravno.git
+          fi
+
+          if [ "$IS_EMPTY" = true ]; then
+            git checkout -B main
+            TARGET_BRANCH="main"
+          else
+            TARGET_BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || echo "main")
+          fi
+
+          git config user.name "sync-bot"
+          git config user.email "sync-bot@users.noreply.github.com"
+
+          mkdir -p .github/workflows scripts docs
+          cp ../src/scripts/sever-ravno-workflow.yml .github/workflows/hunt-servers.yml
+          cp ../src/scripts/hunt_bypass_servers.py scripts/hunt_bypass_servers.py
+
+          if [ ! -f "docs/servers.json" ] && [ -f "../src/docs/servers.json" ]; then
+            cp ../src/docs/servers.json docs/servers.json
+          fi
+
+          if [ ! -f "README.md" ]; then
+            printf '# Ravno Servers\n\nAuto-updated Bypass server catalog for Ravno (`docs/servers.json`).\n' > README.md
+          fi
+
+          git add .github/workflows/hunt-servers.yml scripts/hunt_bypass_servers.py
+          if [ -f "docs/servers.json" ]; then
+            git add docs/servers.json
+          fi
+          if [ -f "README.md" ]; then
+            git add README.md
+          fi
+
+          if git diff --cached --quiet; then
+            echo "No changes to sync to muitenvn/sever-ravno."
+            exit 0
+          fi
+
+          git commit -m "sync: update server hunter (${GITHUB_SHA::7})"
+          git push -u origin "HEAD:${TARGET_BRANCH}"
+          echo "Synced successfully to muitenvn/sever-ravno (branch: ${TARGET_BRANCH})"
+
