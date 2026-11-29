@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Señal débil: búfer auto %1$dms, límite SDP %2$sM (próxima sesión).</string>
     <string name="hud_note_thermal_warm">Equipo caliente, reduce la calidad o desactiva Mejora de nitidez.</string>
     <string name="hud_note_quality_next_session">Los cambios de calidad se aplican en la próxima sesión. Baja la calidad si se calienta.</string>
+    <string name="notice_unlock_auto_switch_countdown">Probando otro servidor en %1$d s</string>
+    <string name="notice_unlock_fail_non_server_title">No se pudo desbloquear la región en esta vista</string>
+    <string name="notice_unlock_fail_non_server_sub">En la nueva interfaz suele ser un problema de cuenta o mercado, no del servidor. Pulsa Reintentar o Cambiar servidor si lo deseas.</string>
 </resources>

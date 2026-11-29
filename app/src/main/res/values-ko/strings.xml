@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">신호 약함: 자동 버퍼 %1$dms, SDP 상한 %2$sM (다음 세션 적용).</string>
     <string name="hud_note_thermal_warm">기기가 따뜻합니다. 화질을 낮추거나 선명도 향상을 끄세요.</string>
     <string name="hud_note_quality_next_session">화질 변경은 다음 세션에 적용됩니다. 기기가 뜨거우면 화질을 낮추세요.</string>
+    <string name="notice_unlock_auto_switch_countdown">%1$d초 후 다른 서버를 시도합니다</string>
+    <string name="notice_unlock_fail_non_server_title">현재 화면에서 지역 잠금을 해제하지 못했습니다</string>
+    <string name="notice_unlock_fail_non_server_sub">새 인터페이스에서는 서버가 아니라 계정 또는 지역 문제인 경우가 많습니다. 필요하면 다시 시도 또는 서버 변경을 누르세요.</string>
 </resources>

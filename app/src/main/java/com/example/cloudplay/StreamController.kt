@@ -568,7 +568,8 @@ class StreamController(private val context: Context) {
 
                 val config = SettingsRepository.config.value
                 val isEn = config.isEnglishUI()
-                if ((config.smartVpnEnabled || config.autoReconnectOnMenu) && VpnManager.needsVpnToPlay()) {
+                if (config.smartVpnEnabled && config.autoReconnectOnMenu && VpnManager.needsVpnToPlay()) {
+                    com.example.data.AppLogger.info("VPN", "Exit game -> auto re-enable VPN (smartVpn=ON)")
                     showTemporaryBanner(
                         if (isEn) "Exited game: Re-enabling region unlock VPN..." else "Đã thoát game: Tự động bật lại VPN mở khóa vùng...",
                         BannerType.INFO,
@@ -576,6 +577,8 @@ class StreamController(private val context: Context) {
                         StreamBannerKind.EXITED_GAME_REENABLE_VPN
                     )
                     VpnManager.autoTurnOnForLaunch(context)
+                } else if (!config.smartVpnEnabled && VpnManager.needsVpnToPlay()) {
+                    com.example.data.AppLogger.info("VPN", "Exit game -> skip auto re-enable VPN (smartVpn=OFF)")
                 }
             }
         }

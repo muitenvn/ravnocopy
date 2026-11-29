@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Sóng yếu: tự chỉnh đệm %1$dms, trần SDP %2$sM (phiên sau).</string>
     <string name="hud_note_thermal_warm">Máy đang nóng, nên hạ chất lượng truyền tải hoặc tắt Làm nét để mát máy.</string>
     <string name="hud_note_quality_next_session">Thay đổi chất lượng áp dụng ở phiên sau. Máy đang nóng thì nên hạ chất lượng.</string>
+    <string name="notice_unlock_auto_switch_countdown">Tự thử máy chủ khác sau %1$d giây</string>
+    <string name="notice_unlock_fail_non_server_title">Không mở khóa được vùng ở giao diện hiện tại</string>
+    <string name="notice_unlock_fail_non_server_sub">Lỗi ở giao diện mới thường do tài khoản hoặc thị trường, không phải do máy chủ. Bấm Thử lại hoặc Đổi máy chủ nếu muốn.</string>
 </resources>

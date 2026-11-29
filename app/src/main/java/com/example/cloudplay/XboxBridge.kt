@@ -783,10 +783,22 @@ class XboxBridge(
 
                             // Instant network-layer unlock detection on /v2/login/user
                             if (url.toLowerCase().indexOf('/v2/login/user') !== -1 && response) {
+                                const pageHost = String(location.hostname || '').toLowerCase();
+                                const uiHint = pageHost === 'play.xbox.com' ? 'NEW_UI' : 'CLASSIC';
+                                let hasAuthHeader = false;
+                                try {
+                                    if (fetchReq instanceof Request && fetchReq.headers && fetchReq.headers.has('Authorization')) {
+                                        hasAuthHeader = true;
+                                    } else if (fetchInit && fetchInit.headers) {
+                                        const h = new Headers(fetchInit.headers);
+                                        hasAuthHeader = h.has('Authorization');
+                                    }
+                                } catch (authErr) {}
+                                const authTag = hasAuthHeader ? 'AUTH=1' : 'AUTH=0';
                                 if ((response.status === 403 || response.status === 451) && isActiveBypass()) {
                                     if (window.__lastUnlockSignal !== 'UNLOCK_FAIL') {
                                         window.__lastUnlockSignal = 'UNLOCK_FAIL';
-                                        notify('onRegionUnlockSignal', 'UNLOCK_FAIL');
+                                        notify('onRegionUnlockSignal', 'UNLOCK_FAIL|LOGIN_HTTP_' + response.status + '|' + pageHost + '|' + uiHint + '|' + authTag);
                                     }
                                 } else if (response.ok) {
                                     try {
@@ -803,7 +815,7 @@ class XboxBridge(
                                                 if (regions.length === 0) {
                                                     if (isActiveBypass() && window.__lastUnlockSignal !== 'UNLOCK_FAIL') {
                                                         window.__lastUnlockSignal = 'UNLOCK_FAIL';
-                                                        notify('onRegionUnlockSignal', 'UNLOCK_FAIL');
+                                                        notify('onRegionUnlockSignal', 'UNLOCK_FAIL|LOGIN_EMPTY_REGIONS|' + pageHost + '|' + uiHint + '|' + authTag);
                                                     }
                                                 } else {
                                                     let found = null;
@@ -2024,8 +2036,11 @@ class XboxBridge(
                     }
 
                     function checkRegionLockDomState() {
-                        // Never read document.body.innerText during active stream, on /launch/ page, or more than 4 times per URL (avoids layout reflow)
-                        if (notifiedStreamConnection || !document.body || location.href.indexOf('/launch/') !== -1) return;
+                        // Never read document.body.innerText during active stream, on /launch/ page, when bypass is off, or on auth pages
+                        if (notifiedStreamConnection || !document.body || !isActiveBypass() || location.href.indexOf('/launch/') !== -1) return;
+                        const curHost = String(location.hostname || '').toLowerCase();
+                        const curPath = String(location.pathname || '').toLowerCase();
+                        if (curHost.indexOf('login.') !== -1 || curPath.indexOf('/auth') !== -1) return;
                         if (hasPlayButtonOnPage()) {
                             if (window.__lastUnlockSignal === 'UNLOCK_FAIL') {
                                 window.__lastUnlockSignal = 'UNLOCK_OK';
@@ -2055,7 +2070,8 @@ class XboxBridge(
                         if (hasRegionUnsupportedText && !hasPlayButtonOnPage()) {
                             if (window.__lastUnlockSignal !== 'UNLOCK_FAIL') {
                                 window.__lastUnlockSignal = 'UNLOCK_FAIL';
-                                notify('onRegionUnlockSignal', 'UNLOCK_FAIL');
+                                const uiHint = curHost === 'play.xbox.com' ? 'NEW_UI' : 'CLASSIC';
+                                notify('onRegionUnlockSignal', 'UNLOCK_FAIL|DOM_REGION_TEXT|' + curHost + '|' + uiHint + '|AUTH=1');
                             }
                         }
                     }
@@ -4180,7 +4196,8 @@ class XboxBridge(
     fun onRegionUnlockSignal(signal: String?) {
         if (!isCallerTrusted()) return
         val rawTrimmed = signal?.trim() ?: return
-        val cleanSignal = rawTrimmed.substringBefore("|").trim().uppercase()
+        val parts = rawTrimmed.split("|")
+        val cleanSignal = parts.firstOrNull()?.trim()?.uppercase() ?: return
         if (cleanSignal.startsWith("EXIT_PREVIEW_") || cleanSignal.startsWith("ENTER_PREVIEW_")) {
             Log.d(TAG, "Preview UI switch signal: $rawTrimmed")
             scope.launch(Dispatchers.Main) {
@@ -4188,8 +4205,22 @@ class XboxBridge(
             }
             return
         }
-        Log.d(TAG, "Region unlock signal: $cleanSignal")
-        VpnManager.onUnlockSignalReceived(cleanSignal)
+        val source = parts.getOrNull(1)?.trim().orEmpty()
+        val pageHost = parts.getOrNull(2)?.trim().orEmpty()
+        val uiHint = parts.getOrNull(3)?.trim().orEmpty()
+        val hasAuthHeader = when (parts.getOrNull(4)?.trim()?.uppercase()) {
+            "AUTH=1" -> true
+            "AUTH=0" -> false
+            else -> null
+        }
+        Log.d(TAG, "Region unlock signal: $cleanSignal src=$source host=$pageHost ui=$uiHint auth=$hasAuthHeader")
+        VpnManager.onUnlockSignalReceived(
+            signal = cleanSignal,
+            source = source,
+            pageHost = pageHost,
+            uiHint = uiHint,
+            hasAuthHeader = hasAuthHeader
+        )
     }
 
     @JavascriptInterface

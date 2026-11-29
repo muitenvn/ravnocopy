@@ -169,6 +169,8 @@ fun CloudBrowserScreen(
     var bounceTrackedGameKey by remember { mutableStateOf("") }
     var consecutiveClassicBounceCount by remember { mutableStateOf(0) }
     var classicBounceLoopStopped by remember { mutableStateOf(false) }
+    var classicAutoRetryUsedThisSession by remember { mutableStateOf(false) }
+    var proxyErrorAutoReloadUsedThisSession by remember { mutableStateOf(false) }
     var isClassicBounceBannerDismissed by remember { mutableStateOf(false) }
     var lastSeenWebMarketLocale by remember { mutableStateOf("") }
     var dismissedAtWebMarket by remember { mutableStateOf("") }
@@ -298,11 +300,32 @@ fun CloudBrowserScreen(
         }
     }
 
+    LaunchedEffect(initialUrl) {
+        VpnManager.resetSessionAutoUnlockBudget("browser-session-open")
+        classicAutoRetryUsedThisSession = false
+        proxyErrorAutoReloadUsedThisSession = false
+    }
+
+    LaunchedEffect(config.smartVpnEnabled, config.autoBypassEnabled) {
+        if (!config.smartVpnEnabled || !config.autoBypassEnabled) {
+            VpnManager.cancelPendingUnlockAutoSwitch(reason = "auto-toggle-turned-off", consumeBudget = false)
+        }
+    }
+
+    LaunchedEffect(streamUiState.isStreamConnected, streamUiState.isGameActive, currentMainFrameUrl) {
+        val launchingOrPlaying = streamUiState.isStreamConnected ||
+            streamUiState.isGameActive ||
+            currentMainFrameUrl.contains("/launch/", ignoreCase = true)
+        VpnManager.setBrowserLaunchingOrPlaying(launchingOrPlaying)
+    }
+
     DisposableEffect(activity) {
         VpnManager.ensureWebViewProxyCleanIfNotProxyEngine()
         VpnManager.setInGameStreamActive(true)
         (activity as? com.example.MainActivity)?.applyImmersiveFullscreen(true)
         onDispose {
+            VpnManager.setBrowserLaunchingOrPlaying(false)
+            VpnManager.cancelPendingUnlockAutoSwitch(reason = "browser-disposed", consumeBudget = false)
             VpnManager.setInGameStreamActive(false)
             com.example.cloudplay.ZeroLagScreenRecorder.stopRecording(context)
             gamepadDetector.release()
@@ -475,10 +498,18 @@ fun CloudBrowserScreen(
                     "xbox-redirect($callbackSource)"
                 }
                 oldHost == "play.xbox.com" && newHost in listOf("www.xbox.com", "xbox.com") -> {
-                    if (config.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
+                    val isExplicitSwitchToClassic = appReason != null ||
+                        exitPreviewArmedAtMs > 0L ||
+                        exitPreviewOptOutStartedAtMs > 0L
+                    if (isExplicitSwitchToClassic && config.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
                         SettingsRepository.updateXboxWebUiMode(com.example.data.XboxWebUiMode.CLASSIC)
+                    } else if (!isExplicitSwitchToClassic && config.xboxWebUiMode == com.example.data.XboxWebUiMode.NEW_UI) {
+                        com.example.data.AppLogger.info(
+                            "WEB-UI",
+                            "Ignore transient play->www redirect while cfg=NEW_UI (keep NEW_UI)"
+                        )
                     }
-                    "to-classic(${appReason ?: "exit-preview"} $callbackSource)"
+                    "to-classic(${appReason ?: if (isExplicitSwitchToClassic) "exit-preview" else "web-nav"} $callbackSource)"
                 }
                 appReason != null -> {
                     "app($appReason $callbackSource)"
@@ -572,7 +603,7 @@ fun CloudBrowserScreen(
                     consecutiveClassicBounceCount = 1
                     classicBounceLoopStopped = false
                 }
-                if (consecutiveClassicBounceCount >= 2) {
+                if (consecutiveClassicBounceCount >= 2 || classicAutoRetryUsedThisSession) {
                     classicBounceLoopStopped = true
                     isClassicBounceBannerDismissed = false
                     dismissedAtWebMarket = lastSeenWebMarketLocale
@@ -584,23 +615,25 @@ fun CloudBrowserScreen(
                     )
                     com.example.data.AppLogger.warn(
                         "WEB-UI",
-                        "Bounce to play.xbox.com #$consecutiveClassicBounceCount (game=$gameKey) -> stop retry, show banner"
+                        "Bounce to play.xbox.com #$consecutiveClassicBounceCount (game=$gameKey sessionRetryUsed=$classicAutoRetryUsedThisSession) -> stop retry, show banner"
                     )
                 } else if (config.autoExitPreviewHandlerEnabled &&
                     !classicBounceLoopStopped &&
+                    !classicAutoRetryUsedThisSession &&
                     lastClassicSwitchElapsedMs > 0L &&
                     (nowElapsed - lastClassicSwitchElapsedMs) <= 6_000L
                 ) {
+                    classicAutoRetryUsedThisSession = true
                     applyClassicPreviewOptOutCookies()
                     val retryClassicUrl = resolveTargetGameClassicUrl()
                     isAwaitingOrOnClassicSurface = true
                     lastClassicSwitchElapsedMs = nowElapsed
-                    pendingAppNavReason = "retry-classic-2(game=$gameKey)"
+                    pendingAppNavReason = "retry-classic-1of1(game=$gameKey)"
                     lastXboxUrl = retryClassicUrl
                     currentMainFrameUrl = retryClassicUrl
                     com.example.data.AppLogger.info(
                         "WEB-UI",
-                        "Bounce to play.xbox.com #1 (game=$gameKey) -> retry Classic once: ${com.example.data.AppLogger.safeUrlHostPath(retryClassicUrl)}"
+                        "Bounce to play.xbox.com #1 (game=$gameKey) -> auto-retry Classic once (1/1): ${com.example.data.AppLogger.safeUrlHostPath(retryClassicUrl)}"
                     )
                     webViewInstance?.post {
                         if (!classicBounceLoopStopped) {
@@ -1604,9 +1637,13 @@ fun CloudBrowserScreen(
                                 )
                                 val isProxyErr = desc.contains("ERR_PROXY", ignoreCase = true) ||
                                     desc.contains("ERR_TUNNEL", ignoreCase = true)
-                                if (isProxyErr) {
+                                if (isProxyErr && !proxyErrorAutoReloadUsedThisSession) {
+                                    proxyErrorAutoReloadUsedThisSession = true
+                                    com.example.data.AppLogger.warn("WEBVIEW", "Proxy error -> clean & auto-reload once (1/1)")
                                     VpnManager.ensureWebViewProxyCleanIfNotProxyEngine()
                                     view?.postDelayed({ view.reload() }, 250L)
+                                } else if (isProxyErr) {
+                                    com.example.data.AppLogger.warn("WEBVIEW", "Proxy error -> skip auto-reload (1/1 budget already used)")
                                 }
                             }
                         }
@@ -1851,6 +1888,7 @@ fun CloudBrowserScreen(
                 isClassicBounceBannerDismissed = true
                 classicBounceLoopStopped = false
                 consecutiveClassicBounceCount = 1
+                com.example.data.AppLogger.info("WEB-UI", "Banner: manual retry Classic")
                 switchWebViewToClassicUi("banner-retry")
             },
             onContinueNewUi = {
@@ -2303,6 +2341,10 @@ private data class UnlockFailBannerSlice(
     val suggestedPingMs: Int?,
     val consecutiveCount: Int,
     val autoSwitchedFromServer: com.example.vpn.ServerLocation?,
+    val pendingAutoSwitchServer: com.example.vpn.ServerLocation?,
+    val pendingAutoSwitchPingMs: Int?,
+    val countdownSeconds: Int?,
+    val likelyNonServerCause: Boolean,
     val currentServer: com.example.vpn.ServerLocation
 )
 
@@ -2346,6 +2388,10 @@ private fun IsolatedInGameNoticeLayer(
                 suggestedPingMs = s.unlockFailSuggestedPingMs,
                 consecutiveCount = s.unlockFailConsecutiveCount,
                 autoSwitchedFromServer = s.unlockFailAutoSwitchedFromServer,
+                pendingAutoSwitchServer = s.unlockFailPendingAutoSwitchServer,
+                pendingAutoSwitchPingMs = s.unlockFailPendingAutoSwitchPingMs,
+                countdownSeconds = s.unlockFailCountdownSeconds,
+                likelyNonServerCause = s.unlockFailLikelyNonServerCause,
                 currentServer = s.currentServer
             )
         }.distinctUntilChanged()
@@ -2357,6 +2403,10 @@ private fun IsolatedInGameNoticeLayer(
                 suggestedPingMs = s.unlockFailSuggestedPingMs,
                 consecutiveCount = s.unlockFailConsecutiveCount,
                 autoSwitchedFromServer = s.unlockFailAutoSwitchedFromServer,
+                pendingAutoSwitchServer = s.unlockFailPendingAutoSwitchServer,
+                pendingAutoSwitchPingMs = s.unlockFailPendingAutoSwitchPingMs,
+                countdownSeconds = s.unlockFailCountdownSeconds,
+                likelyNonServerCause = s.unlockFailLikelyNonServerCause,
                 currentServer = s.currentServer
             )
         }
@@ -2364,6 +2414,8 @@ private fun IsolatedInGameNoticeLayer(
 
     val autoSwitchedFrom = unlockSlice.autoSwitchedFromServer
     val promptServer = unlockSlice.promptServer
+    val pendingAutoSrv = unlockSlice.pendingAutoSwitchServer
+    val pendingCountdownSec = unlockSlice.countdownSeconds
     val dismissedUnlockFailKey by com.example.ui.components.UnlockFailNoticeDismissal.dismissedEventKey.collectAsState()
     val unlockFailEventKey = com.example.ui.components.UnlockFailNoticeDismissal.buildEventKey(
         promptServerKey = promptServer?.addressPortKey,
@@ -2374,10 +2426,19 @@ private fun IsolatedInGameNoticeLayer(
         com.example.ui.components.UnlockFailNoticeDismissal.clearIfEventGone(unlockFailEventKey)
     }
 
-    // Khi đang ở chế độ tự chọn và VpnManager đã tự đổi sang máy chủ khác có số đo thật,
-    // cập nhật vùng cho WebView và tải lại trang danh mục để mở khóa ngay.
+    // Chỉ tải lại WebView đúng 1 lần sau khi đếm ngược tự thử kết thúc (và không đang vào/chơi game).
     LaunchedEffect(autoSwitchedFrom?.id, unlockSlice.currentServer.id, webViewInstance) {
-        if (autoSwitchedFrom != null && webViewInstance != null && autoSwitchedFrom.id != unlockSlice.currentServer.id) {
+        val currentUrl = webViewInstance?.url.orEmpty()
+        if (autoSwitchedFrom != null &&
+            webViewInstance != null &&
+            autoSwitchedFrom.id != unlockSlice.currentServer.id &&
+            !isStreamConnected &&
+            !currentUrl.contains("/launch/", ignoreCase = true)
+        ) {
+            com.example.data.AppLogger.info(
+                "UNLOCK",
+                "Reload WebView after auto-switch: ${autoSwitchedFrom.name} -> ${unlockSlice.currentServer.name}"
+            )
             val safeCountry = org.json.JSONObject.quote(unlockSlice.currentServer.countryCode)
             val safeIp = org.json.JSONObject.quote(unlockSlice.currentServer.ip)
             val safeAzure = org.json.JSONObject.quote(unlockSlice.currentServer.azureEndpoint)
@@ -2391,6 +2452,31 @@ private fun IsolatedInGameNoticeLayer(
 
     // ---- KHE A: Thông báo trạng thái (giữa-trên) ----
     val topNotices = buildList {
+        if (!isLoadingOverlayVisible && !isStreamConnected && pendingAutoSrv != null && pendingCountdownSec != null) {
+            val pendingPingSuffix = unlockSlice.pendingAutoSwitchPingMs?.takeIf { it > 0 }?.let { " · $it ms" } ?: ""
+            add(
+                NoticeItem(
+                    id = "unlock_fail_auto_switch_countdown",
+                    slot = NoticeSlot.TOP,
+                    severity = NoticeSeverity.WARNING,
+                    priority = NoticePriority.VPN_COUNTDOWN,
+                    title = stringResource(R.string.notice_unlock_auto_switch_countdown, pendingCountdownSec),
+                    subtitle = "${pendingAutoSrv.flag} ${pendingAutoSrv.name}$pendingPingSuffix".trim(),
+                    actions = listOf(
+                        NoticeAction(
+                            label = stringResource(R.string.btn_cancel),
+                            variant = PopupButtonVariant.SECONDARY,
+                            testTag = "cancel_unlock_auto_switch_btn",
+                            onClick = {
+                                VpnManager.cancelPendingUnlockAutoSwitch(reason = "user-cancel-countdown", consumeBudget = true)
+                            }
+                        )
+                    ),
+                    testTag = "unlock_fail_countdown_banner"
+                )
+            )
+        }
+
         if (showReturnButton) {
             add(
                 NoticeItem(
@@ -2492,17 +2578,24 @@ private fun IsolatedInGameNoticeLayer(
     val dismissLabel = stringResource(R.string.notice_btn_dismiss)
     val bottomNotices = buildList {
         if (!isLoadingOverlayVisible && !isStreamConnected) {
-            val showUnlockFailNotice = (promptServer != null || autoSwitchedFrom != null) &&
+            val showUnlockFailNotice = pendingAutoSrv == null &&
+                (promptServer != null || autoSwitchedFrom != null) &&
                 !com.example.ui.components.UnlockFailNoticeDismissal.isDismissed(unlockFailEventKey, dismissedUnlockFailKey)
             if (showUnlockFailNotice) {
                 val pingSuffix = unlockSlice.suggestedPingMs?.takeIf { it > 0 }?.let { " · $it ms" } ?: ""
                 val failedSrv = autoSwitchedFrom ?: promptServer!!
                 val failedLabel = "${failedSrv.flag} ${failedSrv.name}".trim()
-                val titleText = stringResource(R.string.notice_unlock_fail_title, failedLabel)
+                val titleText = if (unlockSlice.likelyNonServerCause && autoSwitchedFrom == null) {
+                    stringResource(R.string.notice_unlock_fail_non_server_title)
+                } else {
+                    stringResource(R.string.notice_unlock_fail_title, failedLabel)
+                }
                 val subtitleText = if (autoSwitchedFrom != null) {
                     val targetSrv = unlockSlice.suggestedServer ?: unlockSlice.currentServer
                     val targetLabel = "${targetSrv.flag} ${targetSrv.name}".trim()
                     stringResource(R.string.notice_unlock_fail_auto_switched_sub, "$targetLabel$pingSuffix")
+                } else if (unlockSlice.likelyNonServerCause) {
+                    stringResource(R.string.notice_unlock_fail_non_server_sub)
                 } else {
                     val suggested = unlockSlice.suggestedServer
                     if (suggested != null) {
@@ -2520,8 +2613,24 @@ private fun IsolatedInGameNoticeLayer(
                     if (autoSwitchedFrom == null && promptServer != null) {
                         add(
                             NoticeAction(
+                                label = stringResource(R.string.notice_btn_retry),
+                                variant = if (unlockSlice.likelyNonServerCause) PopupButtonVariant.PRIMARY else PopupButtonVariant.SECONDARY,
+                                testTag = "webview_unlock_fail_retry_btn",
+                                onClick = {
+                                    com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
+                                    VpnManager.dismissUnlockFailPrompt()
+                                    com.example.data.AppLogger.info("UNLOCK", "User manual retry on ${promptServer.name}")
+                                    webViewInstance?.evaluateJavascript(
+                                        "window.__lastUnlockSignal = null; location.reload();",
+                                        null
+                                    )
+                                }
+                            )
+                        )
+                        add(
+                            NoticeAction(
                                 label = stringResource(R.string.notice_btn_switch_server),
-                                variant = PopupButtonVariant.PRIMARY,
+                                variant = if (unlockSlice.likelyNonServerCause) PopupButtonVariant.SECONDARY else PopupButtonVariant.PRIMARY,
                                 testTag = "webview_unlock_fail_switch_btn",
                                 onClick = {
                                     com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
@@ -2554,7 +2663,7 @@ private fun IsolatedInGameNoticeLayer(
                     NoticeItem(
                         id = "unlock_fail_reminder",
                         slot = NoticeSlot.BOTTOM,
-                        severity = if (autoSwitchedFrom == null) NoticeSeverity.ERROR else NoticeSeverity.WARNING,
+                        severity = if (autoSwitchedFrom == null && !unlockSlice.likelyNonServerCause) NoticeSeverity.ERROR else NoticeSeverity.WARNING,
                         priority = NoticePriority.UNLOCK_FAIL,
                         title = titleText,
                         subtitle = subtitleText,

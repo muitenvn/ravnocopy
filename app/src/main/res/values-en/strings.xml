@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Weak signal: auto buffer %1$dms, SDP cap %2$sM (next session).</string>
     <string name="hud_note_thermal_warm">Device is warm, consider lowering stream quality or turning off Clarity Boost.</string>
     <string name="hud_note_quality_next_session">Quality changes apply on next session. Lower quality if device runs hot.</string>
+    <string name="notice_unlock_auto_switch_countdown">Trying another server in %1$ds</string>
+    <string name="notice_unlock_fail_non_server_title">Could not unlock region in current view</string>
+    <string name="notice_unlock_fail_non_server_sub">On the new UI this is usually an account or market issue, not a broken server. Tap Retry or Switch server if needed.</string>
 </resources>

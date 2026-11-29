@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Schwaches Signal: Auto-Puffer %1$dms, SDP-Limit %2$sM (nächste Sitzung).</string>
     <string name="hud_note_thermal_warm">Gerät ist warm, Qualität senken oder Schärfeverbesserung deaktivieren.</string>
     <string name="hud_note_quality_next_session">Qualitätsänderungen gelten ab der nächsten Sitzung. Bei Wärme Qualität senken.</string>
+    <string name="notice_unlock_auto_switch_countdown">Anderer Server in %1$d Sek.</string>
+    <string name="notice_unlock_fail_non_server_title">Region in aktueller Ansicht nicht freigeschaltet</string>
+    <string name="notice_unlock_fail_non_server_sub">In der neuen Oberfläche liegt dies meist an Konto oder Markt, nicht am Server. Tippe bei Bedarf auf Erneut versuchen oder Server wechseln.</string>
 </resources>

@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Sinyal lemah: buffer auto %1$dms, batas SDP %2$sM (sesi berikutnya).</string>
     <string name="hud_note_thermal_warm">Perangkat hangat, turunkan kualitas stream atau matikan Clarity Boost.</string>
     <string name="hud_note_quality_next_session">Perubahan kualitas berlaku di sesi berikutnya. Turunkan jika perangkat panas.</string>
+    <string name="notice_unlock_auto_switch_countdown">Mencoba server lain dalam %1$d dtk</string>
+    <string name="notice_unlock_fail_non_server_title">Gagal membuka kunci wilayah di tampilan ini</string>
+    <string name="notice_unlock_fail_non_server_sub">Di antarmuka baru, ini biasanya masalah akun atau pasar, bukan server. Ketuk Coba lagi atau Ganti server jika perlu.</string>
 </resources>

@@ -897,7 +897,53 @@ object VpnManager {
     @Volatile
     private var sessionAutoUnlockSwitchCount: Int = 0
 
-    private const val MAX_SESSION_AUTO_UNLOCK_SWITCHES = 3
+    @Volatile
+    private var isBrowserLaunchingOrPlaying: Boolean = false
+
+    private var unlockAutoSwitchCountdownJob: Job? = null
+
+    private const val MAX_SESSION_AUTO_UNLOCK_SWITCHES = 1
+    private const val AUTO_UNLOCK_SWITCH_COUNTDOWN_SECONDS = 3
+
+    fun resetSessionAutoUnlockBudget(reason: String) {
+        cancelPendingUnlockAutoSwitch(reason = "budget-reset:$reason", consumeBudget = false)
+        val prev = sessionAutoUnlockSwitchCount
+        sessionAutoUnlockSwitchCount = 0
+        lastUnlockFailServerKey = ""
+        consecutiveUnlockFailCount = 0
+        if (prev > 0) {
+            com.example.data.AppLogger.info("UNLOCK", "Reset session auto-switch budget ($prev -> 0, reason=$reason)")
+        }
+    }
+
+    fun setBrowserLaunchingOrPlaying(active: Boolean) {
+        isBrowserLaunchingOrPlaying = active
+        if (active && unlockAutoSwitchCountdownJob?.isActive == true) {
+            cancelPendingUnlockAutoSwitch(reason = "user-launching-game", consumeBudget = false)
+        }
+    }
+
+    fun cancelPendingUnlockAutoSwitch(reason: String, consumeBudget: Boolean = false) {
+        val hadPending = unlockAutoSwitchCountdownJob?.isActive == true ||
+            _state.value.unlockFailPendingAutoSwitchServer != null ||
+            _state.value.unlockFailCountdownSeconds != null
+        unlockAutoSwitchCountdownJob?.cancel()
+        unlockAutoSwitchCountdownJob = null
+        if (consumeBudget && sessionAutoUnlockSwitchCount < MAX_SESSION_AUTO_UNLOCK_SWITCHES) {
+            sessionAutoUnlockSwitchCount = MAX_SESSION_AUTO_UNLOCK_SWITCHES
+        }
+        if (hadPending) {
+            com.example.data.AppLogger.info(
+                "UNLOCK",
+                "Cancel auto-switch countdown (reason=$reason consumeBudget=$consumeBudget used=$sessionAutoUnlockSwitchCount/$MAX_SESSION_AUTO_UNLOCK_SWITCHES)"
+            )
+            _state.value = _state.value.copy(
+                unlockFailPendingAutoSwitchServer = null,
+                unlockFailPendingAutoSwitchPingMs = null,
+                unlockFailCountdownSeconds = null
+            )
+        }
+    }
 
     private fun subnetPrefix24(ip: String): String {
         val parts = ip.trim().split('.')
@@ -993,15 +1039,23 @@ object VpnManager {
     /**
      * 2. HỌC TỪ THỰC TẾ: nhận tín hiệu UNLOCK_OK hoặc UNLOCK_FAIL từ XboxBridge
      * Lưu kết quả theo từng máy chủ (khóa theo địa chỉ + cổng), kèm thời điểm.
+     * Chỉ đánh dấu FAILED và xóa khỏi danh sách đã kiểm chứng khi chắc chắn lỗi do máy chủ (không phải NEW_UI / tài khoản / thị trường).
      */
-    fun onUnlockSignalReceived(signal: String) {
+    fun onUnlockSignalReceived(
+        signal: String,
+        source: String = "",
+        pageHost: String = "",
+        uiHint: String = "",
+        hasAuthHeader: Boolean? = null
+    ) {
         val currentServer = _state.value.currentServer
-        val isEn = com.example.data.SettingsRepository.config.value.isEnglishUI()
+        val cfg = com.example.data.SettingsRepository.config.value
+        val isEn = cfg.isEnglishUI()
         when (signal.trim().uppercase()) {
             "UNLOCK_OK" -> {
+                cancelPendingUnlockAutoSwitch(reason = "unlock-ok", consumeBudget = false)
                 lastUnlockFailServerKey = ""
                 consecutiveUnlockFailCount = 0
-                sessionAutoUnlockSwitchCount = 0
                 com.example.data.AppLogger.success("UNLOCK", "Region unlocked: ${currentServer.name} (${currentServer.countryCode})")
                 saveServerUnlockRecord(currentServer, RegionUnlockStatus.UNLOCKED, currentServer.countryCode)
                 _state.value = _state.value.copy(
@@ -1010,6 +1064,10 @@ object VpnManager {
                     unlockFailSuggestedPingMs = null,
                     unlockFailConsecutiveCount = 0,
                     unlockFailAutoSwitchedFromServer = null,
+                    unlockFailPendingAutoSwitchServer = null,
+                    unlockFailPendingAutoSwitchPingMs = null,
+                    unlockFailCountdownSeconds = null,
+                    unlockFailLikelyNonServerCause = false,
                     isBypassActiveInBrowser = true,
                     statusMessage = if (isEn) {
                         "✓ Region unlocked successfully: ${currentServer.name} ${currentServer.flag}"
@@ -1028,19 +1086,38 @@ object VpnManager {
                 }
                 consecutiveUnlockFailCount = count
 
+                val isNewUiContext = cfg.xboxWebUiMode == com.example.data.XboxWebUiMode.NEW_UI ||
+                    pageHost.equals("play.xbox.com", ignoreCase = true) ||
+                    uiHint.equals("NEW_UI", ignoreCase = true)
+                val isUnauthenticated403 = source.equals("LOGIN_HTTP_403", ignoreCase = true) && hasAuthHeader == false
+                val isBypassCurrentlyOn = _state.value.mode == NetworkMode.VPN_JAPAN
+                val isConfirmedServerFailure = !isNewUiContext && isBypassCurrentlyOn && !isUnauthenticated403
+                val autoSwitchToggleOn = cfg.smartVpnEnabled && cfg.autoBypassEnabled
+                val isManual = _state.value.userManuallySelectedServer || currentServer.isCustom
+
                 com.example.data.AppLogger.warn(
                     "UNLOCK",
-                    "Region unlock fail (#$count): ${currentServer.name} (${currentServer.ip}:${currentServer.port})"
+                    "Unlock fail (#$count): srv=${currentServer.name} src=${source.ifBlank { "unknown" }} host=${pageHost.ifBlank { "-" }} ui=${cfg.xboxWebUiMode.name} auth=$hasAuthHeader serverFault=$isConfirmedServerFailure autoToggle=$autoSwitchToggleOn manual=$isManual used=$sessionAutoUnlockSwitchCount/$MAX_SESSION_AUTO_UNLOCK_SWITCHES"
                 )
-                saveServerUnlockRecord(currentServer, RegionUnlockStatus.FAILED, currentServer.countryCode)
-                val prunedLive = _state.value.liveVerifiedServers.filterNot {
-                    it.addressPortKey.equals(currentServer.addressPortKey, ignoreCase = true)
-                }
-                if (prunedLive.size != _state.value.liveVerifiedServers.size) {
-                    persistLiveVerifiedServers(appContext, prunedLive)
+
+                val prunedLive = if (isConfirmedServerFailure) {
+                    saveServerUnlockRecord(currentServer, RegionUnlockStatus.FAILED, currentServer.countryCode)
+                    val filtered = _state.value.liveVerifiedServers.filterNot {
+                        it.addressPortKey.equals(currentServer.addressPortKey, ignoreCase = true)
+                    }
+                    if (filtered.size != _state.value.liveVerifiedServers.size) {
+                        persistLiveVerifiedServers(appContext, filtered)
+                    }
+                    filtered
+                } else {
+                    com.example.data.AppLogger.info(
+                        "UNLOCK",
+                        "Keep server ${currentServer.name} healthy (not marked FAILED): newUi=$isNewUiContext bypassOn=$isBypassCurrentlyOn unauth403=$isUnauthenticated403"
+                    )
+                    _state.value.liveVerifiedServers
                 }
 
-                // Cập nhật tức thì với máy chủ khác dải /24 đã đo thật sẵn có (nếu có) trước khi tìm/đo bổ sung trên IO
+                // Tìm ứng viên gợi ý đo thật sẵn có (chỉ dùng để gợi ý cho người dùng hoặc đếm ngược nếu đủ điều kiện)
                 val existingPings = _state.value.serverPings
                 val existingMeas = _state.value.serverMeasurements
                 val failedSubnet = subnetPrefix24(currentServer.ip)
@@ -1071,10 +1148,11 @@ object VpnManager {
                     unlockFailSuggestedPingMs = immediatePing,
                     unlockFailConsecutiveCount = count,
                     unlockFailAutoSwitchedFromServer = null,
+                    unlockFailLikelyNonServerCause = !isConfirmedServerFailure,
                     statusMessage = if (isEn) {
-                        "! This server cannot unlock the region, switching to another server..."
+                        "! Region unlock failed — choose Retry or Switch Server."
                     } else {
-                        "! Máy chủ này không mở khóa được, đang tìm máy chủ khác..."
+                        "! Chưa mở khóa được vùng — chọn Thử lại hoặc Đổi máy chủ."
                     }
                 )
 
@@ -1082,46 +1160,112 @@ object VpnManager {
                     val measuredPair = findBestMeasuredAlternativeServer(currentServer)
                     val suggestedSrv = measuredPair?.first
                     val suggestedPing = measuredPair?.second
-                    val isManual = _state.value.userManuallySelectedServer || currentServer.isCustom
-                    val canAutoSwitch = !isManual &&
-                        sessionAutoUnlockSwitchCount < MAX_SESSION_AUTO_UNLOCK_SWITCHES &&
-                        suggestedSrv != null &&
-                        suggestedPing != null
 
-                    if (canAutoSwitch) {
-                        sessionAutoUnlockSwitchCount++
+                    // Cập nhật máy chủ gợi ý cho banner nhắc khe B (nếu vẫn đang ở cùng sự kiện lỗi)
+                    if (_state.value.unlockFailPromptServer?.addressPortKey == currentServer.addressPortKey) {
+                        _state.value = _state.value.copy(
+                            unlockFailSuggestedServer = suggestedSrv ?: _state.value.unlockFailSuggestedServer,
+                            unlockFailSuggestedPingMs = suggestedPing ?: _state.value.unlockFailSuggestedPingMs,
+                            unlockFailConsecutiveCount = count
+                        )
+                    }
+
+                    // Kiểm tra chặt chẽ mọi điều kiện trước khi cho phép đếm ngược tự thử (tối đa 1 lần/phiên)
+                    val latestCfg = com.example.data.SettingsRepository.config.value
+                    val latestAutoOn = latestCfg.smartVpnEnabled && latestCfg.autoBypassEnabled
+                    val latestManual = _state.value.userManuallySelectedServer || currentServer.isCustom
+                    val skipReason = when {
+                        !isConfirmedServerFailure -> "non-server-or-new-ui"
+                        !latestAutoOn -> "auto-toggle-off"
+                        latestManual -> "manual-server"
+                        isBrowserLaunchingOrPlaying -> "user-launching-or-playing"
+                        sessionAutoUnlockSwitchCount >= MAX_SESSION_AUTO_UNLOCK_SWITCHES ->
+                            "budget-exhausted($sessionAutoUnlockSwitchCount/$MAX_SESSION_AUTO_UNLOCK_SWITCHES)"
+                        unlockAutoSwitchCountdownJob?.isActive == true -> "countdown-already-active"
+                        suggestedSrv == null || suggestedPing == null -> "no-measured-alternative"
+                        _state.value.currentServer.addressPortKey != currentServer.addressPortKey -> "server-already-changed"
+                        else -> null
+                    }
+
+                    if (skipReason != null) {
                         com.example.data.AppLogger.info(
                             "UNLOCK",
-                            "Auto-switch Bypass ($sessionAutoUnlockSwitchCount/$MAX_SESSION_AUTO_UNLOCK_SWITCHES): ${currentServer.name} -> ${suggestedSrv!!.name} (${suggestedSrv.ip}:${suggestedSrv.port} ${suggestedPing}ms)"
+                            "Auto-switch skipped (reason=$skipReason, srv=${currentServer.name}, suggested=${suggestedSrv?.name ?: "none"})"
                         )
-                        lastUnlockFailServerKey = ""
-                        consecutiveUnlockFailCount = 0
-                        selectServer(suggestedSrv, appContext, isManualSelection = false)
-                        _state.value = _state.value.copy(
-                            unlockFailPromptServer = currentServer,
-                            unlockFailSuggestedServer = suggestedSrv,
-                            unlockFailSuggestedPingMs = suggestedPing,
-                            unlockFailConsecutiveCount = count,
-                            unlockFailAutoSwitchedFromServer = currentServer
-                        )
-                    } else {
-                        if (isManual) {
-                            val suggestLabel = if (suggestedSrv != null && suggestedPing != null) {
-                                "${suggestedSrv.name} (${suggestedPing}ms)"
-                            } else {
-                                "chưa có máy chủ đo được"
+                        return@launch
+                    }
+
+                    val targetSrv = suggestedSrv!!
+                    val targetPing = suggestedPing!!
+                    val attemptNo = sessionAutoUnlockSwitchCount + 1
+                    com.example.data.AppLogger.info(
+                        "UNLOCK",
+                        "Schedule auto-switch countdown (${AUTO_UNLOCK_SWITCH_COUNTDOWN_SECONDS}s, attempt $attemptNo/$MAX_SESSION_AUTO_UNLOCK_SWITCHES): ${currentServer.name} -> ${targetSrv.name} (${targetPing}ms)"
+                    )
+
+                    unlockAutoSwitchCountdownJob?.cancel()
+                    unlockAutoSwitchCountdownJob = scope.launch {
+                        try {
+                            for (sec in AUTO_UNLOCK_SWITCH_COUNTDOWN_SECONDS downTo 1) {
+                                val tickCfg = com.example.data.SettingsRepository.config.value
+                                if (!tickCfg.smartVpnEnabled || !tickCfg.autoBypassEnabled ||
+                                    _state.value.userManuallySelectedServer ||
+                                    isBrowserLaunchingOrPlaying ||
+                                    _state.value.currentServer.addressPortKey != currentServer.addressPortKey
+                                ) {
+                                    com.example.data.AppLogger.info("UNLOCK", "Abort countdown mid-way (guard changed at ${sec}s)")
+                                    _state.value = _state.value.copy(
+                                        unlockFailPendingAutoSwitchServer = null,
+                                        unlockFailPendingAutoSwitchPingMs = null,
+                                        unlockFailCountdownSeconds = null
+                                    )
+                                    return@launch
+                                }
+                                _state.value = _state.value.copy(
+                                    unlockFailPendingAutoSwitchServer = targetSrv,
+                                    unlockFailPendingAutoSwitchPingMs = targetPing,
+                                    unlockFailCountdownSeconds = sec
+                                )
+                                delay(1000L)
                             }
+
+                            val finalCfg = com.example.data.SettingsRepository.config.value
+                            if (!finalCfg.smartVpnEnabled || !finalCfg.autoBypassEnabled ||
+                                _state.value.userManuallySelectedServer ||
+                                isBrowserLaunchingOrPlaying ||
+                                sessionAutoUnlockSwitchCount >= MAX_SESSION_AUTO_UNLOCK_SWITCHES ||
+                                _state.value.currentServer.addressPortKey != currentServer.addressPortKey
+                            ) {
+                                com.example.data.AppLogger.info("UNLOCK", "Abort auto-switch at 0s (guard changed)")
+                                _state.value = _state.value.copy(
+                                    unlockFailPendingAutoSwitchServer = null,
+                                    unlockFailPendingAutoSwitchPingMs = null,
+                                    unlockFailCountdownSeconds = null
+                                )
+                                return@launch
+                            }
+
+                            sessionAutoUnlockSwitchCount++
                             com.example.data.AppLogger.info(
                                 "UNLOCK",
-                                "Keep manual server ${currentServer.name}; suggested=$suggestLabel"
+                                "Execute auto-switch ($sessionAutoUnlockSwitchCount/$MAX_SESSION_AUTO_UNLOCK_SWITCHES): ${currentServer.name} -> ${targetSrv.name} (${targetSrv.ip}:${targetSrv.port} ${targetPing}ms)"
                             )
-                        }
-                        if (_state.value.unlockFailPromptServer?.addressPortKey == currentServer.addressPortKey) {
+                            lastUnlockFailServerKey = ""
+                            consecutiveUnlockFailCount = 0
+                            selectServer(targetSrv, appContext, isManualSelection = false)
                             _state.value = _state.value.copy(
-                                unlockFailSuggestedServer = suggestedSrv ?: _state.value.unlockFailSuggestedServer,
-                                unlockFailSuggestedPingMs = suggestedPing ?: _state.value.unlockFailSuggestedPingMs,
-                                unlockFailConsecutiveCount = count
+                                unlockFailPromptServer = currentServer,
+                                unlockFailSuggestedServer = targetSrv,
+                                unlockFailSuggestedPingMs = targetPing,
+                                unlockFailConsecutiveCount = count,
+                                unlockFailAutoSwitchedFromServer = currentServer,
+                                unlockFailPendingAutoSwitchServer = null,
+                                unlockFailPendingAutoSwitchPingMs = null,
+                                unlockFailCountdownSeconds = null,
+                                unlockFailLikelyNonServerCause = false
                             )
+                        } finally {
+                            unlockAutoSwitchCountdownJob = null
                         }
                     }
                 }
@@ -1130,11 +1274,16 @@ object VpnManager {
     }
 
     fun dismissUnlockFailPrompt() {
+        cancelPendingUnlockAutoSwitch(reason = "user-dismiss-prompt", consumeBudget = false)
         _state.value = _state.value.copy(
             unlockFailPromptServer = null,
             unlockFailSuggestedServer = null,
             unlockFailSuggestedPingMs = null,
-            unlockFailAutoSwitchedFromServer = null
+            unlockFailAutoSwitchedFromServer = null,
+            unlockFailPendingAutoSwitchServer = null,
+            unlockFailPendingAutoSwitchPingMs = null,
+            unlockFailCountdownSeconds = null,
+            unlockFailLikelyNonServerCause = false
         )
     }
 
@@ -2393,9 +2542,14 @@ object VpnManager {
         val bestNext = preSuggested ?: sortedPool.firstOrNull() ?: return null
         val wasManual = _state.value.userManuallySelectedServer
 
+        cancelPendingUnlockAutoSwitch(reason = "manual-confirm-switch", consumeBudget = false)
         lastUnlockFailServerKey = ""
         consecutiveUnlockFailCount = 0
 
+        com.example.data.AppLogger.info(
+            "UNLOCK",
+            "User confirmed switch server: ${current.name} -> ${bestNext.name} (${bestNext.ip}:${bestNext.port})"
+        )
         val isEn = com.example.data.SettingsRepository.config.value.isEnglishUI()
         _state.value = _state.value.copy(
             currentServer = bestNext,
@@ -2404,6 +2558,10 @@ object VpnManager {
             unlockFailSuggestedPingMs = null,
             unlockFailConsecutiveCount = 0,
             unlockFailAutoSwitchedFromServer = null,
+            unlockFailPendingAutoSwitchServer = null,
+            unlockFailPendingAutoSwitchPingMs = null,
+            unlockFailCountdownSeconds = null,
+            unlockFailLikelyNonServerCause = false,
             statusMessage = if (isEn) {
                 "Switched to next best server: ${bestNext.name} ${bestNext.flag}"
             } else {
@@ -2570,6 +2728,11 @@ object VpnManager {
         val ctx = context ?: appContext
         val currentSrv = _state.value.currentServer
         if (!force) {
+            val cfg = com.example.data.SettingsRepository.config.value
+            if (!cfg.smartVpnEnabled || !cfg.autoBypassEnabled) {
+                com.example.data.AppLogger.info("SmartSelect", "Skip auto-pick upgrade (auto toggle OFF)")
+                return null
+            }
             if (_state.value.userManuallySelectedServer || currentSrv.isCustom) {
                 return null
             }
@@ -3153,10 +3316,11 @@ object VpnManager {
                 servers = allServers,
                 geo = currentGeo
             )
-            val canAutoSwitch = !_state.value.userManuallySelectedServer ||
-                isCurrentExceedingDistanceLimit ||
-                currentServerStatus == RegionUnlockStatus.FAILED ||
-                currentServerStatus == RegionUnlockStatus.WRONG_REGION
+            val cfg = com.example.data.SettingsRepository.config.value
+            val autoToggleOn = cfg.smartVpnEnabled && cfg.autoBypassEnabled
+            val canAutoSwitch = autoToggleOn &&
+                !_state.value.userManuallySelectedServer &&
+                !updatedCurrentServer.isCustom
 
             if (canAutoSwitch && (isCurrentExceedingDistanceLimit || (currentServerStatus != RegionUnlockStatus.UNLOCKED && currentCountryTier > 0))) {
                 val nearestCountryCandidates = sortServersByUnlockAndPing(
@@ -3174,9 +3338,14 @@ object VpnManager {
                     persistCustomServers(null, _state.value.customServers, bestInNearestCountry)
                     com.example.data.AppLogger.info(
                         "SmartSelect",
-                        "Auto-switch $prevCode -> ${bestInNearestCountry.countryCode}: ${bestInNearestCountry.name}"
+                        "Auto-switch $prevCode -> ${bestInNearestCountry.countryCode}: ${bestInNearestCountry.name} (autoToggle=ON)"
                     )
                 }
+            } else if (!canAutoSwitch && (isCurrentExceedingDistanceLimit || currentServerStatus == RegionUnlockStatus.FAILED)) {
+                com.example.data.AppLogger.info(
+                    "SmartSelect",
+                    "Keep server ${updatedCurrentServer.name} (autoToggle=$autoToggleOn manual=${_state.value.userManuallySelectedServer})"
+                )
             }
         }
 
@@ -3648,9 +3817,16 @@ object VpnManager {
         } else {
             lastSelectedBypassServer = server
         }
+        if (isManualSelection) {
+            cancelPendingUnlockAutoSwitch(reason = "manual-server-select", consumeBudget = false)
+        }
         _state.value = _state.value.copy(
             currentServer = server,
             unlockFailPromptServer = null,
+            unlockFailPendingAutoSwitchServer = null,
+            unlockFailPendingAutoSwitchPingMs = null,
+            unlockFailCountdownSeconds = null,
+            unlockFailLikelyNonServerCause = false,
             selectedServerProbeEstimate = cachedProbe,
             userManuallySelectedServer = isManualSelection
         )

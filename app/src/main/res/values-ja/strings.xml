@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">電波弱: 自動バッファ %1$dms・SDP上限 %2$sM（次回セッション）。</string>
     <string name="hud_note_thermal_warm">端末が温かくなっています。画質を下げるか鮮明化をオフにしてください。</string>
     <string name="hud_note_quality_next_session">画質設定は次回セッションから適用されます。発熱時は画質を下げてください。</string>
+    <string name="notice_unlock_auto_switch_countdown">%1$d秒後に別のサーバーを試します</string>
+    <string name="notice_unlock_fail_non_server_title">現在の画面では地域ロックを解除できませんでした</string>
+    <string name="notice_unlock_fail_non_server_sub">新しいUIではサーバーではなくアカウントや地域の問題であることが多いです。必要なら再試行またはサーバー変更を選択してください。</string>
 </resources>

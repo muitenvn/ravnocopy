@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Слабый сигнал: автобуфер %1$dms, лимит SDP %2$sM (со след. сессии).</string>
     <string name="hud_note_thermal_warm">Устройство нагрето, снизьте качество или отключите повышение чёткости.</string>
     <string name="hud_note_quality_next_session">Изменения качества применятся в следующей сессии. Снизьте качество при нагреве.</string>
+    <string name="notice_unlock_auto_switch_countdown">Проверка другого сервера через %1$d с</string>
+    <string name="notice_unlock_fail_non_server_title">Не удалось снять ограничение региона в этом режиме</string>
+    <string name="notice_unlock_fail_non_server_sub">В новом интерфейсе причина обычно в аккаунте или регионе, а не в сервере. При необходимости нажмите Повторить или Сменить сервер.</string>
 </resources>

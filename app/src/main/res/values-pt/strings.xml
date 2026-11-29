@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Sinal fraco: buffer auto %1$dms, limite SDP %2$sM (próxima sessão).</string>
     <string name="hud_note_thermal_warm">Aparelho aquecendo, reduza a qualidade ou desative o Realce de nitidez.</string>
     <string name="hud_note_quality_next_session">Mudanças de qualidade valem na próxima sessão. Reduza se o aparelho aquecer.</string>
+    <string name="notice_unlock_auto_switch_countdown">Tentando outro servidor em %1$d s</string>
+    <string name="notice_unlock_fail_non_server_title">Não foi possível desbloquear a região nesta tela</string>
+    <string name="notice_unlock_fail_non_server_sub">Na nova interface, isso costuma ser da conta ou do mercado, não do servidor. Toque em Tentar novamente ou Trocar servidor se desejar.</string>
 </resources>

@@ -676,23 +676,30 @@ fun ServersScreen(
                                     )
                                 } else if (promptSrv != null) {
                                     Text(
-                                        text = androidx.compose.ui.res.stringResource(
-                                            R.string.notice_unlock_fail_title,
-                                            "${promptSrv.flag} ${promptSrv.name}".trim()
-                                        ),
-                                        color = JapanRed,
+                                        text = if (vpnState.unlockFailLikelyNonServerCause) {
+                                            androidx.compose.ui.res.stringResource(R.string.notice_unlock_fail_non_server_title)
+                                        } else {
+                                            androidx.compose.ui.res.stringResource(
+                                                R.string.notice_unlock_fail_title,
+                                                "${promptSrv.flag} ${promptSrv.name}".trim()
+                                            )
+                                        },
+                                        color = if (vpnState.unlockFailLikelyNonServerCause) Color(0xFFE3B341) else JapanRed,
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontSize = titleFontSp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = if (suggestedSrv != null) {
-                                            androidx.compose.ui.res.stringResource(
-                                                R.string.notice_unlock_fail_suggested_sub,
-                                                "${suggestedSrv.flag} ${suggestedSrv.name}$pingSuffix".trim()
-                                            )
-                                        } else {
-                                            androidx.compose.ui.res.stringResource(R.string.notice_unlock_fail_generic_sub)
+                                        text = when {
+                                            vpnState.unlockFailLikelyNonServerCause ->
+                                                androidx.compose.ui.res.stringResource(R.string.notice_unlock_fail_non_server_sub)
+                                            suggestedSrv != null ->
+                                                androidx.compose.ui.res.stringResource(
+                                                    R.string.notice_unlock_fail_suggested_sub,
+                                                    "${suggestedSrv.flag} ${suggestedSrv.name}$pingSuffix".trim()
+                                                )
+                                            else ->
+                                                androidx.compose.ui.res.stringResource(R.string.notice_unlock_fail_generic_sub)
                                         },
                                         color = TextPrimary,
                                         fontSize = subFontSp,

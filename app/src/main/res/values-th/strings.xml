@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">สัญญาณอ่อน: บัฟเฟอร์อัตโนมัติ %1$dms, เพดาน SDP %2$sM (เซสชันถัดไป)</string>
     <string name="hud_note_thermal_warm">เครื่องเริ่มอุ่น ควรลดคุณภาพสตรีมหรือปิดโหมดเพิ่มความคมชัด</string>
     <string name="hud_note_quality_next_session">การเปลี่ยนคุณภาพจะมีผลในเซสชันถัดไป หากเครื่องร้อนควรลดคุณภาพ</string>
+    <string name="notice_unlock_auto_switch_countdown">จะลองเซิร์ฟเวอร์อื่นใน %1$d วินาที</string>
+    <string name="notice_unlock_fail_non_server_title">ไม่สามารถปลดล็อกภูมิภาคในหน้านี้ได้</string>
+    <string name="notice_unlock_fail_non_server_sub">ในหน้าตาใหม่มักเกิดจากบัญชีหรือภูมิภาค ไม่ใช่จากเซิร์ฟเวอร์ แตะลองใหม่หรือเปลี่ยนเซิร์ฟเวอร์ได้ตามต้องการ</string>
 </resources>

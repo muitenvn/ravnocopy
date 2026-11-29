@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">信号较弱：自动缓冲 %1$dms，SDP 上限 %2$sM（下次会话生效）。</string>
     <string name="hud_note_thermal_warm">设备偏热，建议降低画质或关闭清晰度增强。</string>
     <string name="hud_note_quality_next_session">画质更改将在下次会话生效，设备发热时建议降低画质。</string>
+    <string name="notice_unlock_auto_switch_countdown">%1$d秒后尝试其他服务器</string>
+    <string name="notice_unlock_fail_non_server_title">当前界面无法解锁区域</string>
+    <string name="notice_unlock_fail_non_server_sub">新界面下的此提示通常与账号或地区有关，而非服务器故障。如需操作可点击重试或切换服务器。</string>
 </resources>

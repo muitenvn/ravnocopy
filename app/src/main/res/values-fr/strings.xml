@@ -446,4 +446,7 @@
     <string name="hud_note_weak_signal">Signal faible : tampon auto %1$dms, plafond SDP %2$sM (prochaine session).</string>
     <string name="hud_note_thermal_warm">Appareil chaud, baissez la qualité ou désactivez la Netteté.</string>
     <string name="hud_note_quality_next_session">Les réglages de qualité s\'appliquent à la prochaine session. Baissez si l\'appareil chauffe.</string>
+    <string name="notice_unlock_auto_switch_countdown">Essai d\'un autre serveur dans %1$d s</string>
+    <string name="notice_unlock_fail_non_server_title">Impossible de débloquer la région dans cette vue</string>
+    <string name="notice_unlock_fail_non_server_sub">Dans la nouvelle interface, cela vient souvent du compte ou du marché, pas du serveur. Touchez Réessayer ou Changer de serveur si besoin.</string>
 </resources>
