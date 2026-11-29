@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +16,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +51,7 @@ import com.example.data.GamepadStickCurve
 import com.example.data.ResolvedAutoGamepadProfile
 import com.example.data.SettingsRepository
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlin.math.roundToInt
 
 @Composable
@@ -56,6 +64,14 @@ private fun localizedPresetShortLabel(preset: GamepadLayoutPreset): String = whe
     GamepadLayoutPreset.COMPACT -> stringResource(R.string.gamepad_preset_compact)
 }
 
+/**
+ * Mẫu 5 – Popover cạnh nút tay cầm ảo:
+ * - Bỏ kích thước cố định; nhận kích thước thích ứng từ VirtualGamepad.
+ * - Mặc định gọn, chỉ hiện các mục hay dùng (Cỡ, Độ mờ, Cách bấm) + 2 nút [Thêm] (phụ) và [Xong] (chính xanh).
+ * - Các mục ít dùng (đặt lại, tách cụm ABXY/D-Pad, ẩn/xóa, dịch px, ngang·dọc, tổ hợp, vuốt, rung, vùng chết)
+ *   xếp gọn trong mục [Thêm].
+ * - Mọi thao tác xóa/đặt lại phá hủy đi qua hộp xác nhận chuẩn P1 (AdaptiveConfirmPopupDialog).
+ */
 @Composable
 internal fun GamepadNodePopover(
     nodeId: String,
@@ -92,6 +108,8 @@ internal fun GamepadNodePopover(
     modifier: Modifier = Modifier
 ) {
     var showResetAllConfirm by remember { mutableStateOf(false) }
+    var showDeleteCustomConfirm by remember(nodeId) { mutableStateOf(false) }
+    var showMoreOptions by remember(nodeId) { mutableStateOf(false) }
 
     if (showResetAllConfirm) {
         AdaptiveConfirmPopupDialog(
@@ -111,13 +129,31 @@ internal fun GamepadNodePopover(
         )
     }
 
+    if (showDeleteCustomConfirm && customButtonDef != null) {
+        AdaptiveConfirmPopupDialog(
+            title = stringResource(R.string.vpad_confirm_delete_custom_title),
+            message = stringResource(R.string.vpad_confirm_delete_custom_msg),
+            confirmText = stringResource(R.string.vpad_pop_delete_btn),
+            dismissText = stringResource(R.string.btn_cancel),
+            onConfirm = {
+                showDeleteCustomConfirm = false
+                onHideOrDeleteNode()
+            },
+            onDismiss = { showDeleteCustomConfirm = false },
+            confirmButtonTestTag = "virtual_gamepad_confirm_delete_custom_btn",
+            dismissButtonTestTag = "virtual_gamepad_cancel_delete_custom_btn",
+            confirmVariant = PopupButtonVariant.DANGER,
+            defaultFocusOnDismiss = true
+        )
+    }
+
     val isEnUi = config.isSettingsEnglishUI()
     val nodeInfo = remember(nodeId) { ALL_GAMEPAD_NODES.find { it.id == nodeId } }
     val title = when {
-        nodeId == "all" -> config.tr("Cả tay cầm", "All Gamepad")
+        nodeId == "all" -> stringResource(R.string.vpad_pop_all_title)
         customButtonDef != null -> {
             val badge = customButtonDef.resolvedBadge(isEnUi)
-            config.tr("Nút tùy chỉnh ($badge)", "Custom Button ($badge)")
+            stringResource(R.string.vpad_pop_custom_title, badge)
         }
         nodeInfo != null -> config.tr(nodeInfo.labelVi, nodeInfo.labelEn)
         else -> nodeId
@@ -125,55 +161,48 @@ internal fun GamepadNodePopover(
 
     Surface(
         modifier = modifier
-            .width(264.dp)
-            .heightIn(max = 370.dp)
+            .widthIn(min = 236.dp, max = 320.dp)
             .testTag(if (nodeId == "all") "virtual_gamepad_tuner_panel" else "virtual_gamepad_node_popover"),
-        shape = RoundedCornerShape(18.dp),
-        color = HudSurface2,
-        border = BorderStroke(1.dp, HudLine),
+        shape = RoundedCornerShape(16.dp),
+        color = PopupColors.Surface,
+        border = BorderStroke(1.dp, PopupColors.Line),
         shadowElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header: "✥ <Title>" + Close ✕
+            // Header phẳng theo Mẫu 5: Tên nút + nhãn trạng thái "Đang sửa"
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "✥ $title",
-                    color = HudInk,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = title,
+                    color = PopupColors.Text,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Surface(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { onClose() }
-                        .testTag("virtual_gamepad_popover_close"),
-                    shape = RoundedCornerShape(9.dp),
-                    color = HudSurface,
-                    shadowElevation = 0.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("✕", color = HudMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.vpad_pop_editing),
+                    color = PopupColors.Cyan,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
 
-            // Scrollable popover body
+            // Nội dung cuộn gọn gàng
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -187,6 +216,7 @@ internal fun GamepadNodePopover(
                         hasPerGameCustomLayout = hasPerGameCustomLayout,
                         gameDisplayName = gameDisplayName,
                         activeAutoProfile = activeAutoProfile,
+                        showMoreOptions = showMoreOptions,
                         onEnterEditMode = onEnterEditMode,
                         onUseGlobalLayout = onUseGlobalLayout,
                         onShowAll = onShowAll,
@@ -206,6 +236,7 @@ internal fun GamepadNodePopover(
                         customButtonDef = customButtonDef,
                         abxySplitMode = abxySplitMode,
                         dpadSplitMode = dpadSplitMode,
+                        showMoreOptions = showMoreOptions,
                         onScaleChange = onScaleChange,
                         onOpacityChange = onOpacityChange,
                         onHapticChange = onHapticChange,
@@ -214,8 +245,77 @@ internal fun GamepadNodePopover(
                         onNudge = onNudge,
                         onToggleAbxySplit = onToggleAbxySplit,
                         onToggleDpadSplit = onToggleDpadSplit,
-                        onHideOrDeleteNode = onHideOrDeleteNode,
+                        onRequestHideOrDeleteNode = {
+                            if (customButtonDef != null) {
+                                showDeleteCustomConfirm = true
+                            } else {
+                                onHideOrDeleteNode()
+                            }
+                        },
                         onResetNode = onResetNode
+                    )
+                }
+            }
+
+            // Hàng 2 nút chuẩn Mẫu 5: [Thêm] (phụ) + [Xong] (chính xanh)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val moreText = if (showMoreOptions) {
+                    stringResource(R.string.vpad_pop_less)
+                } else {
+                    stringResource(R.string.vpad_pop_more)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (showMoreOptions) PopupColors.Selected else PopupColors.Surface2)
+                        .border(
+                            1.dp,
+                            if (showMoreOptions) PopupColors.Accent else PopupColors.Line,
+                            RoundedCornerShape(11.dp)
+                        )
+                        .clickable(role = Role.Button) { showMoreOptions = !showMoreOptions }
+                        .semantics { contentDescription = moreText }
+                        .testTag("virtual_gamepad_popover_more_btn")
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = moreText,
+                        color = if (showMoreOptions) PopupColors.Accent else PopupColors.Text,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                val doneText = stringResource(R.string.vpad_pop_done)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(PopupColors.Accent)
+                        .clickable(role = Role.Button) { onClose() }
+                        .semantics { contentDescription = doneText }
+                        .testTag("virtual_gamepad_popover_close")
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = doneText,
+                        color = PopupColors.OnAccent,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -232,11 +332,13 @@ private fun GlobalPopoverBody(
     hasPerGameCustomLayout: Boolean,
     gameDisplayName: String?,
     activeAutoProfile: ResolvedAutoGamepadProfile?,
+    showMoreOptions: Boolean,
     onEnterEditMode: () -> Unit,
     onUseGlobalLayout: () -> Unit,
     onShowAll: () -> Unit,
     onRequestResetAll: () -> Unit
 ) {
+    // Các mục hay dùng luôn hiển thị ngay
     HudSectionLabel(text = stringResource(R.string.gamepad_layout_mode_title))
     HudSegmentedControl(
         options = listOf(
@@ -257,8 +359,8 @@ private fun GlobalPopoverBody(
             }
             SettingsRepository.updateGamepadLayoutMode(mode)
         },
-        bgColor = HudSurface,
-        minButtonHeight = 30.dp,
+        bgColor = PopupColors.Surface2,
+        minButtonHeight = 32.dp,
         fontSize = 10.5.sp
     )
 
@@ -273,14 +375,14 @@ private fun GlobalPopoverBody(
                     AutoLayoutSource.GENRE_AUTO, null -> stringResource(R.string.gamepad_auto_badge_genre, presetName)
                 }
                 val badgeColor = when (activeAutoProfile?.source) {
-                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> HudAccent
-                    AutoLayoutSource.AI_GITHUB -> HudCyan
-                    AutoLayoutSource.GENRE_AUTO, null -> HudAccent
+                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> PopupColors.Accent
+                    AutoLayoutSource.AI_GITHUB -> PopupColors.Cyan
+                    AutoLayoutSource.GENRE_AUTO, null -> PopupColors.Accent
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = HudSurface,
-                    border = BorderStroke(1.dp, HudLine),
+                    color = PopupColors.Surface2,
+                    border = BorderStroke(1.dp, PopupColors.Line),
                     shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -292,7 +394,7 @@ private fun GlobalPopoverBody(
                             text = gameDisplayName?.takeIf { it.isNotBlank() }
                                 ?: activeAutoProfile?.matchedTitle?.takeIf { it.isNotBlank() }
                                 ?: config.tr("Game hiện tại", "Current game"),
-                            color = HudInk,
+                            color = PopupColors.Text,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -314,7 +416,7 @@ private fun GlobalPopoverBody(
                             ) {
                                 Text(
                                     text = stringResource(R.string.gamepad_auto_customized_note),
-                                    color = HudMuted,
+                                    color = PopupColors.Muted,
                                     fontSize = 10.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -326,8 +428,8 @@ private fun GlobalPopoverBody(
                                     onClick = onUseGlobalLayout,
                                     minHeight = 26.dp,
                                     fontSize = 10.sp,
-                                    containerOverride = HudSurface2,
-                                    contentOverride = HudCyan,
+                                    containerOverride = PopupColors.Surface,
+                                    contentOverride = PopupColors.Cyan,
                                     modifier = Modifier.testTag("tuner_reset_to_auto_layout_btn")
                                 )
                             }
@@ -337,7 +439,7 @@ private fun GlobalPopoverBody(
             } else {
                 Text(
                     text = stringResource(R.string.gamepad_auto_lobby_hint),
-                    color = HudFaint,
+                    color = PopupColors.Muted,
                     fontSize = 11.sp
                 )
             }
@@ -345,10 +447,10 @@ private fun GlobalPopoverBody(
 
         GamepadLayoutMode.PER_GAME -> {
             if (hasActiveGameKey) {
-                HudSurfaceRow(minHeight = 34.dp, bgColor = HudSurface) {
+                HudSurfaceRow(minHeight = 34.dp, bgColor = PopupColors.Surface2) {
                     Text(
                         text = gameDisplayName?.takeIf { it.isNotBlank() } ?: config.tr("Game hiện tại", "Current game"),
-                        color = if (hasPerGameCustomLayout) HudAccent else HudMuted,
+                        color = if (hasPerGameCustomLayout) PopupColors.Accent else PopupColors.Muted,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -362,8 +464,8 @@ private fun GlobalPopoverBody(
                             onClick = onUseGlobalLayout,
                             minHeight = 28.dp,
                             fontSize = 10.5.sp,
-                            containerOverride = HudSurface2,
-                            contentOverride = HudCyan,
+                            containerOverride = PopupColors.Surface,
+                            contentOverride = PopupColors.Cyan,
                             modifier = Modifier.testTag("tuner_use_global_layout_btn")
                         )
                     }
@@ -374,7 +476,7 @@ private fun GlobalPopoverBody(
                         "Đang ở sảnh Xbox — vào một game cụ thể để lưu bố cục riêng.",
                         "In Xbox hub — launch a game to store a per-game layout."
                     ),
-                    color = HudFaint,
+                    color = PopupColors.Muted,
                     fontSize = 11.sp
                 )
             }
@@ -383,131 +485,139 @@ private fun GlobalPopoverBody(
         GamepadLayoutMode.GLOBAL -> Unit
     }
 
-    HudSectionLabel(text = config.tr("Kiểu có sẵn", "Preset"))
-    val row1Presets = listOf(
-        GamepadLayoutPreset.STANDARD,
-        GamepadLayoutPreset.FPS_PRO,
-        GamepadLayoutPreset.RACING
-    )
-    val row2Presets = listOf(
-        GamepadLayoutPreset.FIGHTING,
-        GamepadLayoutPreset.SPORTS,
-        GamepadLayoutPreset.COMPACT
-    )
-    HudSegmentedControl(
-        options = row1Presets.map { localizedPresetShortLabel(it) },
-        selectedIndex = row1Presets.indexOf(config.gamepadLayoutPreset),
-        onSelect = { idx ->
-            row1Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
-        },
-        bgColor = HudSurface,
-        minButtonHeight = 28.dp,
-        fontSize = 10.sp
-    )
-    HudSegmentedControl(
-        options = row2Presets.map { localizedPresetShortLabel(it) },
-        selectedIndex = row2Presets.indexOf(config.gamepadLayoutPreset),
-        onSelect = { idx ->
-            row2Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
-        },
-        bgColor = HudSurface,
-        minButtonHeight = 28.dp,
-        fontSize = 10.sp
-    )
-
     HudSliderRow(
-        label = config.tr("Cỡ chung", "Size"),
+        label = stringResource(R.string.vpad_pop_size),
         valueText = "${(config.gamepadScale * 100).roundToInt()}%",
         value = config.gamepadScale,
         valueRange = 0.75f..1.35f,
         onValueChange = { SettingsRepository.updateGamepadScale(it) },
-        bgColor = HudSurface
+        bgColor = PopupColors.Surface2
     )
 
     HudSliderRow(
-        label = config.tr("Độ đậm mờ", "Opacity"),
+        label = stringResource(R.string.vpad_pop_opacity),
         valueText = "${(config.gamepadOpacity * 100).roundToInt()}%",
         value = config.gamepadOpacity,
         valueRange = 0.25f..0.95f,
         onValueChange = { SettingsRepository.updateGamepadOpacity(it) },
-        bgColor = HudSurface
-    )
-
-    val hapticLabels = remember(isEnUi, config.appLanguage) {
-        GamepadHapticLevel.entries.map { config.tr(it.titleVi, it.titleEn) }
-    }
-
-    HudSectionLabel(text = config.tr("Rung nút mặc định", "Button Haptics"))
-    HudSegmentedControl(
-        options = hapticLabels,
-        selectedIndex = GamepadHapticLevel.entries.indexOf(config.gamepadHapticLevel).coerceAtLeast(0),
-        onSelect = { idx ->
-            GamepadHapticLevel.entries.getOrNull(idx)?.let {
-                SettingsRepository.updateGamepadHapticLevel(it)
-            }
-        },
-        bgColor = HudSurface,
-        minButtonHeight = 30.dp,
-        fontSize = 11.sp
-    )
-
-    HudSectionLabel(text = config.tr("Rung từ game", "Game Rumble"))
-    HudSegmentedControl(
-        options = hapticLabels,
-        selectedIndex = GamepadHapticLevel.entries.indexOf(config.gameRumbleLevel).coerceAtLeast(0),
-        onSelect = { idx ->
-            GamepadHapticLevel.entries.getOrNull(idx)?.let {
-                SettingsRepository.updateGameRumbleLevel(it)
-            }
-        },
-        bgColor = HudSurface,
-        minButtonHeight = 30.dp,
-        fontSize = 11.sp
-    )
-
-    HudSwitchRow(
-        title = config.tr("Tự chạy nhanh (L3)", "Auto Sprint (L3)"),
-        checked = config.gamepadSprintLockEnabled,
-        onCheckedChange = { SettingsRepository.updateGamepadSprintLockEnabled(it) },
-        bgColor = HudSurface
+        bgColor = PopupColors.Surface2
     )
 
     HudButton(
         text = if (isEditPositionMode) {
-            config.tr("✓ Xong sửa nút", "✓ Done Editing")
+            stringResource(R.string.vpad_pop_done_editing)
         } else {
-            config.tr("✥ Sửa vị trí từng nút", "✥ Edit Buttons")
+            stringResource(R.string.vpad_pop_edit_buttons)
         },
         onClick = onEnterEditMode,
-        style = HudButtonStyle.MAIN,
+        style = HudButtonStyle.DEFAULT,
         minHeight = 36.dp,
         fontSize = 12.sp,
+        containerOverride = PopupColors.Selected,
+        contentOverride = PopupColors.Accent,
         modifier = Modifier.fillMaxWidth()
     )
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        HudButton(
-            text = config.tr("Hiện tất cả", "Show All"),
-            onClick = onShowAll,
-            minHeight = 34.dp,
-            fontSize = 11.5.sp,
-            containerOverride = HudSurface,
-            modifier = Modifier.weight(1f)
+    // Mục ít dùng mở rộng khi bấm [Thêm]
+    if (showMoreOptions) {
+        HorizontalDivider(color = PopupColors.Line, thickness = 1.dp)
+
+        HudSectionLabel(text = config.tr("Kiểu có sẵn", "Preset"))
+        val row1Presets = listOf(
+            GamepadLayoutPreset.STANDARD,
+            GamepadLayoutPreset.FPS_PRO,
+            GamepadLayoutPreset.RACING
         )
-        HudButton(
-            text = config.tr("Đặt lại tất cả", "Reset All"),
-            onClick = onRequestResetAll,
-            minHeight = 34.dp,
-            fontSize = 11.5.sp,
-            containerOverride = HudSurface,
-            contentOverride = HudDanger,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("tuner_reset_default_layout_btn")
+        val row2Presets = listOf(
+            GamepadLayoutPreset.FIGHTING,
+            GamepadLayoutPreset.SPORTS,
+            GamepadLayoutPreset.COMPACT
         )
+        HudSegmentedControl(
+            options = row1Presets.map { localizedPresetShortLabel(it) },
+            selectedIndex = row1Presets.indexOf(config.gamepadLayoutPreset),
+            onSelect = { idx ->
+                row1Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 28.dp,
+            fontSize = 10.sp
+        )
+        HudSegmentedControl(
+            options = row2Presets.map { localizedPresetShortLabel(it) },
+            selectedIndex = row2Presets.indexOf(config.gamepadLayoutPreset),
+            onSelect = { idx ->
+                row2Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 28.dp,
+            fontSize = 10.sp
+        )
+
+        val hapticLabels = remember(isEnUi, config.appLanguage) {
+            GamepadHapticLevel.entries.map { config.tr(it.titleVi, it.titleEn) }
+        }
+
+        HudSectionLabel(text = config.tr("Rung nút mặc định", "Button Haptics"))
+        HudSegmentedControl(
+            options = hapticLabels,
+            selectedIndex = GamepadHapticLevel.entries.indexOf(config.gamepadHapticLevel).coerceAtLeast(0),
+            onSelect = { idx ->
+                GamepadHapticLevel.entries.getOrNull(idx)?.let {
+                    SettingsRepository.updateGamepadHapticLevel(it)
+                }
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 30.dp,
+            fontSize = 11.sp
+        )
+
+        HudSectionLabel(text = config.tr("Rung từ game", "Game Rumble"))
+        HudSegmentedControl(
+            options = hapticLabels,
+            selectedIndex = GamepadHapticLevel.entries.indexOf(config.gameRumbleLevel).coerceAtLeast(0),
+            onSelect = { idx ->
+                GamepadHapticLevel.entries.getOrNull(idx)?.let {
+                    SettingsRepository.updateGameRumbleLevel(it)
+                }
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 30.dp,
+            fontSize = 11.sp
+        )
+
+        HudSwitchRow(
+            title = config.tr("Tự chạy nhanh (L3)", "Auto Sprint (L3)"),
+            checked = config.gamepadSprintLockEnabled,
+            onCheckedChange = { SettingsRepository.updateGamepadSprintLockEnabled(it) },
+            bgColor = PopupColors.Surface2
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HudButton(
+                text = stringResource(R.string.vpad_modal_show_all),
+                onClick = onShowAll,
+                minHeight = 36.dp,
+                fontSize = 11.5.sp,
+                containerOverride = PopupColors.Surface2,
+                contentOverride = PopupColors.Text,
+                modifier = Modifier.weight(1f)
+            )
+            HudButton(
+                text = stringResource(R.string.vpad_pop_reset_all),
+                onClick = onRequestResetAll,
+                minHeight = 36.dp,
+                fontSize = 11.5.sp,
+                containerOverride = PopupColors.Surface2,
+                contentOverride = PopupColors.Danger,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tuner_reset_default_layout_btn")
+            )
+        }
     }
 }
 
@@ -526,6 +636,7 @@ private fun SingleNodePopoverBody(
     customButtonDef: CustomGamepadButtonDef?,
     abxySplitMode: Boolean,
     dpadSplitMode: Boolean,
+    showMoreOptions: Boolean,
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onHapticChange: (GamepadHapticLevel) -> Unit,
@@ -534,7 +645,7 @@ private fun SingleNodePopoverBody(
     onNudge: (Float, Float) -> Unit,
     onToggleAbxySplit: () -> Unit,
     onToggleDpadSplit: () -> Unit,
-    onHideOrDeleteNode: () -> Unit,
+    onRequestHideOrDeleteNode: () -> Unit,
     onResetNode: () -> Unit
 ) {
     val isStick = nodeId == "left_stick" || nodeId == "right_stick"
@@ -543,11 +654,13 @@ private fun SingleNodePopoverBody(
     var showComboSelector by remember(nodeId) { mutableStateOf(nodeBehavior.extraButtons.isNotEmpty()) }
     var showCustomDimensionMenu by remember(nodeId) { mutableStateOf(nodeBehavior.hasCustomDimensions()) }
 
-    // 1. Uniform Size Stepper ("Cỡ")
-    HudSurfaceRow(minHeight = 34.dp, bgColor = HudSurface) {
+    // ── MỤC HAY DÙNG (luôn hiện mặc định theo Mẫu 5) ──────────────────────────────────────
+    // 1. Cỡ nút
+    HudSurfaceRow(minHeight = 38.dp, bgColor = PopupColors.Surface2) {
         Text(
-            text = config.tr("Cỡ chung nút", "Size"),
-            color = HudInk,
+            text = stringResource(R.string.vpad_pop_size),
+            color = PopupColors.Text,
+            fontFamily = SpaceGroteskFontFamily,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold
         )
@@ -555,13 +668,181 @@ private fun SingleNodePopoverBody(
             valueText = "${(nodeScaleMult * 100).roundToInt()}%",
             onDecrement = { onScaleChange(nodeScaleMult - 0.10f) },
             onIncrement = { onScaleChange(nodeScaleMult + 0.10f) },
-            btnBg = HudSurface2,
+            btnBg = PopupColors.Surface,
             decTag = "virtual_gamepad_btn_scale_minus",
             incTag = "virtual_gamepad_btn_scale_plus"
         )
     }
 
-    // 1b. Dedicated Sub-Menu for Free Width & Height ("Tùy chỉnh bề ngang · bề dọc")
+    // 2. Độ mờ
+    HudSliderRow(
+        label = stringResource(R.string.vpad_pop_opacity),
+        valueText = "${(nodeOpacity * 100).roundToInt()}%",
+        value = nodeOpacity,
+        valueRange = 0.20f..1.00f,
+        onValueChange = onOpacityChange,
+        bgColor = PopupColors.Surface2
+    )
+
+    // 3. Cách bấm (cho nút đơn) hoặc Độ nhạy cần (cho Analog Stick) + gán nút Xbox nếu là nút trống tùy chỉnh
+    if (isStick) {
+        val isLeft = nodeId == "left_stick"
+        val stickSens = if (isLeft) config.leftStickSensitivity else config.rightStickSensitivity
+        val stickCurve = if (isLeft) config.leftStickCurve else config.rightStickCurve
+
+        HudSliderRow(
+            label = if (isLeft) {
+                config.tr("Độ nhạy cần trái", "Left Stick Sens")
+            } else {
+                config.tr("Độ nhạy cần phải", "Right Stick Sens")
+            },
+            valueText = "${(stickSens * 100).roundToInt()}%",
+            value = stickSens,
+            valueRange = 0.60f..1.60f,
+            onValueChange = { next ->
+                if (isLeft) {
+                    SettingsRepository.updateLeftStickSensitivity(next)
+                } else {
+                    SettingsRepository.updateRightStickSensitivity(next)
+                }
+            },
+            bgColor = PopupColors.Surface2
+        )
+
+        val curveOptions = remember(config.appLanguage) {
+            GamepadStickCurve.entries.map { config.tr(it.titleVi, it.titleEn) }
+        }
+        HudSectionLabel(text = config.tr("Cảm giác phản hồi", "Response Curve"))
+        HudSegmentedControl(
+            options = curveOptions,
+            selectedIndex = GamepadStickCurve.entries.indexOf(stickCurve).coerceAtLeast(0),
+            onSelect = { idx ->
+                GamepadStickCurve.entries.getOrNull(idx)?.let { nextCurve ->
+                    if (isLeft) {
+                        SettingsRepository.updateLeftStickCurve(nextCurve)
+                    } else {
+                        SettingsRepository.updateRightStickCurve(nextCurve)
+                    }
+                }
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 30.dp,
+            fontSize = 11.sp
+        )
+    } else {
+        if (customButtonDef != null) {
+            HudSectionLabel(
+                text = config.tr(
+                    "Gán nút Xbox (chọn 1 hoặc nhiều):",
+                    "Assign Xbox Buttons (1 or multiple):"
+                )
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                XBOX_TARGET_BUTTON_CHOICES.forEach { choice ->
+                    val selected = choice.index in customButtonDef.targetButtons
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) PopupColors.Selected else PopupColors.Surface2,
+                        border = BorderStroke(1.dp, if (selected) PopupColors.Accent else PopupColors.Line),
+                        modifier = Modifier.clickable {
+                            val nextSet = customButtonDef.targetButtons.toMutableSet()
+                            if (selected) nextSet.remove(choice.index) else nextSet.add(choice.index)
+                            onCustomButtonDefChange(customButtonDef.copy(targetButtons = nextSet))
+                        },
+                        shadowElevation = 0.dp
+                    ) {
+                        Text(
+                            text = choice.badge,
+                            color = if (selected) PopupColors.Accent else PopupColors.Muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!isCluster) {
+            val pressModeLabels = remember(config.appLanguage) {
+                GamepadButtonPressMode.entries.map { config.tr(it.titleVi, it.titleEn) }
+            }
+            HudSectionLabel(text = stringResource(R.string.vpad_pop_press_mode))
+            HudSegmentedControl(
+                options = pressModeLabels,
+                selectedIndex = GamepadButtonPressMode.entries.indexOf(nodeBehavior.pressMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    GamepadButtonPressMode.entries.getOrNull(idx)?.let { mode ->
+                        onBehaviorChange(nodeBehavior.copy(pressMode = mode))
+                    }
+                },
+                bgColor = PopupColors.Surface2,
+                minButtonHeight = 32.dp,
+                fontSize = 11.sp
+            )
+
+            if (nodeBehavior.pressMode == GamepadButtonPressMode.TURBO) {
+                HudSliderRow(
+                    label = config.tr("Tốc độ nhấp", "Turbo Speed"),
+                    valueText = "${nodeBehavior.turboHz} /s",
+                    value = nodeBehavior.turboHz.toFloat(),
+                    valueRange = 5f..20f,
+                    onValueChange = { onBehaviorChange(nodeBehavior.copy(turboHz = it.roundToInt().coerceIn(5, 20))) },
+                    bgColor = PopupColors.Surface2
+                )
+            }
+        }
+    }
+
+    // ── MỤC ÍT DÙNG (chỉ hiện khi bấm nút [Thêm]) ──────────────────────────────────────────
+    if (!showMoreOptions) return
+
+    HorizontalDivider(color = PopupColors.Line, thickness = 1.dp)
+
+    // Vi chỉnh tọa độ X/Y từng 2px
+    val coordX = nodeOffset.first.roundToInt()
+    val coordY = nodeOffset.second.roundToInt()
+    val xSign = if (coordX > 0) "+$coordX" else "$coordX"
+    val ySign = if (coordY > 0) "+$coordY" else "$coordY"
+    HudSurfaceRow(minHeight = 36.dp, bgColor = PopupColors.Surface2) {
+        Text(
+            text = "X:$xSign Y:$ySign",
+            color = PopupColors.Muted,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("virtual_gamepad_live_coords")
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                Triple("◀", -2f, 0f),
+                Triple("▲", 0f, -2f),
+                Triple("▼", 0f, 2f),
+                Triple("▶", 2f, 0f)
+            ).forEach { (sym, dx, dy) ->
+                Surface(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable { onNudge(dx, dy) },
+                    shape = RoundedCornerShape(7.dp),
+                    color = PopupColors.Surface,
+                    border = BorderStroke(1.dp, PopupColors.Line),
+                    shadowElevation = 0.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(sym, color = PopupColors.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Tùy chỉnh bề ngang · bề dọc (nút đơn)
     if (!isStick && !isCluster) {
         val wPct = (nodeBehavior.widthScale * 100).roundToInt()
         val hPct = (nodeBehavior.heightScale * 100).roundToInt()
@@ -584,8 +865,8 @@ private fun SingleNodePopoverBody(
             onClick = { showCustomDimensionMenu = !showCustomDimensionMenu },
             minHeight = 32.dp,
             fontSize = 11.5.sp,
-            containerOverride = if (showCustomDimensionMenu || hasCustomDim) HudSelBg else HudSurface,
-            contentOverride = if (showCustomDimensionMenu || hasCustomDim) HudAccent else HudMuted,
+            containerOverride = if (showCustomDimensionMenu || hasCustomDim) PopupColors.Selected else PopupColors.Surface2,
+            contentOverride = if (showCustomDimensionMenu || hasCustomDim) PopupColors.Accent else PopupColors.Muted,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("virtual_gamepad_custom_dimensions_toggle")
@@ -600,7 +881,7 @@ private fun SingleNodePopoverBody(
                 onValueChange = { nextW ->
                     onBehaviorChange(nodeBehavior.copy(widthScale = nextW.coerceIn(0.50f, 2.50f)))
                 },
-                bgColor = HudSurface
+                bgColor = PopupColors.Surface2
             )
 
             HudSliderRow(
@@ -611,7 +892,7 @@ private fun SingleNodePopoverBody(
                 onValueChange = { nextH ->
                     onBehaviorChange(nodeBehavior.copy(heightScale = nextH.coerceIn(0.50f, 2.50f)))
                 },
-                bgColor = HudSurface
+                bgColor = PopupColors.Surface2
             )
 
             if (hasCustomDim) {
@@ -622,108 +903,18 @@ private fun SingleNodePopoverBody(
                     },
                     minHeight = 28.dp,
                     fontSize = 11.sp,
-                    containerOverride = HudSurface,
-                    contentOverride = HudCyan,
+                    containerOverride = PopupColors.Surface2,
+                    contentOverride = PopupColors.Cyan,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         }
     }
 
-    // 2. Per-button Opacity Slider ("Độ đậm mờ")
-    HudSliderRow(
-        label = config.tr("Độ đậm mờ", "Opacity"),
-        valueText = "${(nodeOpacity * 100).roundToInt()}%",
-        value = nodeOpacity,
-        valueRange = 0.20f..1.00f,
-        onValueChange = onOpacityChange,
-        bgColor = HudSurface
-    )
-
-    // 3. Live Coordinates & Fine 2px Nudge ("Vị trí")
-    val coordX = nodeOffset.first.roundToInt()
-    val coordY = nodeOffset.second.roundToInt()
-    val xSign = if (coordX > 0) "+$coordX" else "$coordX"
-    val ySign = if (coordY > 0) "+$coordY" else "$coordY"
-    HudSurfaceRow(minHeight = 34.dp, bgColor = HudSurface) {
-        Text(
-            text = "X:$xSign Y:$ySign",
-            color = HudMuted,
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag("virtual_gamepad_live_coords")
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(
-                Triple("◀", -2f, 0f),
-                Triple("▲", 0f, -2f),
-                Triple("▼", 0f, 2f),
-                Triple("▶", 2f, 0f)
-            ).forEach { (sym, dx, dy) ->
-                Surface(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { onNudge(dx, dy) },
-                    shape = RoundedCornerShape(7.dp),
-                    color = HudSurface2,
-                    shadowElevation = 0.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(sym, color = HudInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-
     if (isStick) {
         val isLeft = nodeId == "left_stick"
-        val stickSens = if (isLeft) config.leftStickSensitivity else config.rightStickSensitivity
-        val stickCurve = if (isLeft) config.leftStickCurve else config.rightStickCurve
         val innerDz = if (isLeft) config.leftStickInnerDeadzone else config.rightStickInnerDeadzone
         val outerDz = if (isLeft) config.leftStickOuterDeadzone else config.rightStickOuterDeadzone
-
-        HudSliderRow(
-            label = if (isLeft) {
-                config.tr("Độ nhạy cần trái", "Left Stick Sens")
-            } else {
-                config.tr("Độ nhạy cần phải", "Right Stick Sens")
-            },
-            valueText = "${(stickSens * 100).roundToInt()}%",
-            value = stickSens,
-            valueRange = 0.60f..1.60f,
-            onValueChange = { next ->
-                if (isLeft) {
-                    SettingsRepository.updateLeftStickSensitivity(next)
-                } else {
-                    SettingsRepository.updateRightStickSensitivity(next)
-                }
-            },
-            bgColor = HudSurface
-        )
-
-        val curveOptions = remember(config.appLanguage) {
-            GamepadStickCurve.entries.map { config.tr(it.titleVi, it.titleEn) }
-        }
-        HudSectionLabel(text = config.tr("Cảm giác phản hồi", "Response Curve"))
-        HudSegmentedControl(
-            options = curveOptions,
-            selectedIndex = GamepadStickCurve.entries.indexOf(stickCurve).coerceAtLeast(0),
-            onSelect = { idx ->
-                GamepadStickCurve.entries.getOrNull(idx)?.let { nextCurve ->
-                    if (isLeft) {
-                        SettingsRepository.updateLeftStickCurve(nextCurve)
-                    } else {
-                        SettingsRepository.updateRightStickCurve(nextCurve)
-                    }
-                }
-            },
-            bgColor = HudSurface,
-            minButtonHeight = 30.dp,
-            fontSize = 11.sp
-        )
 
         HudSliderRow(
             label = config.tr("Vùng chết trong", "Inner Deadzone"),
@@ -737,7 +928,7 @@ private fun SingleNodePopoverBody(
                     SettingsRepository.updateVirtualStickDeadzones(rightInner = next)
                 }
             },
-            bgColor = HudSurface
+            bgColor = PopupColors.Surface2
         )
 
         HudSliderRow(
@@ -752,7 +943,7 @@ private fun SingleNodePopoverBody(
                     SettingsRepository.updateVirtualStickDeadzones(rightOuter = next)
                 }
             },
-            bgColor = HudSurface
+            bgColor = PopupColors.Surface2
         )
 
         if (isLeft) {
@@ -761,11 +952,11 @@ private fun SingleNodePopoverBody(
                 subtitle = config.tr("Vuốt vượt đỉnh cần để bật L3", "Swipe past top rim to sprint"),
                 checked = config.gamepadSprintLockEnabled,
                 onCheckedChange = { SettingsRepository.updateGamepadSprintLockEnabled(it) },
-                bgColor = HudSurface
+                bgColor = PopupColors.Surface2
             )
         }
     } else {
-        // Custom Blank Button shape & target Xbox buttons selector
+        // Hình dáng nút (nút trống tùy chỉnh)
         if (customButtonDef != null) {
             val shapeSelectedIdx = when {
                 showCustomDimensionMenu || nodeBehavior.hasCustomDimensions() -> 2
@@ -801,78 +992,14 @@ private fun SingleNodePopoverBody(
                         }
                     }
                 },
-                bgColor = HudSurface,
+                bgColor = PopupColors.Surface2,
                 minButtonHeight = 30.dp,
                 fontSize = 11.sp
             )
-
-            HudSectionLabel(
-                text = config.tr(
-                    "Gán nút Xbox (chọn 1 hoặc nhiều):",
-                    "Assign Xbox Buttons (1 or multiple):"
-                )
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                XBOX_TARGET_BUTTON_CHOICES.forEach { choice ->
-                    val selected = choice.index in customButtonDef.targetButtons
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) HudSelBg else HudSurface,
-                        border = BorderStroke(1.dp, if (selected) HudAccent else HudLine),
-                        modifier = Modifier.clickable {
-                            val nextSet = customButtonDef.targetButtons.toMutableSet()
-                            if (selected) nextSet.remove(choice.index) else nextSet.add(choice.index)
-                            onCustomButtonDefChange(customButtonDef.copy(targetButtons = nextSet))
-                        },
-                        shadowElevation = 0.dp
-                    ) {
-                        Text(
-                            text = choice.badge,
-                            color = if (selected) HudAccent else HudMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
         }
 
-        // Single-button Press Mode ("Bấm thả" / "Chạm khóa" / "Nhấp nhanh")
         if (!isCluster) {
-            val pressModeLabels = remember(config.appLanguage) {
-                GamepadButtonPressMode.entries.map { config.tr(it.titleVi, it.titleEn) }
-            }
-            HudSectionLabel(text = config.tr("Cách bấm", "Press Mode"))
-            HudSegmentedControl(
-                options = pressModeLabels,
-                selectedIndex = GamepadButtonPressMode.entries.indexOf(nodeBehavior.pressMode).coerceAtLeast(0),
-                onSelect = { idx ->
-                    GamepadButtonPressMode.entries.getOrNull(idx)?.let { mode ->
-                        onBehaviorChange(nodeBehavior.copy(pressMode = mode))
-                    }
-                },
-                bgColor = HudSurface,
-                minButtonHeight = 30.dp,
-                fontSize = 11.sp
-            )
-
-            if (nodeBehavior.pressMode == GamepadButtonPressMode.TURBO) {
-                HudSliderRow(
-                    label = config.tr("Tốc độ nhấp", "Turbo Speed"),
-                    valueText = "${nodeBehavior.turboHz} /s",
-                    value = nodeBehavior.turboHz.toFloat(),
-                    valueRange = 5f..20f,
-                    onValueChange = { onBehaviorChange(nodeBehavior.copy(turboHz = it.roundToInt().coerceIn(5, 20))) },
-                    bgColor = HudSurface
-                )
-            }
-
-            // Individual Analog Trigger Swipe toggle for LT / RT
+            // Vuốt chỉnh lực cò cho LT / RT
             if (nodeId == "btn_lt" || nodeId == "btn_rt") {
                 val effectiveAnalog = nodeBehavior.analogSwipe
                     ?: (effectivePreset == GamepadLayoutPreset.RACING)
@@ -883,11 +1010,11 @@ private fun SingleNodePopoverBody(
                     onCheckedChange = { enabled ->
                         onBehaviorChange(nodeBehavior.copy(analogSwipe = enabled))
                     },
-                    bgColor = HudSurface
+                    bgColor = PopupColors.Surface2
                 )
             }
 
-            // Directional Swipe ("Vuốt theo hướng") ONLY for LB and RB
+            // Vuốt theo hướng cho LB / RB
             if (nodeId == "btn_lb" || nodeId == "btn_rb") {
                 HudSwitchRow(
                     title = config.tr("Vuốt theo hướng", "Directional Swipe"),
@@ -899,7 +1026,7 @@ private fun SingleNodePopoverBody(
                     onCheckedChange = { enabled ->
                         onBehaviorChange(nodeBehavior.copy(directionalSwipe = enabled))
                     },
-                    bgColor = HudSurface
+                    bgColor = PopupColors.Surface2
                 )
 
                 if (nodeBehavior.directionalSwipe) {
@@ -919,28 +1046,28 @@ private fun SingleNodePopoverBody(
 
                         HudSurfaceRow(
                             minHeight = 32.dp,
-                            bgColor = if (isExpanded) HudSelBg else HudSurface,
+                            bgColor = if (isExpanded) PopupColors.Selected else PopupColors.Surface2,
                             onClick = { activeDirPicker = if (isExpanded) null else dirKey }
                         ) {
                             Text(
                                 text = dirLabel,
-                                color = HudInk,
+                                color = PopupColors.Text,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
                             )
                             Surface(
                                 shape = RoundedCornerShape(7.dp),
-                                color = if (currentBtnIdx in 0..16) HudSelBg else HudSurface2,
+                                color = if (currentBtnIdx in 0..16) PopupColors.Selected else PopupColors.Surface,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (currentBtnIdx in 0..16) HudAccent else HudLine
+                                    if (currentBtnIdx in 0..16) PopupColors.Accent else PopupColors.Line
                                 ),
                                 shadowElevation = 0.dp
                             ) {
                                 Text(
                                     text = if (isExpanded) "$currentBadge ▾" else "$currentBadge ▸",
-                                    color = if (currentBtnIdx in 0..16) HudAccent else HudMuted,
+                                    color = if (currentBtnIdx in 0..16) PopupColors.Accent else PopupColors.Muted,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -959,8 +1086,8 @@ private fun SingleNodePopoverBody(
                                 val noneSelected = currentBtnIdx !in 0..16
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (noneSelected) HudSelBg else HudSurface,
-                                    border = BorderStroke(1.dp, if (noneSelected) HudAccent else HudLine),
+                                    color = if (noneSelected) PopupColors.Selected else PopupColors.Surface2,
+                                    border = BorderStroke(1.dp, if (noneSelected) PopupColors.Accent else PopupColors.Line),
                                     modifier = Modifier.clickable {
                                         val updated = when (dirKey) {
                                             "up" -> nodeBehavior.copy(swipeUpBtn = -1)
@@ -975,7 +1102,7 @@ private fun SingleNodePopoverBody(
                                 ) {
                                     Text(
                                         text = config.tr("Không", "None"),
-                                        color = if (noneSelected) HudAccent else HudMuted,
+                                        color = if (noneSelected) PopupColors.Accent else PopupColors.Muted,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -986,8 +1113,8 @@ private fun SingleNodePopoverBody(
                                     val selected = currentBtnIdx == choice.index
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = if (selected) HudSelBg else HudSurface,
-                                        border = BorderStroke(1.dp, if (selected) HudAccent else HudLine),
+                                        color = if (selected) PopupColors.Selected else PopupColors.Surface2,
+                                        border = BorderStroke(1.dp, if (selected) PopupColors.Accent else PopupColors.Line),
                                         modifier = Modifier.clickable {
                                             val updated = when (dirKey) {
                                                 "up" -> nodeBehavior.copy(swipeUpBtn = choice.index)
@@ -1002,7 +1129,7 @@ private fun SingleNodePopoverBody(
                                     ) {
                                         Text(
                                             text = choice.badge,
-                                            color = if (selected) HudAccent else HudMuted,
+                                            color = if (selected) PopupColors.Accent else PopupColors.Muted,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -1030,12 +1157,12 @@ private fun SingleNodePopoverBody(
                         onCheckedChange = { include ->
                             onBehaviorChange(nodeBehavior.copy(swipeIncludeShoulder = include))
                         },
-                        bgColor = HudSurface
+                        bgColor = PopupColors.Surface2
                     )
                 }
             }
 
-            // Optional Combo Button Picker for standard single buttons
+            // Gán nút bấm kèm (tổ hợp)
             if (customButtonDef == null && nodeInfo?.primaryButtonIndex != null) {
                 val primaryIdx = nodeInfo.primaryButtonIndex
                 val comboCount = nodeBehavior.extraButtons.size
@@ -1051,8 +1178,8 @@ private fun SingleNodePopoverBody(
                     onClick = { showComboSelector = !showComboSelector },
                     minHeight = 32.dp,
                     fontSize = 11.5.sp,
-                    containerOverride = if (comboCount > 0) HudSelBg else HudSurface,
-                    contentOverride = if (comboCount > 0) HudAccent else HudMuted,
+                    containerOverride = if (comboCount > 0) PopupColors.Selected else PopupColors.Surface2,
+                    contentOverride = if (comboCount > 0) PopupColors.Accent else PopupColors.Muted,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -1066,8 +1193,8 @@ private fun SingleNodePopoverBody(
                             val selected = choice.index in nodeBehavior.extraButtons
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (selected) HudSelBg else HudSurface,
-                                border = BorderStroke(1.dp, if (selected) HudAccent else HudLine),
+                                color = if (selected) PopupColors.Selected else PopupColors.Surface2,
+                                border = BorderStroke(1.dp, if (selected) PopupColors.Accent else PopupColors.Line),
                                 modifier = Modifier.clickable {
                                     val nextExtras = nodeBehavior.extraButtons.toMutableSet()
                                     if (selected) nextExtras.remove(choice.index) else nextExtras.add(choice.index)
@@ -1077,7 +1204,7 @@ private fun SingleNodePopoverBody(
                             ) {
                                 Text(
                                     text = choice.badge,
-                                    color = if (selected) HudAccent else HudMuted,
+                                    color = if (selected) PopupColors.Accent else PopupColors.Muted,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -1089,7 +1216,7 @@ private fun SingleNodePopoverBody(
             }
         }
 
-        // Button / Cluster Haptics ("Rung khi bấm")
+        // Rung khi bấm
         val hapticLabels = remember(config.appLanguage) {
             GamepadHapticLevel.entries.map { config.tr(it.titleVi, it.titleEn) }
         }
@@ -1100,7 +1227,7 @@ private fun SingleNodePopoverBody(
             onSelect = { idx ->
                 GamepadHapticLevel.entries.getOrNull(idx)?.let(onHapticChange)
             },
-            bgColor = HudSurface,
+            bgColor = PopupColors.Surface2,
             minButtonHeight = 30.dp,
             fontSize = 11.sp
         )
@@ -1115,8 +1242,8 @@ private fun SingleNodePopoverBody(
                 onClick = onToggleAbxySplit,
                 minHeight = 34.dp,
                 fontSize = 12.sp,
-                containerOverride = HudSurface,
-                contentOverride = if (abxySplitMode) HudAccent else HudInk,
+                containerOverride = PopupColors.Surface2,
+                contentOverride = if (abxySplitMode) PopupColors.Accent else PopupColors.Text,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("virtual_gamepad_split_abxy_toggle")
@@ -1133,8 +1260,8 @@ private fun SingleNodePopoverBody(
                 onClick = onToggleDpadSplit,
                 minHeight = 34.dp,
                 fontSize = 12.sp,
-                containerOverride = HudSurface,
-                contentOverride = if (dpadSplitMode) HudAccent else HudInk,
+                containerOverride = PopupColors.Surface2,
+                contentOverride = if (dpadSplitMode) PopupColors.Accent else PopupColors.Text,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("virtual_gamepad_split_dpad_toggle")
@@ -1142,32 +1269,33 @@ private fun SingleNodePopoverBody(
         }
     }
 
-    // Footer: "Ẩn nút" (or "Xóa nút" for custom blank button) & "↺ Nút này"
+    // Ẩn/Xóa nút & Đặt lại nút này
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         HudButton(
             text = if (customButtonDef != null) {
-                config.tr("Xóa nút này", "Delete")
+                stringResource(R.string.vpad_pop_delete_btn)
             } else {
-                config.tr("Ẩn nút", "Hide")
+                stringResource(R.string.vpad_pop_hide_btn)
             },
-            onClick = onHideOrDeleteNode,
-            minHeight = 34.dp,
+            onClick = onRequestHideOrDeleteNode,
+            minHeight = 36.dp,
             fontSize = 11.5.sp,
-            containerOverride = HudSurface,
-            contentOverride = if (customButtonDef != null) HudDanger else HudInk,
+            containerOverride = PopupColors.Surface2,
+            contentOverride = if (customButtonDef != null) PopupColors.Danger else PopupColors.Text,
             modifier = Modifier
                 .weight(1f)
                 .testTag("virtual_gamepad_delete_button")
         )
         HudButton(
-            text = config.tr("↺ Nút này", "↺ Reset"),
+            text = stringResource(R.string.vpad_pop_reset_single),
             onClick = onResetNode,
-            minHeight = 34.dp,
+            minHeight = 36.dp,
             fontSize = 11.5.sp,
-            containerOverride = HudSurface,
+            containerOverride = PopupColors.Surface2,
+            contentOverride = PopupColors.Text,
             modifier = Modifier
                 .weight(1f)
                 .testTag("virtual_gamepad_reset_single_button")

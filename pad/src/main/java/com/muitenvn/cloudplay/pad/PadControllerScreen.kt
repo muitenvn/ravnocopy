@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1766,16 +1768,23 @@ internal fun PadLandscapeControllerScreen(
                     }
             )
 
-            val popWidthDp = 262.dp
-            val popEstHeightDp = if (popNodeKey == "all") 335.dp else 315.dp
+            val rootW = rootSizePx.width.coerceAtLeast(1).toFloat()
+            val rootH = rootSizePx.height.coerceAtLeast(1).toFloat()
+            val viewportWDp = with(density) { rootW.toDp() }
+            val viewportHDp = with(density) { rootH.toDp() }
+            val isWideViewport = viewportWDp > viewportHDp
+            val popWidthDp = if (isWideViewport) {
+                (viewportWDp * 0.40f).coerceIn(244.dp, 312.dp)
+            } else {
+                (viewportWDp - 24.dp).coerceIn(236.dp, 320.dp)
+            }
+            val popMaxHeightDp = (viewportHDp * 0.80f).coerceIn(220.dp, 420.dp)
             val popWpx = with(density) { popWidthDp.toPx() }
-            val popHpx = with(density) { popEstHeightDp.toPx() }
+            val popHpx = with(density) { popMaxHeightDp.toPx() }
             val padPx = with(density) { 10.dp.toPx() }
             val gapPx = with(density) { 10.dp.toPx() }
 
             val anchorRect = nodeBoundsMap[popNodeKey] ?: nodeBoundsMap["all"]
-            val rootW = rootSizePx.width.coerceAtLeast(1).toFloat()
-            val rootH = rootSizePx.height.coerceAtLeast(1).toFloat()
 
             val offsetPx = if (anchorRect == null || popNodeKey == "all") {
                 val ax = anchorRect?.center?.x ?: (rootW / 2f)
@@ -1925,7 +1934,10 @@ internal fun PadLandscapeControllerScreen(
                     persistCurrentTunings()
                     activePopoverNodeKey = null
                 },
-                modifier = Modifier.offset { offsetPx }
+                modifier = Modifier
+                    .offset { offsetPx }
+                    .width(popWidthDp)
+                    .heightIn(max = popMaxHeightDp)
             )
         }
 

@@ -422,8 +422,8 @@ fun TvDashboardScreen(
         com.example.ui.components.AdaptiveLanguagePickerDialog(
             currentLanguage = config.appLanguage,
             isEnUi = isEnUi,
-            titleText = config.tr("Ngôn ngữ ứng dụng", "App Language"),
-            closeText = config.tr("Đóng", "Close"),
+            titleText = androidx.compose.ui.res.stringResource(com.example.R.string.menu_app_language_title),
+            closeText = androidx.compose.ui.res.stringResource(com.example.R.string.notice_btn_dismiss),
             onSelectLanguage = { langOption ->
                 showLanguageDialog = false
                 SettingsRepository.updateAppLanguage(langOption)

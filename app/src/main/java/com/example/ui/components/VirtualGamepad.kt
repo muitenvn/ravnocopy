@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1337,7 +1339,7 @@ fun VirtualGamepadOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(HudScrimColor.copy(alpha = 0.35f))
+                    .background(PopupColors.Scrim)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -1378,7 +1380,7 @@ fun VirtualGamepadOverlay(
                     },
                     onClose = { showAddButtonModal = false },
                     modifier = Modifier
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -1391,14 +1393,23 @@ fun VirtualGamepadOverlay(
         val popNodeId = activePopoverNodeId
         if (popNodeId != null) {
             val anchorRect = nodeBoundsMap[popNodeId]
-            val popWidthPx = with(density) { 246.dp.toPx() }
-            val popMaxHeightPx = with(density) { 360.dp.toPx() }
+            val viewportWDp = with(density) { rootSizePx.width.coerceAtLeast(1).toDp() }
+            val viewportHDp = with(density) { rootSizePx.height.coerceAtLeast(1).toDp() }
+            val isWideViewport = viewportWDp > viewportHDp
+            val popWidthDp = if (isWideViewport) {
+                (viewportWDp * 0.40f).coerceIn(244.dp, 312.dp)
+            } else {
+                (viewportWDp - 24.dp).coerceIn(236.dp, 320.dp)
+            }
+            val popMaxHeightDp = (viewportHDp * 0.80f).coerceIn(220.dp, 420.dp)
+            val popWidthPx = with(density) { popWidthDp.toPx() }
+            val popMaxHeightPx = with(density) { popMaxHeightDp.toPx() }
             val marginPx = with(density) { 10.dp.toPx() }
             val viewportW = rootSizePx.width.toFloat().coerceAtLeast(popWidthPx + marginPx * 2f)
             val viewportH = rootSizePx.height.toFloat().coerceAtLeast(popMaxHeightPx + marginPx * 2f)
 
             val tuneAnchorRect = nodeBoundsMap["all"]
-            val (popX, popY) = remember(popNodeId, anchorRect, tuneAnchorRect, viewportW, viewportH) {
+            val (popX, popY) = remember(popNodeId, anchorRect, tuneAnchorRect, viewportW, viewportH, popWidthPx, popMaxHeightPx) {
                 if (anchorRect == null) {
                     ((viewportW - popWidthPx) / 2f).roundToInt() to ((viewportH - popMaxHeightPx) / 2f).roundToInt()
                 } else if (popNodeId == "all") {
@@ -1450,6 +1461,9 @@ fun VirtualGamepadOverlay(
                 ) {
                     val activeCustomDef = customButtonsList.firstOrNull { it.id == popNodeId }
                     GamepadNodePopover(
+                        modifier = Modifier
+                            .width(popWidthDp)
+                            .heightIn(max = popMaxHeightDp),
                         nodeId = popNodeId,
                         config = config,
                         isEditPositionMode = isEditPositionMode,

@@ -1764,4 +1764,406 @@ object PadStrings {
         th = "ปุ่มมาตรฐาน — แตะเพื่อแสดง (＋) หรือซ่อน (✓):",
         ru = "Обычные кнопки — нажмите, чтобы показать (＋) или скрыть (✓):"
     )
+
+    fun toolbarAddButtons(lang: PadLanguage, hiddenCount: Int) = if (hiddenCount > 0) {
+        tr(
+            lang = lang,
+            vi = "＋ Thêm nút ($hiddenCount)",
+            en = "＋ Buttons ($hiddenCount)",
+            es = "＋ Botones ($hiddenCount)",
+            pt = "＋ Botões ($hiddenCount)",
+            fr = "＋ Boutons ($hiddenCount)",
+            de = "＋ Tasten ($hiddenCount)",
+            ja = "＋ ボタン ($hiddenCount)",
+            ko = "＋ 버튼 ($hiddenCount)",
+            zh = "＋ 按键 ($hiddenCount)",
+            id = "＋ Tombol ($hiddenCount)",
+            th = "＋ ปุ่ม ($hiddenCount)",
+            ru = "＋ Кнопки ($hiddenCount)"
+        )
+    } else {
+        tr(
+            lang = lang,
+            vi = "＋ Thêm nút",
+            en = "＋ Buttons",
+            es = "＋ Botones",
+            pt = "＋ Botões",
+            fr = "＋ Boutons",
+            de = "＋ Tasten",
+            ja = "＋ ボタン",
+            ko = "＋ 버튼",
+            zh = "＋ 按键",
+            id = "＋ Tombol",
+            th = "＋ ปุ่ม",
+            ru = "＋ Кнопки"
+        )
+    }
+
+    fun toolbarGrid(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "# Lưới",
+        en = "# Grid",
+        es = "# Cuadrícula",
+        pt = "# Grade",
+        fr = "# Grille",
+        de = "# Raster",
+        ja = "# グリッド",
+        ko = "# 격자",
+        zh = "# 网格",
+        id = "# Kisi",
+        th = "# ตาราง",
+        ru = "# Сетка"
+    )
+
+    fun toolbarLocked(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đã khóa vị trí",
+        en = "Locked",
+        es = "Bloqueado",
+        pt = "Travado",
+        fr = "Verrouillé",
+        de = "Gesperrt",
+        ja = "固定中",
+        ko = "잠금됨",
+        zh = "已锁定",
+        id = "Terkunci",
+        th = "ล็อกแล้ว",
+        ru = "Закреплено"
+    )
+
+    fun toolbarLock(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Khóa vị trí",
+        en = "Lock",
+        es = "Bloquear",
+        pt = "Travar",
+        fr = "Verrouiller",
+        de = "Sperren",
+        ja = "位置固定",
+        ko = "위치 잠금",
+        zh = "锁定位置",
+        id = "Kunci",
+        th = "ล็อกตำแหน่ง",
+        ru = "Закрепить"
+    )
+
+    fun popEditingBadge(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đang sửa",
+        en = "Editing",
+        es = "Editando",
+        pt = "Editando",
+        fr = "Édition",
+        de = "Bearbeiten",
+        ja = "編集中",
+        ko = "편집 중",
+        zh = "编辑中",
+        id = "Mengedit",
+        th = "กำลังแก้ไข",
+        ru = "Правка"
+    )
+
+    fun popMoreBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Thêm",
+        en = "More",
+        es = "Más",
+        pt = "Mais",
+        fr = "Plus",
+        de = "Mehr",
+        ja = "詳細",
+        ko = "더보기",
+        zh = "更多",
+        id = "Lainnya",
+        th = "เพิ่มเติม",
+        ru = "Ещё"
+    )
+
+    fun popLessBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Thu gọn",
+        en = "Less",
+        es = "Menos",
+        pt = "Menos",
+        fr = "Réduire",
+        de = "Weniger",
+        ja = "折りたたむ",
+        ko = "접기",
+        zh = "收起",
+        id = "Ringkas",
+        th = "ย่อลง",
+        ru = "Свернуть"
+    )
+
+    fun popDoneBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Xong",
+        en = "Done",
+        es = "Listo",
+        pt = "Concluir",
+        fr = "Terminé",
+        de = "Fertig",
+        ja = "完了",
+        ko = "완료",
+        zh = "完成",
+        id = "Selesai",
+        th = "เสร็จสิ้น",
+        ru = "Готово"
+    )
+
+    fun popAllGamepadTitle(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Cả tay cầm",
+        en = "All Gamepad",
+        es = "Todo el mando",
+        pt = "Todo o controle",
+        fr = "Toute la manette",
+        de = "Gesamter Controller",
+        ja = "コントローラー全体",
+        ko = "전체 게임패드",
+        zh = "全部按键",
+        id = "Semua Gamepad",
+        th = "ทั้งจอย",
+        ru = "Весь геймпад"
+    )
+
+    fun popCustomButtonTitle(lang: PadLanguage, badge: String) = tr(
+        lang = lang,
+        vi = "Nút tùy chỉnh ($badge)",
+        en = "Custom Button ($badge)",
+        es = "Botón propio ($badge)",
+        pt = "Botão extra ($badge)",
+        fr = "Bouton perso ($badge)",
+        de = "Eigene Taste ($badge)",
+        ja = "カスタムボタン ($badge)",
+        ko = "사용자 버튼 ($badge)",
+        zh = "自定义按键 ($badge)",
+        id = "Tombol Kustom ($badge)",
+        th = "ปุ่มกำหนดเอง ($badge)",
+        ru = "Своя кнопка ($badge)"
+    )
+
+    fun popSizeLabel(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Cỡ",
+        en = "Size",
+        es = "Tamaño",
+        pt = "Tamanho",
+        fr = "Taille",
+        de = "Größe",
+        ja = "サイズ",
+        ko = "크기",
+        zh = "大小",
+        id = "Ukuran",
+        th = "ขนาด",
+        ru = "Размер"
+    )
+
+    fun popPressModeLabel(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Cách bấm",
+        en = "Press Mode",
+        es = "Modo de pulsación",
+        pt = "Modo de toque",
+        fr = "Mode d'appui",
+        de = "Tastenmodus",
+        ja = "押し方",
+        ko = "입력 방식",
+        zh = "按键模式",
+        id = "Mode Tekan",
+        th = "โหมดกด",
+        ru = "Режим нажатия"
+    )
+
+    fun popHideBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Ẩn nút",
+        en = "Hide",
+        es = "Ocultar",
+        pt = "Ocultar",
+        fr = "Masquer",
+        de = "Ausblenden",
+        ja = "非表示",
+        ko = "숨기기",
+        zh = "隐藏",
+        id = "Sembunyikan",
+        th = "ซ่อนปุ่ม",
+        ru = "Скрыть"
+    )
+
+    fun popDeleteBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Xóa nút",
+        en = "Delete",
+        es = "Eliminar",
+        pt = "Excluir",
+        fr = "Supprimer",
+        de = "Löschen",
+        ja = "削除",
+        ko = "삭제",
+        zh = "删除",
+        id = "Hapus",
+        th = "ลบปุ่ม",
+        ru = "Удалить"
+    )
+
+    fun popResetSingleBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đặt lại nút",
+        en = "Reset",
+        es = "Restablecer",
+        pt = "Redefinir",
+        fr = "Réinitialiser",
+        de = "Zurücksetzen",
+        ja = "リセット",
+        ko = "초기화",
+        zh = "重置按键",
+        id = "Reset",
+        th = "รีเซ็ตปุ่ม",
+        ru = "Сбросить"
+    )
+
+    fun popShowAllBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Hiện tất cả",
+        en = "Show All",
+        es = "Mostrar todo",
+        pt = "Mostrar tudo",
+        fr = "Tout afficher",
+        de = "Alle anzeigen",
+        ja = "すべて表示",
+        ko = "모두 표시",
+        zh = "全部显示",
+        id = "Tampilkan Semua",
+        th = "แสดงทั้งหมด",
+        ru = "Показать все"
+    )
+
+    fun popResetAllBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đặt lại tất cả",
+        en = "Reset All",
+        es = "Restablecer todo",
+        pt = "Redefinir tudo",
+        fr = "Tout réinitialiser",
+        de = "Alle zurücksetzen",
+        ja = "すべてリセット",
+        ko = "모두 초기화",
+        zh = "全部重置",
+        id = "Reset Semua",
+        th = "รีเซ็ตทั้งหมด",
+        ru = "Сбросить всё"
+    )
+
+    fun confirmDeleteCustomBtnTitle(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Xóa nút tùy chỉnh?",
+        en = "Delete custom button?",
+        es = "¿Eliminar botón propio?",
+        pt = "Excluir botão extra?",
+        fr = "Supprimer ce bouton ?",
+        de = "Eigene Taste löschen?",
+        ja = "カスタムボタンを削除しますか？",
+        ko = "사용자 지정 버튼을 삭제할까요?",
+        zh = "删除此自定义按键？",
+        id = "Hapus tombol kustom?",
+        th = "ลบปุ่มกำหนดเองหรือไม่?",
+        ru = "Удалить свою кнопку?"
+    )
+
+    fun confirmDeleteCustomBtnMessage(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Nút này và các phím Xbox đã gán sẽ bị xóa khỏi bố cục hiện tại.",
+        en = "This button and its assigned Xbox keys will be removed from the current layout.",
+        es = "Este botón y sus teclas asignadas se eliminarán del diseño actual.",
+        pt = "Este botão e as teclas atribuídas serão removidos do layout atual.",
+        fr = "Ce bouton et ses touches assignées seront retirés de la disposition actuelle.",
+        de = "Diese Taste und ihre Zuweisungen werden aus dem aktuellen Layout entfernt.",
+        ja = "このボタンと割り当てられたキーは現在のレイアウトから削除されます。",
+        ko = "이 버튼과 지정된 Xbox 키가 현재 레이아웃에서 제거됩니다.",
+        zh = "此按键及其绑定的 Xbox 按键将从当前布局中移除。",
+        id = "Tombol ini beserta tombol Xbox yang ditetapkan akan dihapus dari tata letak.",
+        th = "ปุ่มนี้และปุ่ม Xbox ที่กำหนดไว้จะถูกลบออกจากเลย์เอาต์ปัจจุบัน",
+        ru = "Эта кнопка и назначенные клавиши будут удалены из текущей раскладки."
+    )
+
+    fun manageButtonsModalTitle(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Thêm / Ẩn nút",
+        en = "Add / Hide Buttons",
+        es = "Añadir / Ocultar botones",
+        pt = "Adicionar / Ocultar botões",
+        fr = "Ajouter / Masquer des boutons",
+        de = "Tasten hinzufügen / ausblenden",
+        ja = "ボタンの追加 / 非表示",
+        ko = "버튼 추가 / 숨기기",
+        zh = "添加 / 隐藏按键",
+        id = "Tambah / Sembunyikan Tombol",
+        th = "เพิ่ม / ซ่อนปุ่ม",
+        ru = "Добавить / Скрыть кнопки"
+    )
+
+    fun manageAddBlankCustomBtn(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "＋ Thêm nút trống tùy chỉnh",
+        en = "＋ Add Blank Custom Button",
+        es = "＋ Añadir botón personalizado",
+        pt = "＋ Adicionar botão personalizado",
+        fr = "＋ Ajouter un bouton personnalisé",
+        de = "＋ Eigene Taste hinzufügen",
+        ja = "＋ カスタムボタンを追加",
+        ko = "＋ 빈 사용자 버튼 추가",
+        zh = "＋ 添加空白自定义按键",
+        id = "＋ Tambah Tombol Kustom",
+        th = "＋ เพิ่มปุ่มกำหนดเอง",
+        ru = "＋ Добавить свою кнопку"
+    )
+
+    fun padSettingsSheetTitle(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Cài đặt tay cầm Ravno Pad",
+        en = "Ravno Pad Settings",
+        es = "Ajustes de Ravno Pad",
+        pt = "Configurações do Ravno Pad",
+        fr = "Paramètres Ravno Pad",
+        de = "Ravno Pad-Einstellungen",
+        ja = "Ravno Pad 設定",
+        ko = "Ravno Pad 설정",
+        zh = "Ravno Pad 手柄设置",
+        id = "Pengaturan Ravno Pad",
+        th = "ตั้งค่าจอย Ravno Pad",
+        ru = "Настройки Ravno Pad"
+    )
+
+    fun padEditButtonsAction(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Sửa vị trí từng nút",
+        en = "Edit Buttons",
+        es = "Editar botones",
+        pt = "Editar botões",
+        fr = "Éditer les boutons",
+        de = "Tasten bearbeiten",
+        ja = "ボタン配置を編集",
+        ko = "버튼 위치 편집",
+        zh = "编辑按键位置",
+        id = "Edit Posisi Tombol",
+        th = "แก้ไขตำแหน่งปุ่ม",
+        ru = "Настроить кнопки"
+    )
+
+    fun padDoneEditingAction(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Xong sửa nút",
+        en = "Done Editing",
+        es = "Terminar edición",
+        pt = "Concluir edição",
+        fr = "Fin de l'édition",
+        de = "Bearbeitung beenden",
+        ja = "編集を完了",
+        ko = "편집 완료",
+        zh = "完成编辑",
+        id = "Selesai Edit",
+        th = "เสร็จสิ้นการแก้ไข",
+        ru = "Завершить правку"
+    )
 }

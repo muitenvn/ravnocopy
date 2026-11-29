@@ -381,43 +381,6 @@ fun DashboardScreen(
                                         softWrap = false
                                     )
                                 }
-
-                                DropdownMenu(
-                                    expanded = showLanguageMenu,
-                                    onDismissRequest = { showLanguageMenu = false },
-                                    modifier = Modifier
-                                        .background(XboxSurfaceVariant)
-                                        .border(1.dp, XboxCardBorder, RoundedCornerShape(10.dp))
-                                ) {
-                                    com.example.data.AppLanguage.entries.forEach { langOption ->
-                                        val isSelected = config.appLanguage == langOption
-                                        DropdownMenuItem(
-                                            text = {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Text(text = langOption.flag, fontSize = 15.sp)
-                                                    Text(
-                                                        text = langOption.localizedTitle(isEnUi),
-                                                        color = if (isSelected) XboxNeonGreen else TextPrimary,
-                                                        fontFamily = SpaceGroteskFontFamily,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                showLanguageMenu = false
-                                                SettingsRepository.updateAppLanguage(langOption)
-                                                com.example.ui.components.NoticeCenter.success(
-                                                    "✓ ${langOption.flag} ${langOption.title}"
-                                                )
-                                            },
-                                            modifier = Modifier.testTag("topbar_lang_item_${langOption.code}")
-                                        )
-                                    }
-                                }
                             }
 
                             // Translator Button
@@ -458,94 +421,9 @@ fun DashboardScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
-                                        contentDescription = config.tr("Thêm tùy chọn", "More options"),
+                                        contentDescription = androidx.compose.ui.res.stringResource(com.example.R.string.menu_more_options),
                                         tint = TextSecondary,
                                         modifier = Modifier.size(18.dp)
-                                    )
-                                }
-
-                                DropdownMenu(
-                                    expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false },
-                                    modifier = Modifier
-                                        .background(XboxSurfaceVariant)
-                                        .border(1.dp, XboxCardBorder, RoundedCornerShape(10.dp))
-                                ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = config.tr("Chuyển sang Giao diện TV", "Switch to TV Mode"),
-                                                color = XboxNeonGreen,
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.SportsEsports,
-                                                contentDescription = null,
-                                                tint = XboxNeonGreen,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            com.example.data.AppLogger.info("UI", "Menu: Switch to TV UI")
-                                            SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
-                                        },
-                                        modifier = Modifier.testTag("topbar_overflow_switch_tv_button")
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = config.tr("Mã QR & Chia sẻ", "Share & QR Code"),
-                                                color = TextPrimary,
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Default.Public,
-                                                contentDescription = null,
-                                                tint = XboxNeonGreen,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            com.example.data.AppLogger.info("UI", "Open QR/Share dialog")
-                                            showWebPortalDialog = true
-                                        },
-                                        modifier = Modifier.testTag("topbar_web_portal_button")
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = config.tr("Hướng dẫn", "Guide"),
-                                                color = TextPrimary,
-                                                fontFamily = SpaceGroteskFontFamily,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                                contentDescription = null,
-                                                tint = DirectCyan,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            guideInitialSection = GuideSection.QUICK_START
-                                            com.example.data.AppLogger.info("UI", "Open Guide (${guideInitialSection.name})")
-                                            showGuideDialog = true
-                                        },
-                                        modifier = Modifier.testTag("topbar_guide_button")
                                     )
                                 }
                             }
@@ -703,6 +581,94 @@ fun DashboardScreen(
                 com.example.data.AppLogger.info("UI", "Close Translator")
                 showTranslatorDialog = false
             }
+        )
+    }
+
+    if (showLanguageMenu) {
+        com.example.ui.components.AdaptiveLanguagePickerDialog(
+            currentLanguage = config.appLanguage,
+            isEnUi = config.appLanguage != com.example.data.AppLanguage.VIETNAMESE,
+            titleText = androidx.compose.ui.res.stringResource(com.example.R.string.menu_app_language_title),
+            closeText = androidx.compose.ui.res.stringResource(com.example.R.string.notice_btn_dismiss),
+            onSelectLanguage = { langOption ->
+                showLanguageMenu = false
+                SettingsRepository.updateAppLanguage(langOption)
+                com.example.ui.components.NoticeCenter.success(
+                    "✓ ${langOption.flag} ${langOption.title}"
+                )
+            },
+            onDismiss = { showLanguageMenu = false }
+        )
+    }
+
+    if (showOverflowMenu) {
+        val switchTvLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_switch_to_tv)
+        val shareQrLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_share_qr)
+        val guideLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_guide)
+        val overflowOptions = remember(switchTvLabel, shareQrLabel, guideLabel) {
+            listOf(
+                com.example.ui.components.PopupMenuOption(
+                    id = "switch_tv",
+                    label = switchTvLabel,
+                    accentLabel = true,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.SportsEsports,
+                            contentDescription = null,
+                            tint = com.example.ui.components.PopupColors.Accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    testTag = "topbar_overflow_switch_tv_button",
+                    onClick = {
+                        showOverflowMenu = false
+                        com.example.data.AppLogger.info("UI", "Menu: Switch to TV UI")
+                        SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+                    }
+                ),
+                com.example.ui.components.PopupMenuOption(
+                    id = "share_qr",
+                    label = shareQrLabel,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Public,
+                            contentDescription = null,
+                            tint = com.example.ui.components.PopupColors.Accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    testTag = "topbar_web_portal_button",
+                    onClick = {
+                        showOverflowMenu = false
+                        com.example.data.AppLogger.info("UI", "Open QR/Share dialog")
+                        showWebPortalDialog = true
+                    }
+                ),
+                com.example.ui.components.PopupMenuOption(
+                    id = "guide",
+                    label = guideLabel,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = null,
+                            tint = com.example.ui.components.PopupColors.Cyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    testTag = "topbar_guide_button",
+                    onClick = {
+                        showOverflowMenu = false
+                        guideInitialSection = GuideSection.QUICK_START
+                        com.example.data.AppLogger.info("UI", "Open Guide (${guideInitialSection.name})")
+                        showGuideDialog = true
+                    }
+                )
+            )
+        }
+        com.example.ui.components.AdaptiveSelectionMenuDialog(
+            options = overflowOptions,
+            onDismiss = { showOverflowMenu = false },
+            dialogTestTag = "topbar_overflow_menu_dialog"
         )
     }
 

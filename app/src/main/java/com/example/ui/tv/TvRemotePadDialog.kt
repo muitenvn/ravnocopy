@@ -1,26 +1,20 @@
 package com.example.ui.tv
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,8 +48,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.cloudplay.RemotePadTvServer
 import com.example.cloudplay.TvPadTransportMode
@@ -63,16 +55,20 @@ import com.example.cloudplay.TvRemotePadServerState
 import com.example.cloudplay.TvRemoteRelayStatus
 import com.example.data.AppConfig
 import com.example.ui.components.AdaptiveConfirmPopupDialog
-import com.example.ui.components.ConfigureFullScreenDialogWindow
-import com.example.ui.components.GamepadSurfaceController
+import com.example.ui.components.AdaptivePopupFrame
+import com.example.ui.components.AdaptivePopupScope
+import com.example.ui.components.NoticeCenter
+import com.example.ui.components.PopupButton
 import com.example.ui.components.PopupButtonVariant
-import com.example.ui.components.symmetricSafeDialogPadding
+import com.example.ui.components.PopupColors
+import com.example.ui.components.PopupHintBar
+import com.example.ui.components.PopupTitle
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.muitenvn.cloudplay.protocol.TvServiceStatus
 
 /**
- * Màn hình TV "Dùng điện thoại làm tay cầm" theo thiết kế phẳng hiện đại:
+ * Màn hình TV "Dùng điện thoại làm tay cầm" đồng bộ khung AdaptivePopupFrame + PopupButton:
  * - Ưu tiên hiển thị MÃ GHÉP ĐÔI 4 SỐ to rõ ở chính giữa, đọc được từ xa trên TV không cần cuộn.
  * - Hướng dẫn 3 bước thu gọn thành hàng chip nhỏ gọn ở dưới, có thể bấm mở rộng chi tiết khi cần.
  * - Chip tên TV và địa chỉ IP tự động co giãn / xuống dòng (FlowRow), không bao giờ bị cắt chữ.
@@ -100,183 +96,138 @@ internal fun TvRemotePadDialog(
         }
     }
 
-    Dialog(
+    AdaptivePopupFrame(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+        dialogTestTag = "tv_remote_pad_dialog",
+        defaultFocusRequester = defaultFocusRequester,
+        wideWidthFraction = 0.94f,
+        portraitWidthFraction = 0.94f,
+        wideMaxHeightFraction = 0.94f,
+        portraitMaxHeightFraction = 0.92f,
+        containerColor = PopupColors.Surface,
+        borderColor = PopupColors.Line,
+        scrimColor = PopupColors.Scrim,
+        onBackPress = onDismiss
     ) {
-        ConfigureFullScreenDialogWindow(clearSystemDim = true)
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val scale = computeTvScale(winW, winH, fontScale)
+        val cardCorner = (16.dp * scale).coerceAtLeast(12.dp)
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(TvBg)
-                .symmetricSafeDialogPadding()
-                .testTag("tv_remote_pad_dialog")
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            val scale = computeTvScale(maxWidth, maxHeight, fontScale)
-            val outerH = (maxWidth * 0.045f).coerceAtLeast(16.dp * scale)
-            val outerV = (maxHeight * 0.04f).coerceAtLeast(12.dp * scale)
-            val cardCorner = (16.dp * scale).coerceAtLeast(12.dp)
-
-            GamepadSurfaceController(
-                enabled = true,
-                defaultFocusRequester = defaultFocusRequester,
-                autoRequestDefaultFocus = true,
-                attachWindowMotionListener = true,
-                onBackPress = onDismiss
+            // 1. Thanh đầu trang: Tiêu đề + Chip Tên TV & Địa chỉ IP tự xuống dòng không cắt chữ
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = outerH, vertical = outerV),
-                    verticalArrangement = Arrangement.SpaceBetween
+                PopupTitle(
+                    text = stringResource(R.string.tv_pad_dlg_title),
+                    maxLines = 2
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
+                    verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
                 ) {
-                    // 1. Thanh đầu trang: Tiêu đề + Chip Tên TV & Địa chỉ IP tự xuống dòng không cắt chữ
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
-                    ) {
-                        Text(
-                            text = config.tr(
-                                "Dùng điện thoại làm tay cầm",
-                                "Use Phone as Controller"
-                            ),
-                            color = TvInk,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontSize = (22f * scale).coerceAtLeast(16f).sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
-                            verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
-                        ) {
-                            val tvName = serverState.tvDisplayName.ifBlank { "Ravno TV" }
-                            val ipLabel = serverState.localIpAddress.ifBlank { "Wi-Fi / LAN" }
-                            TvFlexibleInfoChip(
-                                leadingDotColor = TvAccent,
-                                text = tvName,
-                                scale = scale
-                            )
-                            TvFlexibleInfoChip(
-                                leadingDotColor = TvCyan,
-                                text = "IP: $ipLabel",
-                                scale = scale
-                            )
-                        }
-                    }
-
-                    // 2. Thân chính: Chờ ghép đôi (Mã 4 số to chính giữa) hoặc Điện thoại đã sẵn sàng
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (serverState.status == TvServiceStatus.HAS_CONTROLLER && serverState.connectedDeviceName.isNotBlank()) {
-                            TvRemotePadConnectedBody(
-                                config = config,
-                                serverState = serverState,
-                                scale = scale,
-                                cardCorner = cardCorner,
-                                defaultFocusRequester = defaultFocusRequester,
-                                onTestRumble = {
-                                    val sent = RemotePadTvServer.sendRumbleToPhone()
-                                    if (sent) {
-                                        com.example.ui.components.NoticeCenter.success(
-                                            context.getString(R.string.notice_rumble_sent_phone)
-                                        )
-                                    } else {
-                                        com.example.ui.components.NoticeCenter.error(
-                                            context.getString(R.string.notice_rumble_send_failed)
-                                        )
-                                    }
-                                },
-                                onDisconnect = {
-                                    RemotePadTvServer.disconnectActivePhone()
-                                },
-                                onForgetDevice = {
-                                    RemotePadTvServer.forgetDevice(serverState.connectedDeviceId)
-                                    com.example.ui.components.NoticeCenter.success(
-                                        context.getString(R.string.notice_device_forgotten)
-                                    )
-                                },
-                                onClose = onDismiss
-                            )
-                        } else {
-                            TvRemotePadPairingBody(
-                                config = config,
-                                serverState = serverState,
-                                showRemoteMode = showRemoteMode && serverState.remoteRelayEnabled,
-                                scale = scale,
-                                cardCorner = cardCorner,
-                                defaultFocusRequester = defaultFocusRequester,
-                                onSelectLanMode = {
-                                    showRemoteMode = false
-                                },
-                                onSelectRemoteMode = {
-                                    if (serverState.remoteRelayEnabled) {
-                                        showRemoteMode = true
-                                    } else {
-                                        showEnableRemoteConfirmDialog = true
-                                    }
-                                },
-                                onRegeneratePin = {
-                                    RemotePadTvServer.regeneratePin()
-                                },
-                                onRegenerateRemoteCode = {
-                                    RemotePadTvServer.regenerateRemoteCode()
-                                },
-                                onDisableRemoteMode = {
-                                    RemotePadTvServer.disableRemoteRelay()
-                                    showRemoteMode = false
-                                },
-                                onForgetAllRemembered = {
-                                    RemotePadTvServer.forgetDevice(null)
-                                    com.example.ui.components.NoticeCenter.success(
-                                        context.getString(R.string.notice_all_phones_forgotten)
-                                    )
-                                },
-                                onClose = onDismiss
-                            )
-                        }
-                    }
-
-                    // 3. Thanh gợi ý phím dưới cùng
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
-                    ) {
-                        val bottomNotice = when {
-                            serverState.status == TvServiceStatus.HAS_CONTROLLER ->
-                                stringResource(R.string.remote_pad_bottom_connected)
-                            showRemoteMode && serverState.remoteRelayEnabled ->
-                                stringResource(R.string.remote_pad_bottom_notice_remote)
-                            else ->
-                                stringResource(R.string.remote_pad_bottom_pairing)
-                        }
-                        Text(
-                            text = bottomNotice,
-                            color = TvMuted,
-                            fontSize = (12f * scale).coerceAtLeast(10f).sp
-                        )
-
-                        TvBottomKeyHintBar(
-                            hints = listOf(
-                                TvKeyHint(listOf("A" to TvKeyABg), config.tr("Chọn", "Select")),
-                                TvKeyHint(listOf("B" to TvKeyBBg), config.tr("Đóng", "Close"))
-                            ),
-                            scale = scale * 0.9f,
-                            modifier = Modifier.widthIn(max = 260.dp)
-                        )
-                    }
+                    val tvName = serverState.tvDisplayName.ifBlank { "Ravno TV" }
+                    val ipLabel = serverState.localIpAddress.ifBlank { "Wi-Fi / LAN" }
+                    TvFlexibleInfoChip(
+                        leadingDotColor = PopupColors.Accent,
+                        text = tvName,
+                        scale = scale
+                    )
+                    TvFlexibleInfoChip(
+                        leadingDotColor = PopupColors.Cyan,
+                        text = "IP: $ipLabel",
+                        scale = scale
+                    )
                 }
+            }
+
+            // 2. Thân chính: Chờ ghép đôi (Mã 4 số to chính giữa) hoặc Điện thoại đã sẵn sàng
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (serverState.status == TvServiceStatus.HAS_CONTROLLER && serverState.connectedDeviceName.isNotBlank()) {
+                    TvRemotePadConnectedBody(
+                        serverState = serverState,
+                        scale = scale,
+                        cardCorner = cardCorner,
+                        defaultFocusRequester = defaultFocusRequester,
+                        onTestRumble = {
+                            val sent = RemotePadTvServer.sendRumbleToPhone()
+                            if (sent) {
+                                NoticeCenter.success(context.getString(R.string.notice_rumble_sent_phone))
+                            } else {
+                                NoticeCenter.error(context.getString(R.string.notice_rumble_send_failed))
+                            }
+                        },
+                        onDisconnect = {
+                            RemotePadTvServer.disconnectActivePhone()
+                        },
+                        onForgetDevice = {
+                            RemotePadTvServer.forgetDevice(serverState.connectedDeviceId)
+                            NoticeCenter.success(context.getString(R.string.notice_device_forgotten))
+                        },
+                        onClose = onDismiss
+                    )
+                } else {
+                    TvRemotePadPairingBody(
+                        config = config,
+                        serverState = serverState,
+                        showRemoteMode = showRemoteMode && serverState.remoteRelayEnabled,
+                        scale = scale,
+                        cardCorner = cardCorner,
+                        defaultFocusRequester = defaultFocusRequester,
+                        onSelectLanMode = { showRemoteMode = false },
+                        onSelectRemoteMode = {
+                            if (serverState.remoteRelayEnabled) {
+                                showRemoteMode = true
+                            } else {
+                                showEnableRemoteConfirmDialog = true
+                            }
+                        },
+                        onRegeneratePin = { RemotePadTvServer.regeneratePin() },
+                        onRegenerateRemoteCode = { RemotePadTvServer.regenerateRemoteCode() },
+                        onDisableRemoteMode = {
+                            RemotePadTvServer.disableRemoteRelay()
+                            showRemoteMode = false
+                        },
+                        onForgetAllRemembered = {
+                            RemotePadTvServer.forgetDevice(null)
+                            NoticeCenter.success(context.getString(R.string.notice_all_phones_forgotten))
+                        },
+                        onClose = onDismiss
+                    )
+                }
+            }
+
+            // 3. Thanh gợi ý phím dưới cùng
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(gapSmall)
+            ) {
+                val bottomNotice = when {
+                    serverState.status == TvServiceStatus.HAS_CONTROLLER ->
+                        stringResource(R.string.remote_pad_bottom_connected)
+                    showRemoteMode && serverState.remoteRelayEnabled ->
+                        stringResource(R.string.remote_pad_bottom_notice_remote)
+                    else ->
+                        stringResource(R.string.remote_pad_bottom_pairing)
+                }
+                Text(
+                    text = bottomNotice,
+                    color = PopupColors.Muted,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (12f * scale).coerceAtLeast(10f).sp
+                )
+                PopupHintBar()
             }
         }
     }
@@ -304,7 +255,7 @@ internal fun TvRemotePadDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TvRemotePadPairingBody(
+private fun AdaptivePopupScope.TvRemotePadPairingBody(
     config: AppConfig,
     serverState: TvRemotePadServerState,
     showRemoteMode: Boolean,
@@ -355,7 +306,7 @@ private fun TvRemotePadPairingBody(
         if (showRemoteMode) {
             Text(
                 text = stringResource(R.string.remote_pad_enter_code_prompt),
-                color = TvMuted,
+                color = PopupColors.Muted,
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = (15f * scale).coerceAtLeast(12f).sp,
                 fontWeight = FontWeight.SemiBold,
@@ -369,9 +320,9 @@ private fun TvRemotePadPairingBody(
             val leftPart = if (isRemoteLocked) "–––––" else parts.getOrElse(0) { "-----" }
             val rightPart = if (isRemoteLocked) "–––––" else parts.getOrElse(1) { "-----" }
             val codeBorder = when {
-                isRemoteLocked || serverState.remoteRelayStatus == TvRemoteRelayStatus.ERROR -> TvDanger
-                serverState.remoteRelayStatus == TvRemoteRelayStatus.READY -> TvCyan
-                else -> TvLine
+                isRemoteLocked || serverState.remoteRelayStatus == TvRemoteRelayStatus.ERROR -> PopupColors.Danger
+                serverState.remoteRelayStatus == TvRemoteRelayStatus.READY -> PopupColors.Cyan
+                else -> PopupColors.Line
             }
 
             Row(
@@ -382,7 +333,7 @@ private fun TvRemotePadPairingBody(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(cardCorner))
-                        .background(TvSurface2)
+                        .background(PopupColors.Surface2)
                         .border(1.5.dp, codeBorder, RoundedCornerShape(cardCorner))
                         .padding(
                             horizontal = (22.dp * scale).coerceAtLeast(14.dp),
@@ -392,7 +343,7 @@ private fun TvRemotePadPairingBody(
                 ) {
                     Text(
                         text = "$leftPart – $rightPart",
-                        color = if (isRemoteLocked) TvMuted else TvInk,
+                        color = if (isRemoteLocked) PopupColors.Muted else PopupColors.Text,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = (36f * scale).coerceAtLeast(21f).sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -404,11 +355,11 @@ private fun TvRemotePadPairingBody(
             }
 
             val remoteStatusDot = when (serverState.remoteRelayStatus) {
-                TvRemoteRelayStatus.READY -> TvCyan
-                TvRemoteRelayStatus.CONNECTED -> TvAccent
-                TvRemoteRelayStatus.CONNECTING -> TvWarn
-                TvRemoteRelayStatus.LOCKED_OUT, TvRemoteRelayStatus.ERROR -> TvDanger
-                TvRemoteRelayStatus.OFF -> TvMuted
+                TvRemoteRelayStatus.READY -> PopupColors.Cyan
+                TvRemoteRelayStatus.CONNECTED -> PopupColors.Accent
+                TvRemoteRelayStatus.CONNECTING -> PopupColors.Warn
+                TvRemoteRelayStatus.LOCKED_OUT, TvRemoteRelayStatus.ERROR -> PopupColors.Danger
+                TvRemoteRelayStatus.OFF -> PopupColors.Muted
             }
             val remoteStatusText = when (serverState.remoteRelayStatus) {
                 TvRemoteRelayStatus.CONNECTING -> stringResource(R.string.remote_pad_status_connecting)
@@ -426,42 +377,36 @@ private fun TvRemotePadPairingBody(
             TvFlexibleInfoChip(
                 leadingDotColor = remoteStatusDot,
                 text = remoteStatusText,
-                textColor = if (remoteStatusDot == TvCyan || remoteStatusDot == TvAccent) TvInk else remoteStatusDot,
+                textColor = if (remoteStatusDot == PopupColors.Cyan || remoteStatusDot == PopupColors.Accent) PopupColors.Text else remoteStatusDot,
                 scale = scale
             )
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp), Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy((10.dp * scale).coerceAtLeast(8.dp), Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                TvButton(
+                PopupButton(
                     text = stringResource(R.string.remote_pad_btn_new_code),
-                    variant = TvButtonVariant.PRIMARY,
-                    scale = scale,
-                    focusRequester = defaultFocusRequester,
                     onClick = onRegenerateRemoteCode,
-                    modifier = Modifier
-                        .widthIn(min = (132.dp * scale).coerceAtLeast(100.dp))
-                        .testTag("tv_remote_pad_regenerate_remote_btn")
+                    variant = PopupButtonVariant.PRIMARY,
+                    focusRequester = defaultFocusRequester,
+                    testTag = "tv_remote_pad_regenerate_remote_btn",
+                    modifier = Modifier.widthIn(min = (132.dp * scale).coerceAtLeast(100.dp))
                 )
-                TvButton(
+                PopupButton(
                     text = stringResource(R.string.remote_pad_btn_turn_off),
-                    variant = TvButtonVariant.DANGER,
-                    scale = scale,
                     onClick = onDisableRemoteMode,
-                    modifier = Modifier
-                        .widthIn(min = (132.dp * scale).coerceAtLeast(100.dp))
-                        .testTag("tv_remote_pad_disable_remote_btn")
+                    variant = PopupButtonVariant.DANGER,
+                    testTag = "tv_remote_pad_disable_remote_btn",
+                    modifier = Modifier.widthIn(min = (132.dp * scale).coerceAtLeast(100.dp))
                 )
-                TvButton(
-                    text = config.tr("Đóng", "Close"),
-                    variant = TvButtonVariant.DEFAULT,
-                    scale = scale,
+                PopupButton(
+                    text = stringResource(R.string.tv_pad_dlg_close),
                     onClick = onClose,
-                    modifier = Modifier
-                        .widthIn(min = (120.dp * scale).coerceAtLeast(92.dp))
-                        .testTag("tv_remote_pad_close_btn")
+                    variant = PopupButtonVariant.SECONDARY,
+                    testTag = "tv_remote_pad_close_btn",
+                    modifier = Modifier.widthIn(min = (120.dp * scale).coerceAtLeast(92.dp))
                 )
             }
 
@@ -472,7 +417,7 @@ private fun TvRemotePadPairingBody(
             ) {
                 TvStepCompactChip(
                     stepNumber = "1",
-                    text = config.tr("Mở Ravno Pad", "Open Ravno Pad"),
+                    text = stringResource(R.string.tv_pad_dlg_step_open_pad),
                     scale = scale
                 )
                 TvStepCompactChip(
@@ -490,8 +435,8 @@ private fun TvRemotePadPairingBody(
         }
 
         Text(
-            text = config.tr("Nhập mã này trên điện thoại", "Enter this code on your phone"),
-            color = TvMuted,
+            text = stringResource(R.string.tv_pad_dlg_enter_pin),
+            color = PopupColors.Muted,
             fontFamily = SpaceGroteskFontFamily,
             fontSize = (15.5f * scale).coerceAtLeast(12.5f).sp,
             fontWeight = FontWeight.SemiBold,
@@ -513,20 +458,20 @@ private fun TvRemotePadPairingBody(
         ) {
             for (i in 0 until 4) {
                 val borderColor = when {
-                    isLocked -> TvDanger
-                    hasFailedAttempts -> TvWarn
-                    else -> TvLine
+                    isLocked -> PopupColors.Danger
+                    hasFailedAttempts -> PopupColors.Warn
+                    else -> PopupColors.Line
                 }
                 val digitColor = when {
                     isLocked -> Color(0xFF4D6156)
-                    hasFailedAttempts -> TvDanger
-                    else -> TvInk
+                    hasFailedAttempts -> PopupColors.Danger
+                    else -> PopupColors.Text
                 }
                 Box(
                     modifier = Modifier
                         .size(width = boxW, height = boxH)
                         .clip(RoundedCornerShape(boxCorner))
-                        .background(TvSurface2)
+                        .background(PopupColors.Surface2)
                         .border(1.5.dp, borderColor, RoundedCornerShape(boxCorner)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -558,9 +503,9 @@ private fun TvRemotePadPairingBody(
             else -> config.tr(serverState.versionMismatchNoticeVi, serverState.versionMismatchNoticeEn)
         }
         val statusDotColor = when {
-            versionNotice.isNotBlank() || isLocked -> TvDanger
-            hasFailedAttempts -> TvWarn
-            else -> TvAccent
+            versionNotice.isNotBlank() || isLocked -> PopupColors.Danger
+            hasFailedAttempts -> PopupColors.Warn
+            else -> PopupColors.Accent
         }
         val statusText = when {
             versionNotice.isNotBlank() -> versionNotice
@@ -580,50 +525,42 @@ private fun TvRemotePadPairingBody(
         TvFlexibleInfoChip(
             leadingDotColor = statusDotColor,
             text = statusText,
-            textColor = if (statusDotColor == TvAccent) TvInk else statusDotColor,
+            textColor = if (statusDotColor == PopupColors.Accent) PopupColors.Text else statusDotColor,
             scale = scale
         )
 
         // Hàng nút chính: Đổi mã + Đóng (+ Quên thiết bị đã lưu nếu có)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp), Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy((10.dp * scale).coerceAtLeast(8.dp), Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            TvButton(
-                text = config.tr("Đổi mã", "New Code"),
-                variant = TvButtonVariant.PRIMARY,
-                scale = scale,
-                focusRequester = defaultFocusRequester,
+            PopupButton(
+                text = stringResource(R.string.tv_pad_dlg_new_code),
                 onClick = onRegeneratePin,
-                modifier = Modifier
-                    .widthIn(min = (132.dp * scale).coerceAtLeast(100.dp))
-                    .testTag("tv_remote_pad_regenerate_pin_btn")
+                variant = PopupButtonVariant.PRIMARY,
+                focusRequester = defaultFocusRequester,
+                testTag = "tv_remote_pad_regenerate_pin_btn",
+                modifier = Modifier.widthIn(min = (132.dp * scale).coerceAtLeast(100.dp))
             )
-            TvButton(
-                text = config.tr("Đóng", "Close"),
-                variant = TvButtonVariant.DEFAULT,
-                scale = scale,
+            PopupButton(
+                text = stringResource(R.string.tv_pad_dlg_close),
                 onClick = onClose,
-                modifier = Modifier
-                    .widthIn(min = (120.dp * scale).coerceAtLeast(92.dp))
-                    .testTag("tv_remote_pad_close_btn")
+                variant = PopupButtonVariant.SECONDARY,
+                testTag = "tv_remote_pad_close_btn",
+                modifier = Modifier.widthIn(min = (120.dp * scale).coerceAtLeast(92.dp))
             )
             if (serverState.rememberedDevices.isNotEmpty()) {
-                TvButton(
-                    text = config.tr(
-                        "Quên thiết bị (${serverState.rememberedDevices.size})",
-                        "Forget Devices (${serverState.rememberedDevices.size})"
-                    ),
-                    variant = TvButtonVariant.DANGER,
-                    scale = scale,
+                PopupButton(
+                    text = stringResource(R.string.tv_pad_dlg_forget_devices, serverState.rememberedDevices.size),
                     onClick = onForgetAllRemembered,
-                    modifier = Modifier.testTag("tv_remote_pad_forget_remembered_btn")
+                    variant = PopupButtonVariant.DANGER,
+                    testTag = "tv_remote_pad_forget_remembered_btn"
                 )
             }
         }
 
-        // Hướng dẫn 3 bước thu gọn thành 1 hàng chip gọn gàng (bấm vào có thể mở rộng xem chi tiết)
+        // Hướng dẫn 3 bước thu gọn thành 1 hàng chip gọn gàng
         val tvNameShort = serverState.tvDisplayName.ifBlank { "TV" }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp), Alignment.CenterHorizontally),
@@ -632,24 +569,24 @@ private fun TvRemotePadPairingBody(
         ) {
             TvStepCompactChip(
                 stepNumber = "1",
-                text = config.tr("Mở Ravno Pad", "Open Ravno Pad"),
+                text = stringResource(R.string.tv_pad_dlg_step_open_pad),
                 scale = scale
             )
             TvStepCompactChip(
                 stepNumber = "2",
-                text = config.tr("Chọn \"$tvNameShort\"", "Select \"$tvNameShort\""),
+                text = stringResource(R.string.tv_pad_dlg_step_select_tv, tvNameShort),
                 scale = scale
             )
             TvStepCompactChip(
                 stepNumber = "3",
-                text = config.tr("Nhập mã", "Enter code"),
+                text = stringResource(R.string.tv_pad_dlg_step_enter_code),
                 scale = scale
             )
             TvChip(
                 text = if (showExpandedGuide) {
-                    config.tr("Ẩn chi tiết ▲", "Hide details ▲")
+                    stringResource(R.string.tv_pad_dlg_hide_details)
                 } else {
-                    config.tr("Chi tiết ▼", "Details ▼")
+                    stringResource(R.string.tv_pad_dlg_show_details)
                 },
                 selected = showExpandedGuide,
                 scale = scale * 0.9f,
@@ -663,43 +600,43 @@ private fun TvRemotePadPairingBody(
                 modifier = Modifier
                     .widthIn(max = (680.dp * scale).coerceAtLeast(420.dp))
                     .clip(RoundedCornerShape(cardCorner))
-                    .background(TvSurface)
-                    .border(1.dp, TvLine, RoundedCornerShape(cardCorner))
+                    .background(PopupColors.Surface2)
+                    .border(1.dp, PopupColors.Line, RoundedCornerShape(cardCorner))
                     .padding((14.dp * scale).coerceAtLeast(10.dp)),
                 verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
             ) {
                 Text(
-                    text = config.tr(
-                        "• Bước 1: Mở ứng dụng Ravno Pad trên điện thoại Android (bắt cùng mạng Wi-Fi / LAN với TV).",
-                        "• Step 1: Open Ravno Pad on your Android phone (connected to the same Wi-Fi / LAN as this TV)."
-                    ),
-                    color = TvInk,
+                    text = stringResource(R.string.tv_pad_dlg_detail_step1),
+                    color = PopupColors.Text,
+                    fontFamily = SpaceGroteskFontFamily,
                     fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp
                 )
                 Text(
-                    text = config.tr(
-                        "• Bước 2: Chạm vào tên TV \"$tvNameShort\" (${serverState.localIpAddress.ifBlank { "LAN" }}) trong danh sách.",
-                        "• Step 2: Tap \"$tvNameShort\" (${serverState.localIpAddress.ifBlank { "LAN" }}) in the discovered list."
+                    text = stringResource(
+                        R.string.tv_pad_dlg_detail_step2,
+                        tvNameShort,
+                        serverState.localIpAddress.ifBlank { "LAN" }
                     ),
-                    color = TvInk,
+                    color = PopupColors.Text,
+                    fontFamily = SpaceGroteskFontFamily,
                     fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp
                 )
                 Text(
-                    text = config.tr(
-                        "• Bước 3: Nhập 4 chữ số trên màn hình. Từ lần sau điện thoại tự kết nối lại không cần nhập mã.",
-                        "• Step 3: Enter the 4 digits shown above. Next time your phone reconnects automatically."
-                    ),
-                    color = TvInk,
+                    text = stringResource(R.string.tv_pad_dlg_detail_step3),
+                    color = PopupColors.Text,
+                    fontFamily = SpaceGroteskFontFamily,
                     fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp
                 )
                 if (serverState.rememberedDevices.isNotEmpty()) {
                     val names = serverState.rememberedDevices.joinToString(", ") { it.deviceName }
                     Text(
-                        text = config.tr(
-                            "• Thiết bị đã nhớ (${serverState.rememberedDevices.size}): $names",
-                            "• Remembered phones (${serverState.rememberedDevices.size}): $names"
+                        text = stringResource(
+                            R.string.tv_pad_dlg_detail_remembered,
+                            serverState.rememberedDevices.size,
+                            names
                         ),
-                        color = TvCyan,
+                        color = PopupColors.Cyan,
+                        fontFamily = SpaceGroteskFontFamily,
                         fontSize = (12f * scale).coerceAtLeast(10f).sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -711,8 +648,7 @@ private fun TvRemotePadPairingBody(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TvRemotePadConnectedBody(
-    config: AppConfig,
+private fun AdaptivePopupScope.TvRemotePadConnectedBody(
     serverState: TvRemotePadServerState,
     scale: Float,
     cardCorner: Dp,
@@ -726,8 +662,8 @@ private fun TvRemotePadConnectedBody(
         modifier = Modifier
             .widthIn(max = (620.dp * scale).coerceAtLeast(380.dp))
             .clip(RoundedCornerShape(cardCorner))
-            .background(TvSurface)
-            .border(1.dp, TvLine, RoundedCornerShape(cardCorner))
+            .background(PopupColors.Surface2)
+            .border(1.dp, PopupColors.Line, RoundedCornerShape(cardCorner))
             .padding((24.dp * scale).coerceAtLeast(16.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp), Alignment.CenterVertically)
@@ -737,14 +673,14 @@ private fun TvRemotePadConnectedBody(
             modifier = Modifier
                 .size((56.dp * scale).coerceAtLeast(42.dp))
                 .clip(RoundedCornerShape((14.dp * scale).coerceAtLeast(10.dp)))
-                .background(TvSurface2)
-                .border(1.dp, TvAccent, RoundedCornerShape((14.dp * scale).coerceAtLeast(10.dp))),
+                .background(PopupColors.Selected)
+                .border(1.dp, PopupColors.Accent, RoundedCornerShape((14.dp * scale).coerceAtLeast(10.dp))),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Smartphone,
                 contentDescription = null,
-                tint = TvAccent,
+                tint = PopupColors.Accent,
                 modifier = Modifier.size((28.dp * scale).coerceAtLeast(22.dp))
             )
         }
@@ -752,7 +688,7 @@ private fun TvRemotePadConnectedBody(
         // Tên điện thoại (tự xuống dòng, không bao giờ cắt chữ)
         Text(
             text = serverState.connectedDeviceName,
-            color = TvInk,
+            color = PopupColors.Text,
             fontFamily = SpaceGroteskFontFamily,
             fontSize = (24f * scale).coerceAtLeast(18f).sp,
             fontWeight = FontWeight.ExtraBold,
@@ -767,18 +703,16 @@ private fun TvRemotePadConnectedBody(
             stringResource(R.string.remote_pad_badge_lan)
         }
         TvFlexibleInfoChip(
-            leadingDotColor = if (isRemoteTransport) TvCyan else TvAccent,
-            text = "${config.tr("Đã kết nối", "Connected")} · $transportBadge · #${serverState.connectedPlayerIndex}",
-            textColor = if (isRemoteTransport) TvCyan else TvAccent,
+            leadingDotColor = if (isRemoteTransport) PopupColors.Cyan else PopupColors.Accent,
+            text = "${stringResource(R.string.tv_pad_dlg_connected)} · $transportBadge · #${serverState.connectedPlayerIndex}",
+            textColor = if (isRemoteTransport) PopupColors.Cyan else PopupColors.Accent,
             scale = scale
         )
 
         Text(
-            text = config.tr(
-                "Đóng màn hình này và mở bất kỳ game nào. Điện thoại sẽ điều khiển và rung theo game.",
-                "Close this screen and launch any game. Your phone controls gameplay and vibrates with rumble."
-            ),
-            color = TvMuted,
+            text = stringResource(R.string.tv_pad_dlg_connected_desc),
+            color = PopupColors.Muted,
+            fontFamily = SpaceGroteskFontFamily,
             fontSize = (13f * scale).coerceAtLeast(10.5f).sp,
             textAlign = TextAlign.Center
         )
@@ -791,42 +725,34 @@ private fun TvRemotePadConnectedBody(
             verticalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            TvButton(
-                text = config.tr("Ngắt kết nối", "Disconnect"),
-                variant = TvButtonVariant.PRIMARY,
-                scale = scale,
-                focusRequester = defaultFocusRequester,
+            PopupButton(
+                text = stringResource(R.string.tv_pad_dlg_disconnect),
                 onClick = onDisconnect,
-                modifier = Modifier
-                    .widthIn(min = (136.dp * scale).coerceAtLeast(104.dp))
-                    .testTag("tv_remote_pad_disconnect_btn")
+                variant = PopupButtonVariant.PRIMARY,
+                focusRequester = defaultFocusRequester,
+                testTag = "tv_remote_pad_disconnect_btn",
+                modifier = Modifier.widthIn(min = (136.dp * scale).coerceAtLeast(104.dp))
             )
-            TvButton(
-                text = config.tr("Quên thiết bị", "Forget Device"),
-                variant = TvButtonVariant.DANGER,
-                scale = scale,
+            PopupButton(
+                text = stringResource(R.string.tv_pad_dlg_forget_device),
                 onClick = onForgetDevice,
-                modifier = Modifier
-                    .widthIn(min = (136.dp * scale).coerceAtLeast(104.dp))
-                    .testTag("tv_remote_pad_forget_device_btn")
+                variant = PopupButtonVariant.DANGER,
+                testTag = "tv_remote_pad_forget_device_btn",
+                modifier = Modifier.widthIn(min = (136.dp * scale).coerceAtLeast(104.dp))
             )
-            TvButton(
-                text = config.tr("Thử rung", "Test Vibration"),
-                variant = TvButtonVariant.DEFAULT,
-                scale = scale,
+            PopupButton(
+                text = stringResource(R.string.tv_pad_dlg_test_rumble),
                 onClick = onTestRumble,
-                modifier = Modifier
-                    .widthIn(min = (120.dp * scale).coerceAtLeast(94.dp))
-                    .testTag("tv_remote_pad_test_rumble_btn")
+                variant = PopupButtonVariant.SECONDARY,
+                testTag = "tv_remote_pad_test_rumble_btn",
+                modifier = Modifier.widthIn(min = (120.dp * scale).coerceAtLeast(94.dp))
             )
-            TvButton(
-                text = config.tr("Đóng", "Close"),
-                variant = TvButtonVariant.DEFAULT,
-                scale = scale,
+            PopupButton(
+                text = stringResource(R.string.tv_pad_dlg_close),
                 onClick = onClose,
-                modifier = Modifier
-                    .widthIn(min = (110.dp * scale).coerceAtLeast(86.dp))
-                    .testTag("tv_remote_pad_connected_close_btn")
+                variant = PopupButtonVariant.SECONDARY,
+                testTag = "tv_remote_pad_connected_close_btn",
+                modifier = Modifier.widthIn(min = (110.dp * scale).coerceAtLeast(86.dp))
             )
         }
     }
@@ -956,13 +882,13 @@ private fun TvFlexibleInfoChip(
     leadingDotColor: Color,
     text: String,
     scale: Float,
-    textColor: Color = TvMuted
+    textColor: Color = PopupColors.Muted
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape((99.dp)))
-            .background(TvSurface2)
-            .border(1.dp, TvLine, RoundedCornerShape(99.dp))
+            .clip(RoundedCornerShape(99.dp))
+            .background(PopupColors.Surface2)
+            .border(1.dp, PopupColors.Line, RoundedCornerShape(99.dp))
             .padding(
                 horizontal = (11.dp * scale).coerceAtLeast(8.dp),
                 vertical = (5.dp * scale).coerceAtLeast(3.5.dp)
@@ -995,8 +921,8 @@ private fun TvStepCompactChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(TvSurface2)
-            .border(1.dp, TvLine, RoundedCornerShape(99.dp))
+            .background(PopupColors.Surface2)
+            .border(1.dp, PopupColors.Line, RoundedCornerShape(99.dp))
             .padding(
                 horizontal = (11.dp * scale).coerceAtLeast(8.dp),
                 vertical = (4.5.dp * scale).coerceAtLeast(3.dp)
@@ -1007,7 +933,7 @@ private fun TvStepCompactChip(
             text = buildAnnotatedString {
                 withStyle(
                     SpanStyle(
-                        color = TvCyan,
+                        color = PopupColors.Cyan,
                         fontWeight = FontWeight.ExtraBold
                     )
                 ) {
@@ -1016,7 +942,7 @@ private fun TvStepCompactChip(
                 }
                 withStyle(
                     SpanStyle(
-                        color = TvMuted,
+                        color = PopupColors.Muted,
                         fontWeight = FontWeight.Medium
                     )
                 ) {

@@ -175,18 +175,18 @@ class AdaptivePopupScope(
 
     val borderThin: Dp get() = rDp(1.1f)
     val borderFocus: Dp get() = rDp(2.2f)
-    val cardCorner: Dp get() = rDp(18f)
+    val cardCorner: Dp get() = rDp(20f)
     val sectionCorner: Dp get() = rDp(12f)
-    val btnCorner: Dp get() = rDp(10f)
+    val btnCorner: Dp get() = rDp(12f)
     val chipCorner: Dp get() = rDp(8f)
-    val padOuter: Dp get() = rDp(if (useTwoColumnLayout) 13f else 15f)
-    val padInner: Dp get() = rDp(11f)
-    val gapLarge: Dp get() = rDp(10f)
-    val gapMed: Dp get() = rDp(7.5f)
-    val gapSmall: Dp get() = rDp(5f)
+    val padOuter: Dp get() = rDp(if (useTwoColumnLayout) 15f else 18f)
+    val padInner: Dp get() = rDp(12f)
+    val gapLarge: Dp get() = rDp(12f)
+    val gapMed: Dp get() = rDp(8f)
+    val gapSmall: Dp get() = rDp(6f)
     val iconBoxSize: Dp get() = rDp(36f)
     val iconSize: Dp get() = rDp(19f)
-    val btnMinHeight: Dp get() = rDp(if (isTvUiMode) 44f else 42f)
+    val btnMinHeight: Dp get() = rDp(if (isTvUiMode) 52f else 44f)
 }
 
 /**
@@ -263,9 +263,9 @@ fun AdaptivePopupFrame(
     portraitWidthFraction: Float = 0.92f,
     wideMaxHeightFraction: Float = 0.92f,
     portraitMaxHeightFraction: Float = 0.90f,
-    containerColor: Color = XboxSurfaceVariant,
-    borderColor: Color = XboxCardBorder,
-    scrimColor: Color = Color.Transparent,
+    containerColor: Color = PopupColors.Surface,
+    borderColor: Color = PopupColors.Line,
+    scrimColor: Color = PopupColors.Scrim,
     maxCardWidth: (AdaptivePopupScope.() -> Dp)? = null,
     cardCornerOverride: (AdaptivePopupScope.() -> Dp)? = null,
     outerPaddingOverride: (AdaptivePopupScope.() -> Dp)? = null,
@@ -542,11 +542,11 @@ fun AdaptivePopupScope.AdaptiveFlatActionButton(
     enabled: Boolean = true,
     isPrimary: Boolean = false,
     gamepadHint: String? = null,
-    containerColor: Color = if (isPrimary) XboxNeonGreen else XboxSurface,
-    contentColor: Color = if (isPrimary) Color(0xFF04150B) else TextPrimary,
-    borderColor: Color = if (isPrimary) XboxNeonGreen else XboxCardBorder,
-    focusedBorderColor: Color = if (isPrimary) Color.White else XboxNeonGreen,
-    focusedContainerColor: Color = if (isPrimary) Color(0xFF39F296) else Color(0xFF193226),
+    containerColor: Color = if (isPrimary) PopupColors.Accent else PopupColors.Surface2,
+    contentColor: Color = if (isPrimary) PopupColors.OnAccent else PopupColors.Text,
+    borderColor: Color = if (isPrimary) PopupColors.Accent else PopupColors.Line,
+    focusedBorderColor: Color = PopupColors.Accent,
+    focusedContainerColor: Color = if (isPrimary) PopupColors.Accent else PopupColors.Selected,
     focusRequester: FocusRequester? = null,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -1043,128 +1043,36 @@ fun AdaptiveGamepadShortcutDialog(
 }
 
 /**
- * Hộp thoại chọn Ngôn ngữ ứng dụng (12 ngôn ngữ) dùng chung cho TV / màn ngang / dọc.
+ * Mẫu 6 – Hộp thoại chọn Ngôn ngữ ứng dụng (12 ngôn ngữ) dùng chung cho cả Điện thoại, Tablet và TV.
  */
 @Composable
 fun AdaptiveLanguagePickerDialog(
     currentLanguage: AppLanguage,
     isEnUi: Boolean,
     titleText: String,
-    closeText: String,
+    @Suppress("UNUSED_PARAMETER") closeText: String,
     onSelectLanguage: (AppLanguage) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val selectedFocusRequester = remember { FocusRequester() }
-    val closeFocusRequester = remember { FocusRequester() }
-
-    AdaptivePopupFrame(
-        onDismissRequest = onDismiss,
-        dialogTestTag = "language_picker_dialog",
-        defaultFocusRequester = selectedFocusRequester,
-        wideWidthFraction = 0.88f,
-        portraitWidthFraction = 0.90f
-    ) {
-        val listScroll = rememberScrollState()
-        val columnsPerRow = if (useTwoColumnLayout) 2 else 1
-
-        @Composable
-        fun HeaderSection() {
-            Column(verticalArrangement = Arrangement.spacedBy(gapSmall)) {
-                Text(
-                    text = titleText,
-                    color = TextPrimary,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = rSp(16f)
-                )
-            }
+    val activeLabel = stringResource(R.string.menu_item_active)
+    val options = remember(currentLanguage, isEnUi, activeLabel) {
+        AppLanguage.entries.map { langOption ->
+            PopupMenuOption(
+                id = langOption.code,
+                label = langOption.localizedTitle(isEnUi),
+                isSelected = currentLanguage == langOption,
+                activeBadge = activeLabel,
+                leadingText = langOption.flag,
+                testTag = "topbar_lang_item_${langOption.code}",
+                onClick = { onSelectLanguage(langOption) }
+            )
         }
-
-        @Composable
-        fun CloseBtn() {
-            AdaptiveFlatActionButton(
-                onClick = onDismiss,
-                isPrimary = false,
-                gamepadHint = "B",
-                focusRequester = closeFocusRequester,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = closeText,
-                    color = XboxNeonGreen,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = rSp(12f)
-                )
-            }
-        }
-
-        @Composable
-        fun LanguageGrid(maxGridHeight: Dp) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxGridHeight)
-                    .verticalScroll(listScroll),
-                verticalArrangement = Arrangement.spacedBy(gapSmall)
-            ) {
-                AppLanguage.entries.chunked(columnsPerRow).forEach { rowLangs ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gapSmall)
-                    ) {
-                        rowLangs.forEach { langOption ->
-                            val isSelected = currentLanguage == langOption
-                            AdaptiveFlatActionButton(
-                                onClick = { onSelectLanguage(langOption) },
-                                isPrimary = isSelected,
-                                containerColor = if (isSelected) Color(0xFF16352A) else XboxSurface,
-                                contentColor = if (isSelected) XboxNeonGreen else TextPrimary,
-                                borderColor = if (isSelected) XboxNeonGreen else XboxCardBorder,
-                                focusedBorderColor = Color.White,
-                                focusRequester = if (isSelected) selectedFocusRequester else null,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(gapSmall)
-                                ) {
-                                    Text(text = langOption.flag, fontSize = rSp(15f))
-                                    Text(
-                                        text = langOption.localizedTitle(isEnUi),
-                                        color = if (isSelected) XboxNeonGreen else TextPrimary,
-                                        fontFamily = SpaceGroteskFontFamily,
-                                        fontSize = rSp(12f),
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                        repeat(columnsPerRow - rowLangs.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        AdaptiveTwoColumnLayout(
-            leftWeight = 0.68f,
-            rightWeight = 1.32f,
-            leftColumn = {
-                HeaderSection()
-                CloseBtn()
-            },
-            rightColumn = {
-                LanguageGrid(maxGridHeight = winH * 0.72f)
-            },
-            portraitColumn = {
-                HeaderSection()
-                LanguageGrid(maxGridHeight = winH * 0.60f)
-                CloseBtn()
-            }
-        )
     }
+    AdaptiveSelectionMenuDialog(
+        options = options,
+        onDismiss = onDismiss,
+        title = titleText,
+        dialogTestTag = "language_picker_dialog"
+    )
 }
+

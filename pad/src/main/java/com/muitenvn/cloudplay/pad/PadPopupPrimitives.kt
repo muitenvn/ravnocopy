@@ -84,7 +84,10 @@ internal object PadPopupColors {
     val Selected = Color(0xFF16352A)
     val Accent = Color(0xFF27D884)
     val OnAccent = Color(0xFF07140D)
+    val Cyan = Color(0xFF3FD8EE)
+    val Warn = Color(0xFFE3B341)
     val Danger = Color(0xFFF0706B)
+    val DangerBg = Color(0xFF2D1517)
     val OnDanger = Color(0xFF1A0706)
     val Text = Color(0xFFE6EFE9)
     val Muted = Color(0xFF9FB3A8)
@@ -470,6 +473,104 @@ internal fun PadConfirmPopupDialog(
                             selectLabel = PadStrings.popupHintSelect(lang),
                             backLabel = PadStrings.popupHintBack(lang)
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Khung hộp thoại tonal flat dùng chung cho các dialog trong Ravno Pad
+ * (Update, Terms, v.v.): nền #0d1511, viền 1dp #1d2f26, scrim phẳng, không phụ thuộc :app.
+ */
+@Composable
+internal fun PadAdaptivePopupFrame(
+    onDismissRequest: () -> Unit,
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+    maxCardWidthDp: Float = 500f,
+    dialogTestTag: String? = null,
+    content: @Composable PadPopupScope.() -> Unit
+) {
+    val hasGamepad = remember { hasExternalPadOrDpadNow() }
+
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            dismissOnBackPress = dismissOnBackPress,
+            dismissOnClickOutside = dismissOnClickOutside,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        ConfigurePadFullScreenDialogWindow(clearSystemDim = true)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onKeyEvent { event ->
+                    if (!dismissOnBackPress) return@onKeyEvent false
+                    val code = event.nativeKeyEvent.keyCode
+                    val isBack = code == KeyEvent.KEYCODE_BUTTON_B ||
+                        code == KeyEvent.KEYCODE_BACK ||
+                        code == KeyEvent.KEYCODE_ESCAPE
+                    when {
+                        isBack && event.type == KeyEventType.KeyUp -> {
+                            onDismissRequest()
+                            true
+                        }
+                        isBack && event.type == KeyEventType.KeyDown -> true
+                        else -> false
+                    }
+                }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(PadPopupColors.Scrim)
+                    .then(
+                        if (dismissOnClickOutside) {
+                            Modifier.pointerInput(onDismissRequest) {
+                                detectTapGestures { onDismissRequest() }
+                            }
+                        } else Modifier
+                    )
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padSymmetricSafeDialogPadding(),
+                contentAlignment = Alignment.Center
+            ) {
+                val density = LocalDensity.current
+                val scope = remember(maxWidth, maxHeight, hasGamepad, density) {
+                    PadPopupScope(
+                        winW = maxWidth,
+                        winH = maxHeight,
+                        hasHardwareGamepad = hasGamepad,
+                        density = density
+                    )
+                }
+
+                with(scope) {
+                    val corner = rDp(20f)
+                    val targetCardWidth = minOf(winW * 0.92f, rDp(maxCardWidthDp))
+
+                    Column(
+                        modifier = Modifier
+                            .width(targetCardWidth)
+                            .heightIn(max = winH * 0.92f)
+                            .clip(RoundedCornerShape(corner))
+                            .background(PadPopupColors.Surface)
+                            .border(rDp(1f), PadPopupColors.Line, RoundedCornerShape(corner))
+                            .pointerInput(Unit) { detectTapGestures {} }
+                            .padding(rDp(18f))
+                            .then(if (!dialogTestTag.isNullOrBlank()) Modifier.testTag(dialogTestTag) else Modifier),
+                        verticalArrangement = Arrangement.spacedBy(rDp(12f))
+                    ) {
+                        content()
                     }
                 }
             }

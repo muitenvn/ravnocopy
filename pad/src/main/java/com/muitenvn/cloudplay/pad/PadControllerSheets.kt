@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -48,17 +49,17 @@ import androidx.compose.ui.unit.sp
 import com.muitenvn.cloudplay.protocol.RemotePadButtons
 import kotlin.math.roundToInt
 
-private val SheetBg = Color(0xFF0D1511)
-private val SheetCard = Color(0xFF142019)
-private val SheetSelected = Color(0xFF16352A)
-private val SheetBorder = Color(0xFF284235)
-private val SheetAccent = Color(0xFF27D884)
-private val SheetCyan = Color(0xFF3FD8EE)
-private val SheetAmber = Color(0xFFE3B341)
-private val SheetDanger = Color(0xFFF0706B)
-private val SheetDangerBg = Color(0xFF2D1517)
-private val SheetText = Color(0xFFEEF6F1)
-private val SheetMuted = Color(0xFF9EB4A7)
+private val SheetBg = PadPopupColors.Surface
+private val SheetCard = PadPopupColors.Surface2
+private val SheetSelected = PadPopupColors.Selected
+private val SheetBorder = PadPopupColors.Line
+private val SheetAccent = PadPopupColors.Accent
+private val SheetCyan = PadPopupColors.Cyan
+private val SheetAmber = PadPopupColors.Warn
+private val SheetDanger = PadPopupColors.Danger
+private val SheetDangerBg = PadPopupColors.DangerBg
+private val SheetText = PadPopupColors.Text
+private val SheetMuted = PadPopupColors.Muted
 
 internal data class PadStandardNodeMeta(
     val key: String,
@@ -114,7 +115,7 @@ internal fun PadCompactEditToolbar(
             .widthIn(max = 430.dp)
             .testTag("pad_customize_toolbar"),
         shape = RoundedCornerShape(16.dp),
-        color = SheetBg.copy(alpha = 0.94f),
+        color = SheetBg,
         border = BorderStroke(1.dp, SheetBorder),
         shadowElevation = 0.dp
     ) {
@@ -136,11 +137,7 @@ internal fun PadCompactEditToolbar(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PadPopoverActionBtn(
-                    text = if (hiddenCount > 0) {
-                        PadStrings.tr(lang, "＋ Thêm nút ($hiddenCount)", "＋ Add ($hiddenCount)")
-                    } else {
-                        PadStrings.tr(lang, "＋ Thêm nút", "＋ Buttons")
-                    },
+                    text = PadStrings.toolbarAddButtons(lang, hiddenCount),
                     onClick = onToggleAddButtonModal,
                     minHeight = 32.dp,
                     bgColor = if (showAddButtonModal) SheetSelected else SheetCard,
@@ -150,7 +147,7 @@ internal fun PadCompactEditToolbar(
                 )
 
                 PadPopoverActionBtn(
-                    text = PadStrings.tr(lang, "# Lưới", "# Grid"),
+                    text = PadStrings.toolbarGrid(lang),
                     onClick = onToggleGrid,
                     minHeight = 32.dp,
                     bgColor = if (showEditGrid) SheetSelected else SheetCard,
@@ -176,9 +173,9 @@ internal fun PadCompactEditToolbar(
                 ) {
                     Text(
                         text = if (isPositionLocked) {
-                            PadStrings.tr(lang, "✓ Đã khóa vị trí", "✓ Locked")
+                            PadStrings.toolbarLocked(lang)
                         } else {
-                            PadStrings.tr(lang, "Khóa vị trí", "Lock")
+                            PadStrings.toolbarLock(lang)
                         },
                         color = if (isPositionLocked) SheetAccent else SheetText,
                         fontSize = 11.5.sp,
@@ -187,7 +184,7 @@ internal fun PadCompactEditToolbar(
                 }
 
                 PadPopoverActionBtn(
-                    text = PadStrings.tr(lang, "✓ Xong", "✓ Done"),
+                    text = "✓ ${PadStrings.popDoneBtn(lang)}",
                     onClick = onDone,
                     minHeight = 32.dp,
                     isMain = true,
@@ -238,6 +235,8 @@ internal fun PadNodePopover(
     modifier: Modifier = Modifier
 ) {
     var showResetAllConfirm by remember { mutableStateOf(false) }
+    var showDeleteCustomConfirm by remember(nodeKey) { mutableStateOf(false) }
+    var showMoreOptions by remember(nodeKey) { mutableStateOf(false) }
 
     if (showResetAllConfirm) {
         PadConfirmPopupDialog(
@@ -257,12 +256,30 @@ internal fun PadNodePopover(
         )
     }
 
+    if (showDeleteCustomConfirm && customButtonSpec != null) {
+        PadConfirmPopupDialog(
+            lang = lang,
+            title = PadStrings.confirmDeleteCustomBtnTitle(lang),
+            message = PadStrings.confirmDeleteCustomBtnMessage(lang),
+            confirmText = PadStrings.popDeleteBtn(lang),
+            dismissText = PadStrings.cancelBtn(lang),
+            onConfirm = {
+                showDeleteCustomConfirm = false
+                onHideOrDeleteNode()
+            },
+            onDismiss = { showDeleteCustomConfirm = false },
+            confirmButtonTestTag = "pad_confirm_delete_custom_btn",
+            dismissButtonTestTag = "pad_cancel_delete_custom_btn",
+            confirmVariant = PadPopupButtonVariant.DANGER
+        )
+    }
+
     val stdMeta = remember(nodeKey) { ALL_PAD_STANDARD_NODES.find { it.key == nodeKey } }
     val title = when {
-        nodeKey == "all" -> PadStrings.tr(lang, "Cả tay cầm", "All Gamepad")
+        nodeKey == "all" -> PadStrings.popAllGamepadTitle(lang)
         customButtonSpec != null -> {
             val badge = formatMaskBadge(customButtonSpec.assignedMask).ifBlank { customButtonSpec.label }
-            PadStrings.tr(lang, "Nút tùy chỉnh ($badge)", "Custom Button ($badge)")
+            PadStrings.popCustomButtonTitle(lang, badge)
         }
         stdMeta != null -> PadStrings.tr(lang, stdMeta.titleVi, stdMeta.titleEn)
         else -> friendlyNodeTitle(nodeKey, lang, emptyList())
@@ -270,19 +287,18 @@ internal fun PadNodePopover(
 
     Surface(
         modifier = modifier
-            .width(262.dp)
-            .heightIn(max = 356.dp)
+            .widthIn(min = 236.dp, max = 320.dp)
             .testTag(if (nodeKey == "all") "virtual_gamepad_tuner_panel" else "virtual_gamepad_node_popover"),
-        shape = RoundedCornerShape(18.dp),
-        color = SheetCard,
-        border = BorderStroke(1.dp, SheetBorder),
+        shape = RoundedCornerShape(16.dp),
+        color = PadPopupColors.Surface,
+        border = BorderStroke(1.dp, PadPopupColors.Line),
         shadowElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header: "✥ <Tên nút>" + Nút đóng ✕
+            // Header Mẫu 5: "<Tên nút>" + badge trạng thái "Đang sửa"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -291,37 +307,31 @@ internal fun PadNodePopover(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "✥ $title",
+                    text = title,
                     color = SheetText,
                     fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Surface(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onClose() }
-                        .testTag("virtual_gamepad_popover_close"),
-                    shape = RoundedCornerShape(8.dp),
-                    color = SheetBg,
-                    shadowElevation = 0.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("✕", color = SheetMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = PadStrings.popEditingBadge(lang),
+                    color = PadPopupColors.Cyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
 
             // Nội dung cuộn của Popover
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 if (nodeKey == "all") {
                     PadGlobalPopoverBody(
@@ -332,6 +342,7 @@ internal fun PadNodePopover(
                         hasActiveGameKey = hasActiveGameKey,
                         hasPerGameCustomLayout = hasPerGameCustomLayout,
                         isEditPositionMode = isEditPositionMode,
+                        showMoreOptions = showMoreOptions,
                         currentPreset = currentPreset,
                         settings = globalSettings,
                         onSelectPreset = onSelectPreset,
@@ -348,6 +359,7 @@ internal fun PadNodePopover(
                     PadSingleNodePopoverBody(
                         nodeKey = nodeKey,
                         lang = lang,
+                        showMoreOptions = showMoreOptions,
                         currentPreset = currentPreset,
                         globalSettings = globalSettings,
                         nodeTuning = nodeTuning,
@@ -360,10 +372,49 @@ internal fun PadNodePopover(
                         onNudgePx = onNudgePx,
                         onToggleAbxySplit = onToggleAbxySplit,
                         onToggleDpadSplit = onToggleDpadSplit,
-                        onHideOrDeleteNode = onHideOrDeleteNode,
+                        onHideOrDeleteNode = {
+                            if (customButtonSpec != null) {
+                                showDeleteCustomConfirm = true
+                            } else {
+                                onHideOrDeleteNode()
+                            }
+                        },
                         onResetSingleNode = onResetSingleNode
                     )
                 }
+            }
+
+            // Footer cố định Mẫu 5: [Thêm / Thu gọn] (phụ) + [Xong] (chính xanh)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(PadPopupColors.Line)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PadPopoverActionBtn(
+                    text = if (showMoreOptions) PadStrings.popLessBtn(lang) else PadStrings.popMoreBtn(lang),
+                    onClick = { showMoreOptions = !showMoreOptions },
+                    minHeight = 36.dp,
+                    fontSize = 12.sp,
+                    bgColor = PadPopupColors.Surface2,
+                    textColor = PadPopupColors.Text,
+                    borderColor = PadPopupColors.Line,
+                    modifier = Modifier.weight(1f),
+                    testTag = "virtual_gamepad_popover_more_btn"
+                )
+                PadPopoverActionBtn(
+                    text = PadStrings.popDoneBtn(lang),
+                    onClick = onClose,
+                    minHeight = 36.dp,
+                    fontSize = 12.sp,
+                    isMain = true,
+                    modifier = Modifier.weight(1f),
+                    testTag = "virtual_gamepad_popover_close"
+                )
             }
         }
     }
@@ -378,6 +429,7 @@ private fun PadGlobalPopoverBody(
     hasActiveGameKey: Boolean,
     hasPerGameCustomLayout: Boolean,
     isEditPositionMode: Boolean,
+    showMoreOptions: Boolean,
     currentPreset: PadLayoutPreset,
     settings: PadGlobalControllerSettings,
     onSelectPreset: (PadLayoutPreset) -> Unit,
@@ -483,6 +535,31 @@ private fun PadGlobalPopoverBody(
         }
     }
 
+    PadPopoverSliderRow(
+        label = PadStrings.popSizeLabel(lang),
+        valueText = "${(settings.globalScale * 100).roundToInt()}%",
+        value = settings.globalScale,
+        valueRange = 0.60f..1.65f,
+        onValueChange = { onUpdateSettings(settings.copy(globalScale = it.coerceIn(0.60f, 1.65f))) }
+    )
+
+    PadPopoverActionBtn(
+        text = if (isEditPositionMode) {
+            "✓ ${PadStrings.padDoneEditingAction(lang)}"
+        } else {
+            "✥ ${PadStrings.padEditButtonsAction(lang)}"
+        },
+        onClick = onEnterOrExitEditMode,
+        minHeight = 36.dp,
+        bgColor = SheetSelected,
+        textColor = SheetAccent,
+        borderColor = SheetAccent,
+        modifier = Modifier.fillMaxWidth(),
+        testTag = "pad_open_edit_mode_btn"
+    )
+
+    if (!showMoreOptions) return
+
     PadPopoverSectionLabel(PadStrings.tr(lang, "Kiểu có sẵn", "Preset"))
     PadPopoverSegmentedControl(
         options = listOf("Xbox", "FPS", "Action", "Racing", "Swap"),
@@ -490,14 +567,6 @@ private fun PadGlobalPopoverBody(
         onSelect = { idx ->
             PadLayoutPreset.entries.getOrNull(idx)?.let(onSelectPreset)
         }
-    )
-
-    PadPopoverSliderRow(
-        label = PadStrings.tr(lang, "Cỡ chung", "Global Size"),
-        valueText = "${(settings.globalScale * 100).roundToInt()}%",
-        value = settings.globalScale,
-        valueRange = 0.60f..1.65f,
-        onValueChange = { onUpdateSettings(settings.copy(globalScale = it.coerceIn(0.60f, 1.65f))) }
     )
 
     val hapticLabels = remember(lang) {
@@ -628,37 +697,25 @@ private fun PadGlobalPopoverBody(
         }
     }
 
-    PadPopoverActionBtn(
-        text = if (isEditPositionMode) {
-            PadStrings.tr(lang, "✓ Xong sửa nút", "✓ Done Editing")
-        } else {
-            PadStrings.tr(lang, "✥ Sửa vị trí từng nút", "✥ Edit Buttons")
-        },
-        onClick = onEnterOrExitEditMode,
-        minHeight = 36.dp,
-        isMain = true,
-        modifier = Modifier.fillMaxWidth(),
-        testTag = "pad_open_edit_mode_btn"
-    )
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         PadPopoverActionBtn(
-            text = PadStrings.tr(lang, "Hiện tất cả", "Show All"),
+            text = PadStrings.popShowAllBtn(lang),
             onClick = onShowAllNodes,
             minHeight = 34.dp,
-            bgColor = SheetBg,
+            bgColor = SheetCard,
             modifier = Modifier.weight(1f),
             testTag = "pad_show_all_hidden_btn"
         )
         PadPopoverActionBtn(
-            text = PadStrings.tr(lang, "Đặt lại tất cả", "Reset All"),
+            text = PadStrings.popResetAllBtn(lang),
             onClick = onRequestResetAll,
             minHeight = 34.dp,
-            bgColor = SheetBg,
+            bgColor = SheetCard,
             textColor = SheetDanger,
+            borderColor = SheetDanger.copy(alpha = 0.55f),
             modifier = Modifier.weight(1f),
             testTag = "tuner_reset_default_layout_btn"
         )
@@ -670,6 +727,7 @@ private fun PadGlobalPopoverBody(
 private fun PadSingleNodePopoverBody(
     nodeKey: String,
     lang: PadLanguage,
+    showMoreOptions: Boolean,
     currentPreset: PadLayoutPreset,
     globalSettings: PadGlobalControllerSettings,
     nodeTuning: PadNodeTuning,
@@ -696,10 +754,10 @@ private fun PadSingleNodePopoverBody(
         )
     }
 
-    // 1. Cỡ chung nút ("-" / "+")
+    // 1. Cỡ chung nút ("-" / "+") — luôn hiển thị (hay dùng)
     PadPopoverSurfaceRow {
         Text(
-            text = PadStrings.tr(lang, "Cỡ chung nút", "Size"),
+            text = PadStrings.popSizeLabel(lang),
             color = SheetText,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold
@@ -754,107 +812,109 @@ private fun PadSingleNodePopoverBody(
         }
     }
 
-    // 1b. Menu thu gọn chỉnh Bề ngang · Bề dọc (giống hệt app chính)
-    if (!isStick && !isCluster) {
-        val wPct = (nodeTuning.widthMult * 100).roundToInt()
-        val hPct = (nodeTuning.heightMult * 100).roundToInt()
-        val hasCustomDim = nodeTuning.hasCustomDimensions()
-        val arrowPrefix = if (showCustomDimensionMenu) "▾" else "▸"
-        val dimTitle = if (hasCustomDim) {
-            PadStrings.tr(
-                lang,
-                "$arrowPrefix Chỉnh bề ngang · dọc ($wPct% × $hPct%)",
-                "$arrowPrefix Width · Height ($wPct% × $hPct%)"
-            )
-        } else {
-            PadStrings.tr(
-                lang,
-                "$arrowPrefix Tùy chỉnh bề ngang · bề dọc",
-                "$arrowPrefix Custom Width & Height"
-            )
-        }
-
-        PadPopoverActionBtn(
-            text = dimTitle,
-            onClick = { showCustomDimensionMenu = !showCustomDimensionMenu },
-            minHeight = 32.dp,
-            bgColor = if (showCustomDimensionMenu || hasCustomDim) SheetSelected else SheetBg,
-            textColor = if (showCustomDimensionMenu || hasCustomDim) SheetAccent else SheetMuted,
-            borderColor = if (showCustomDimensionMenu || hasCustomDim) SheetAccent else SheetBorder,
-            modifier = Modifier.fillMaxWidth(),
-            testTag = "virtual_gamepad_custom_dimensions_toggle"
-        )
-
-        if (showCustomDimensionMenu) {
-            PadPopoverSliderRow(
-                label = PadStrings.tr(lang, "Bề ngang", "Width"),
-                valueText = "$wPct%",
-                value = nodeTuning.widthMult,
-                valueRange = 0.50f..2.50f,
-                onValueChange = { nextW ->
-                    onUpdateNodeTuning(nodeTuning.copy(widthMult = nextW.coerceIn(0.50f, 2.50f)))
-                }
-            )
-            PadPopoverSliderRow(
-                label = PadStrings.tr(lang, "Bề dọc", "Height"),
-                valueText = "$hPct%",
-                value = nodeTuning.heightMult,
-                valueRange = 0.50f..2.50f,
-                onValueChange = { nextH ->
-                    onUpdateNodeTuning(nodeTuning.copy(heightMult = nextH.coerceIn(0.50f, 2.50f)))
-                }
-            )
-            if (hasCustomDim) {
-                PadPopoverActionBtn(
-                    text = PadStrings.tr(lang, "↺ Đặt lại ngang · dọc (100%)", "↺ Reset Width · Height"),
-                    onClick = {
-                        onUpdateNodeTuning(nodeTuning.copy(widthMult = 1.0f, heightMult = 1.0f))
-                    },
-                    minHeight = 28.dp,
-                    fontSize = 11.sp,
-                    bgColor = SheetBg,
-                    textColor = SheetCyan,
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "pad_reset_dimensions_btn"
+    // 1b + 2: Tùy chỉnh bề ngang·dọc và tọa độ vi chỉnh 2px nằm trong mục [Thêm]
+    if (showMoreOptions) {
+        if (!isStick && !isCluster) {
+            val wPct = (nodeTuning.widthMult * 100).roundToInt()
+            val hPct = (nodeTuning.heightMult * 100).roundToInt()
+            val hasCustomDim = nodeTuning.hasCustomDimensions()
+            val arrowPrefix = if (showCustomDimensionMenu) "▾" else "▸"
+            val dimTitle = if (hasCustomDim) {
+                PadStrings.tr(
+                    lang,
+                    "$arrowPrefix Chỉnh bề ngang · dọc ($wPct% × $hPct%)",
+                    "$arrowPrefix Width · Height ($wPct% × $hPct%)"
+                )
+            } else {
+                PadStrings.tr(
+                    lang,
+                    "$arrowPrefix Tùy chỉnh bề ngang · bề dọc",
+                    "$arrowPrefix Custom Width & Height"
                 )
             }
+
+            PadPopoverActionBtn(
+                text = dimTitle,
+                onClick = { showCustomDimensionMenu = !showCustomDimensionMenu },
+                minHeight = 32.dp,
+                bgColor = if (showCustomDimensionMenu || hasCustomDim) SheetSelected else SheetBg,
+                textColor = if (showCustomDimensionMenu || hasCustomDim) SheetAccent else SheetMuted,
+                borderColor = if (showCustomDimensionMenu || hasCustomDim) SheetAccent else SheetBorder,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "virtual_gamepad_custom_dimensions_toggle"
+            )
+
+            if (showCustomDimensionMenu) {
+                PadPopoverSliderRow(
+                    label = PadStrings.tr(lang, "Bề ngang", "Width"),
+                    valueText = "$wPct%",
+                    value = nodeTuning.widthMult,
+                    valueRange = 0.50f..2.50f,
+                    onValueChange = { nextW ->
+                        onUpdateNodeTuning(nodeTuning.copy(widthMult = nextW.coerceIn(0.50f, 2.50f)))
+                    }
+                )
+                PadPopoverSliderRow(
+                    label = PadStrings.tr(lang, "Bề dọc", "Height"),
+                    valueText = "$hPct%",
+                    value = nodeTuning.heightMult,
+                    valueRange = 0.50f..2.50f,
+                    onValueChange = { nextH ->
+                        onUpdateNodeTuning(nodeTuning.copy(heightMult = nextH.coerceIn(0.50f, 2.50f)))
+                    }
+                )
+                if (hasCustomDim) {
+                    PadPopoverActionBtn(
+                        text = PadStrings.tr(lang, "↺ Đặt lại ngang · dọc (100%)", "↺ Reset Width · Height"),
+                        onClick = {
+                            onUpdateNodeTuning(nodeTuning.copy(widthMult = 1.0f, heightMult = 1.0f))
+                        },
+                        minHeight = 28.dp,
+                        fontSize = 11.sp,
+                        bgColor = SheetBg,
+                        textColor = SheetCyan,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "pad_reset_dimensions_btn"
+                    )
+                }
+            }
         }
-    }
 
-    // 2. Tọa độ trực tiếp & Dịch vi chỉnh 2px (◀ ▲ ▼ ▶)
-    val coordX = (nodeTuning.dxNorm * screenW).roundToInt()
-    val coordY = (nodeTuning.dyNorm * screenH).roundToInt()
-    val xSign = if (coordX > 0) "+$coordX" else "$coordX"
-    val ySign = if (coordY > 0) "+$coordY" else "$coordY"
+        // 2. Tọa độ trực tiếp & Dịch vi chỉnh 2px (◀ ▲ ▼ ▶)
+        val coordX = (nodeTuning.dxNorm * screenW).roundToInt()
+        val coordY = (nodeTuning.dyNorm * screenH).roundToInt()
+        val xSign = if (coordX > 0) "+$coordX" else "$coordX"
+        val ySign = if (coordY > 0) "+$coordY" else "$coordY"
 
-    PadPopoverSurfaceRow {
-        Text(
-            text = "X:$xSign Y:$ySign",
-            color = SheetMuted,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag("virtual_gamepad_live_coords")
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(
-                Triple("◀", -2f to 0f, "pad_nudge_left_btn"),
-                Triple("▲", 0f to -2f, "pad_nudge_up_btn"),
-                Triple("▼", 0f to 2f, "pad_nudge_down_btn"),
-                Triple("▶", 2f to 0f, "pad_nudge_right_btn")
-            ).forEach { (sym, delta, tag) ->
-                Surface(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { onNudgePx(delta.first, delta.second) }
-                        .testTag(tag),
-                    shape = RoundedCornerShape(7.dp),
-                    color = SheetCard,
-                    shadowElevation = 0.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(sym, color = SheetText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        PadPopoverSurfaceRow {
+            Text(
+                text = "X:$xSign Y:$ySign",
+                color = SheetMuted,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("virtual_gamepad_live_coords")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    Triple("◀", -2f to 0f, "pad_nudge_left_btn"),
+                    Triple("▲", 0f to -2f, "pad_nudge_up_btn"),
+                    Triple("▼", 0f to 2f, "pad_nudge_down_btn"),
+                    Triple("▶", 2f to 0f, "pad_nudge_right_btn")
+                ).forEach { (sym, delta, tag) ->
+                    Surface(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .clickable { onNudgePx(delta.first, delta.second) }
+                            .testTag(tag),
+                        shape = RoundedCornerShape(7.dp),
+                        color = SheetCard,
+                        shadowElevation = 0.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(sym, color = SheetText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -905,60 +965,63 @@ private fun PadSingleNodePopoverBody(
             }
         )
 
-        PadPopoverSliderRow(
-            label = PadStrings.tr(lang, "Vùng chết trong", "Inner Deadzone"),
-            valueText = "${(innerDz * 100).roundToInt()}%",
-            value = innerDz,
-            valueRange = 0.00f..0.30f,
-            onValueChange = { next ->
-                val clamped = next.coerceIn(0.00f, 0.30f)
-                if (isLeft) {
-                    onUpdateGlobalSettings(globalSettings.copy(innerDeadzone = clamped))
-                } else {
-                    onUpdateGlobalSettings(globalSettings.copy(rightInnerDeadzone = clamped))
-                }
-            }
-        )
-
-        PadPopoverSliderRow(
-            label = PadStrings.tr(lang, "Vùng chết ngoài", "Outer Deadzone"),
-            valueText = "${(outerDz * 100).roundToInt()}%",
-            value = outerDz,
-            valueRange = 0.70f..1.00f,
-            onValueChange = { next ->
-                val clamped = next.coerceIn(0.70f, 1.00f)
-                if (isLeft) {
-                    onUpdateGlobalSettings(globalSettings.copy(outerDeadzone = clamped))
-                } else {
-                    onUpdateGlobalSettings(globalSettings.copy(rightOuterDeadzone = clamped))
-                }
-            }
-        )
-
-        if (isLeft) {
-            val effectiveAutoSprint = when (globalSettings.autoSprintL3Override) {
-                0 -> false
-                1 -> true
-                else -> currentPreset.autoSprintL3
-            }
-            PadPopoverSwitchRow(
-                title = PadStrings.tr(lang, "Tự chạy nhanh (L3)", "Auto Sprint (L3)"),
-                subtitle = PadStrings.tr(lang, "Vuốt vượt đỉnh cần để bật L3", "Swipe past top rim to sprint"),
-                checked = effectiveAutoSprint,
-                onCheckedChange = { enabled ->
-                    onUpdateGlobalSettings(globalSettings.copy(autoSprintL3Override = if (enabled) 1 else 0))
+        if (showMoreOptions) {
+            PadPopoverSliderRow(
+                label = PadStrings.tr(lang, "Vùng chết trong", "Inner Deadzone"),
+                valueText = "${(innerDz * 100).roundToInt()}%",
+                value = innerDz,
+                valueRange = 0.00f..0.30f,
+                onValueChange = { next ->
+                    val clamped = next.coerceIn(0.00f, 0.30f)
+                    if (isLeft) {
+                        onUpdateGlobalSettings(globalSettings.copy(innerDeadzone = clamped))
+                    } else {
+                        onUpdateGlobalSettings(globalSettings.copy(rightInnerDeadzone = clamped))
+                    }
                 }
             )
+
+            PadPopoverSliderRow(
+                label = PadStrings.tr(lang, "Vùng chết ngoài", "Outer Deadzone"),
+                valueText = "${(outerDz * 100).roundToInt()}%",
+                value = outerDz,
+                valueRange = 0.70f..1.00f,
+                onValueChange = { next ->
+                    val clamped = next.coerceIn(0.70f, 1.00f)
+                    if (isLeft) {
+                        onUpdateGlobalSettings(globalSettings.copy(outerDeadzone = clamped))
+                    } else {
+                        onUpdateGlobalSettings(globalSettings.copy(rightOuterDeadzone = clamped))
+                    }
+                }
+            )
+
+            if (isLeft) {
+                val effectiveAutoSprint = when (globalSettings.autoSprintL3Override) {
+                    0 -> false
+                    1 -> true
+                    else -> currentPreset.autoSprintL3
+                }
+                PadPopoverSwitchRow(
+                    title = PadStrings.tr(lang, "Tự chạy nhanh (L3)", "Auto Sprint (L3)"),
+                    subtitle = PadStrings.tr(lang, "Vuốt vượt đỉnh cần để bật L3", "Swipe past top rim to sprint"),
+                    checked = effectiveAutoSprint,
+                    onCheckedChange = { enabled ->
+                        onUpdateGlobalSettings(globalSettings.copy(autoSprintL3Override = if (enabled) 1 else 0))
+                    }
+                )
+            }
         }
     } else {
-        // Nút trống tùy chỉnh: Hình dáng nút & Gán 1 hoặc nhiều nút Xbox
+        // Nút trống tùy chỉnh: Hình dáng nút (trong Thêm) & Gán 1 hoặc nhiều nút Xbox (luôn hiện)
         if (customButtonSpec != null) {
-            val shapeSelectedIdx = when {
-                showCustomDimensionMenu || nodeTuning.hasCustomDimensions() || customButtonSpec.shape == PadCustomBtnShape.CUSTOM_RECT -> 2
-                customButtonSpec.shape == PadCustomBtnShape.ROUND -> 0
-                else -> 1
-            }
-            PadPopoverSectionLabel(PadStrings.tr(lang, "Hình dáng nút", "Button Shape"))
+            if (showMoreOptions) {
+                val shapeSelectedIdx = when {
+                    showCustomDimensionMenu || nodeTuning.hasCustomDimensions() || customButtonSpec.shape == PadCustomBtnShape.CUSTOM_RECT -> 2
+                    customButtonSpec.shape == PadCustomBtnShape.ROUND -> 0
+                    else -> 1
+                }
+                PadPopoverSectionLabel(PadStrings.tr(lang, "Hình dáng nút", "Button Shape"))
             PadPopoverSegmentedControl(
                 options = listOf(
                     PadStrings.tr(lang, "Tròn", "Round"),
@@ -989,6 +1052,7 @@ private fun PadSingleNodePopoverBody(
                     }
                 }
             )
+            }
 
             PadPopoverSectionLabel(
                 PadStrings.tr(
@@ -1049,7 +1113,7 @@ private fun PadSingleNodePopoverBody(
                     PadStrings.tr(lang, "Nhấp nhanh", "Turbo")
                 )
             }
-            PadPopoverSectionLabel(PadStrings.tr(lang, "Cách bấm", "Press Mode"))
+            PadPopoverSectionLabel(PadStrings.popPressModeLabel(lang))
             PadPopoverSegmentedControl(
                 options = pressModeLabels,
                 selectedIndex = PadPressMode.entries.indexOf(nodeTuning.pressMode).coerceAtLeast(0),
@@ -1072,6 +1136,7 @@ private fun PadSingleNodePopoverBody(
                 )
             }
 
+            if (showMoreOptions) {
             // Riêng cho Cò LT / RT: Vuốt chỉnh lực cò (0–100%)
             if (nodeKey == "btn_lt" || nodeKey == "btn_rt") {
                 val effectiveAnalog = when (nodeTuning.analogTriggerDrag) {
@@ -1297,8 +1362,10 @@ private fun PadSingleNodePopoverBody(
                     }
                 }
             }
+            }
         }
 
+        if (showMoreOptions) {
         // Rung khi bấm nút này
         val hapticLabels = remember(lang) {
             PadHapticLevel.entries.map { it.localizedTitle(lang) }
@@ -1328,7 +1395,7 @@ private fun PadSingleNodePopoverBody(
                 },
                 onClick = onToggleAbxySplit,
                 minHeight = 34.dp,
-                bgColor = SheetBg,
+                bgColor = SheetCard,
                 textColor = if (globalSettings.abxySplitMode) SheetAccent else SheetText,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "pad_customize_split_abxy_btn"
@@ -1344,37 +1411,41 @@ private fun PadSingleNodePopoverBody(
                 },
                 onClick = onToggleDpadSplit,
                 minHeight = 34.dp,
-                bgColor = SheetBg,
+                bgColor = SheetCard,
                 textColor = if (globalSettings.dpadSplitMode) SheetAccent else SheetText,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "pad_customize_split_dpad_btn"
             )
         }
+        }
     }
 
-    // Hàng nút cuối: "Ẩn nút" (hoặc "Xóa nút này" cho nút trống) & "↺ Nút này"
+    if (!showMoreOptions) return
+
+    // Hàng nút cuối trong [Thêm]: "Ẩn nút" / "Xóa nút" & "Đặt lại nút"
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         PadPopoverActionBtn(
             text = if (customButtonSpec != null) {
-                PadStrings.tr(lang, "Xóa nút này", "Delete")
+                PadStrings.popDeleteBtn(lang)
             } else {
-                PadStrings.tr(lang, "Ẩn nút", "Hide")
+                PadStrings.popHideBtn(lang)
             },
             onClick = onHideOrDeleteNode,
             minHeight = 34.dp,
-            bgColor = SheetBg,
+            bgColor = SheetCard,
             textColor = if (customButtonSpec != null) SheetDanger else SheetText,
+            borderColor = if (customButtonSpec != null) SheetDanger.copy(alpha = 0.55f) else SheetBorder,
             modifier = Modifier.weight(1f),
             testTag = if (customButtonSpec != null) "pad_delete_custom_node_btn" else "pad_hide_single_node_btn"
         )
         PadPopoverActionBtn(
-            text = PadStrings.tr(lang, "↺ Nút này", "↺ Reset"),
+            text = PadStrings.popResetSingleBtn(lang),
             onClick = onResetSingleNode,
             minHeight = 34.dp,
-            bgColor = SheetBg,
+            bgColor = SheetCard,
             modifier = Modifier.weight(1f),
             testTag = "pad_reset_single_node_btn"
         )
@@ -1414,11 +1485,31 @@ internal fun PadManageButtonsModal(
         }
     }
     val hiddenCount = activeNodes.count { nodeTunings[it.key]?.hidden == true }
+    var pendingDeleteCustomId by remember { mutableStateOf<String?>(null) }
 
-    Box(
+    if (pendingDeleteCustomId != null) {
+        PadConfirmPopupDialog(
+            lang = lang,
+            title = PadStrings.confirmDeleteCustomBtnTitle(lang),
+            message = PadStrings.confirmDeleteCustomBtnMessage(lang),
+            confirmText = PadStrings.popDeleteBtn(lang),
+            dismissText = PadStrings.cancelBtn(lang),
+            onConfirm = {
+                val targetId = pendingDeleteCustomId
+                pendingDeleteCustomId = null
+                if (targetId != null) onDeleteCustomButton(targetId)
+            },
+            onDismiss = { pendingDeleteCustomId = null },
+            confirmButtonTestTag = "pad_confirm_delete_custom_modal_btn",
+            dismissButtonTestTag = "pad_cancel_delete_custom_modal_btn",
+            confirmVariant = PadPopupButtonVariant.DANGER
+        )
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x88050807))
+            .background(PadPopupColors.Scrim)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1427,25 +1518,28 @@ internal fun PadManageButtonsModal(
             .testTag("pad_manage_buttons_modal_backdrop"),
         contentAlignment = Alignment.Center
     ) {
+        val modalMaxWidth = (maxWidth - 28.dp).coerceAtMost(480.dp)
+        val modalMaxHeight = (maxHeight * 0.88f).coerceAtLeast(220.dp)
+
         Surface(
             modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .widthIn(max = 440.dp)
+                .widthIn(min = 280.dp, max = modalMaxWidth)
+                .heightIn(max = modalMaxHeight)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {}
                 .testTag("pad_manage_buttons_modal"),
-            shape = RoundedCornerShape(22.dp),
-            color = SheetCard,
-            border = BorderStroke(1.dp, SheetBorder),
+            shape = RoundedCornerShape(20.dp),
+            color = PadPopupColors.Surface,
+            border = BorderStroke(1.dp, PadPopupColors.Line),
             shadowElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
-                    .padding(16.dp)
+                    .padding(18.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1453,17 +1547,18 @@ internal fun PadManageButtonsModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = PadStrings.tr(lang, "＋ Thêm / Ẩn nút", "＋ Add / Hide Buttons"),
+                        text = PadStrings.manageButtonsModalTitle(lang),
                         color = SheetText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (hiddenCount > 0) {
                             PadPopoverActionBtn(
-                                text = PadStrings.tr(lang, "Hiện tất cả", "Show All"),
+                                text = PadStrings.popShowAllBtn(lang),
                                 onClick = onShowAllNodes,
-                                minHeight = 30.dp,
+                                minHeight = 32.dp,
                                 bgColor = SheetSelected,
                                 textColor = SheetAccent,
                                 borderColor = SheetAccent,
@@ -1471,26 +1566,23 @@ internal fun PadManageButtonsModal(
                             )
                         }
                         PadPopoverActionBtn(
-                            text = "✕",
+                            text = PadStrings.popDoneBtn(lang),
                             onClick = onClose,
-                            minHeight = 30.dp,
-                            bgColor = SheetBg,
-                            textColor = SheetMuted,
+                            minHeight = 32.dp,
+                            bgColor = SheetCard,
+                            textColor = SheetText,
+                            borderColor = SheetBorder,
                             testTag = "pad_manage_buttons_close_btn"
                         )
                     }
                 }
 
-                // Nút 1 chạm tạo nút trống tùy chỉnh (không giới hạn) giống hệt app chính
+                // Nút 1 chạm tạo nút trống tùy chỉnh (không giới hạn)
                 PadPopoverActionBtn(
-                    text = PadStrings.tr(
-                        lang,
-                        "＋ Thêm nút trống tùy chỉnh (không giới hạn)",
-                        "＋ Add Blank Custom Button (Unlimited)"
-                    ),
+                    text = PadStrings.manageAddBlankCustomBtn(lang),
                     onClick = onAddBlankCustomButton,
-                    minHeight = 38.dp,
-                    fontSize = 12.5.sp,
+                    minHeight = 44.dp,
+                    fontSize = 13.sp,
                     isMain = true,
                     modifier = Modifier.fillMaxWidth(),
                     testTag = "pad_create_custom_btn_confirm"
@@ -1509,7 +1601,7 @@ internal fun PadManageButtonsModal(
                             val badge = formatMaskBadge(item.assignedMask).ifBlank { item.label }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SheetBg,
+                                color = SheetCard,
                                 border = BorderStroke(1.dp, SheetCyan),
                                 shadowElevation = 0.dp
                             ) {
@@ -1531,7 +1623,7 @@ internal fun PadManageButtonsModal(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier
-                                            .clickable { onDeleteCustomButton(item.id) }
+                                            .clickable { pendingDeleteCustomId = item.id }
                                             .padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
                                 }
@@ -1604,19 +1696,19 @@ internal fun PadGlobalSettingsSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xB8050807))
+            .background(PadPopupColors.Scrim)
             .clickable(onClick = onClose)
             .testTag("pad_global_settings_sheet_backdrop"),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.88f)
+                .fillMaxWidth(0.90f)
                 .widthIn(max = 760.dp)
                 .fillMaxHeight(0.90f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(SheetBg)
-                .border(1.5.dp, SheetBorder, RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .background(PadPopupColors.Surface)
+                .border(1.dp, PadPopupColors.Line, RoundedCornerShape(20.dp))
                 .clickable(enabled = false) {}
                 .padding(horizontal = 18.dp, vertical = 14.dp)
                 .testTag("pad_global_settings_sheet"),
@@ -1632,10 +1724,10 @@ internal fun PadGlobalSettingsSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = PadStrings.tr(lang, "Cài đặt tay cầm Ravno Pad", "Ravno Pad Controller Settings"),
+                        text = PadStrings.padSettingsSheetTitle(lang),
                         color = SheetText,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Bold
                     )
                     Box(
                         modifier = Modifier
@@ -1656,7 +1748,7 @@ internal fun PadGlobalSettingsSheet(
                 }
 
                 SheetPillButton(
-                    label = PadStrings.tr(lang, "✓ Đóng", "✓ Close"),
+                    label = PadStrings.closeBtn(lang),
                     isPrimary = true,
                     onClick = onClose,
                     testTag = "pad_settings_close_btn"
@@ -2564,35 +2656,36 @@ private fun SheetPillButton(
     testTag: String
 ) {
     val bgColor = when {
-        isPrimary -> SheetAccent
-        isDanger -> SheetDanger.copy(alpha = 0.14f)
-        else -> SheetCard
+        isPrimary -> PadPopupColors.Accent
+        isDanger -> PadPopupColors.DangerBg
+        else -> PadPopupColors.Surface2
     }
     val borderColor = when {
-        isPrimary -> SheetAccent
-        isDanger -> SheetDanger
-        else -> SheetBorder
+        isPrimary -> PadPopupColors.Accent
+        isDanger -> PadPopupColors.Danger
+        else -> PadPopupColors.Line
     }
     val textColor = when {
-        isPrimary -> Color(0xFF062012)
-        isDanger -> SheetDanger
-        else -> SheetText
+        isPrimary -> PadPopupColors.OnAccent
+        isDanger -> PadPopupColors.Danger
+        else -> PadPopupColors.Text
     }
     Box(
         modifier = Modifier
+            .heightIn(min = 38.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = textColor,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.ExtraBold,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

@@ -312,3 +312,187 @@ private fun AdaptivePopupScope.PopupKeyCapHint(
         )
     }
 }
+
+/**
+ * Mục dữ liệu cho Mẫu 6 – Menu chọn dùng chung (chọn ngôn ngữ, menu ⋮).
+ */
+data class PopupMenuOption(
+    val id: String,
+    val label: String,
+    val isSelected: Boolean = false,
+    val activeBadge: String? = null,
+    val leadingText: String? = null,
+    val leadingIcon: (@Composable () -> Unit)? = null,
+    val accentLabel: Boolean = false,
+    val testTag: String? = null,
+    val onClick: () -> Unit
+)
+
+/**
+ * Mẫu 6 – Menu chọn phẳng (nền #0d1511, viền 1 điểm #1d2f26, dòng cao đều 44/52,
+ * dòng đang chọn hoặc đang focus nền #16352a + viền xanh #27d884, hỗ trợ D-Pad lên/xuống/Enter).
+ */
+@Composable
+fun AdaptiveSelectionMenuDialog(
+    options: List<PopupMenuOption>,
+    onDismiss: () -> Unit,
+    title: String? = null,
+    dialogTestTag: String? = null
+) {
+    val selectedIndex = remember(options) {
+        options.indexOfFirst { it.isSelected }.takeIf { it >= 0 } ?: 0
+    }
+    val initialFocusRequester = remember { FocusRequester() }
+
+    AdaptivePopupFrame(
+        onDismissRequest = onDismiss,
+        dialogTestTag = dialogTestTag,
+        defaultFocusRequester = initialFocusRequester,
+        wideWidthFraction = 0.72f,
+        portraitWidthFraction = 0.88f,
+        containerColor = PopupColors.Surface,
+        borderColor = PopupColors.Line,
+        scrimColor = PopupColors.Scrim,
+        maxCardWidth = { rDp(if (isTvUiMode) 400f else 320f) },
+        cardCornerOverride = { rDp(16f) },
+        outerPaddingOverride = { rDp(10f) },
+        onBackPress = onDismiss
+    ) {
+        val scrollState = rememberScrollState()
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(rDp(6f))
+        ) {
+            if (!title.isNullOrBlank()) {
+                PopupTitle(
+                    text = title,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = rDp(6f), vertical = rDp(4f))
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = winH * 0.68f)
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(rDp(4f))
+            ) {
+                options.forEachIndexed { idx, option ->
+                    PopupMenuOptionRow(
+                        option = option,
+                        focusRequester = if (idx == selectedIndex) initialFocusRequester else null
+                    )
+                }
+            }
+
+            PopupHintBar(
+                modifier = Modifier.padding(horizontal = rDp(6f), vertical = rDp(2f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdaptivePopupScope.PopupMenuOptionRow(
+    option: PopupMenuOption,
+    focusRequester: FocusRequester?
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val showFocused = isFocused && isGamepadDetected
+    val highlighted = showFocused || option.isSelected
+
+    val rowMinHeight = rDp(if (isTvUiMode) 52f else 44f)
+    val rowCorner = rDp(12f)
+    val borderStroke = rDp(if (isTvUiMode) 3f else 2f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { isFocused = it.isFocused }
+            .onKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == KeyEvent.KEYCODE_BUTTON_A ||
+                    code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                when {
+                    isConfirm && event.type == KeyEventType.KeyUp -> {
+                        GamepadUiNavigation.onGamepadInteraction()
+                        option.onClick()
+                        true
+                    }
+                    isConfirm && event.type == KeyEventType.KeyDown -> {
+                        GamepadUiNavigation.onGamepadInteraction()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable(interactionSource = interactionSource)
+            .clip(RoundedCornerShape(rowCorner))
+            .background(if (highlighted) PopupColors.Selected else Color.Transparent)
+            .border(
+                width = borderStroke,
+                color = if (highlighted) PopupColors.Accent else Color.Transparent,
+                shape = RoundedCornerShape(rowCorner)
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = PopupColors.Accent),
+                role = Role.Button,
+                onClick = option.onClick
+            )
+            .heightIn(min = rowMinHeight)
+            .padding(horizontal = rDp(12f), vertical = rDp(8f))
+            .semantics {
+                contentDescription = if (!option.activeBadge.isNullOrBlank() && option.isSelected) {
+                    "${option.label}, ${option.activeBadge}"
+                } else {
+                    option.label
+                }
+            }
+            .then(if (!option.testTag.isNullOrBlank()) Modifier.testTag(option.testTag) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(rDp(10f))
+    ) {
+        if (option.leadingIcon != null) {
+            option.leadingIcon.invoke()
+        } else if (!option.leadingText.isNullOrBlank()) {
+            Text(
+                text = option.leadingText,
+                fontSize = rSp(if (isTvUiMode) 16f else 15f),
+                maxLines = 1
+            )
+        }
+
+        Text(
+            text = option.label,
+            color = when {
+                option.accentLabel -> PopupColors.Accent
+                option.isSelected -> PopupColors.Text
+                else -> PopupColors.Text
+            },
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = rSp(if (isTvUiMode) 15f else 14f),
+            fontWeight = if (option.isSelected || option.accentLabel) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (option.isSelected && !option.activeBadge.isNullOrBlank()) {
+            Text(
+                text = option.activeBadge,
+                color = PopupColors.Cyan,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = rSp(if (isTvUiMode) 13f else 12.5f),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
