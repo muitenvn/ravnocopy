@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">Не удалось обновить серверы: нет подключения к интернету.</string>
     <string name="notice_catalog_sync_failed">Не удалось загрузить список серверов. Сохранен текущий список.</string>
     <string name="notice_catalog_sync_success">Обновлено серверов: %1$d.</string>
+    <string name="confirm_switch_tv_title">Перейти в режим ТВ?</string>
+    <string name="confirm_switch_tv_msg">Приложение переключится на интерфейс для ТВ и геймпада. Вы сможете вернуться в режим телефона в любой момент.</string>
+    <string name="confirm_switch_tv_btn">В режим ТВ</string>
+    <string name="confirm_switch_phone_title">Перейти в режим телефона?</string>
+    <string name="confirm_switch_phone_msg">Приложение переключится на сенсорный интерфейс для телефона. Вернуться в режим ТВ можно через меню.</string>
+    <string name="confirm_switch_phone_btn">Режим телефона</string>
+    <string name="confirm_clear_continue_title">Очистить список недавних?</string>
+    <string name="confirm_clear_continue_msg">Недавние игры исчезнут с главного экрана. Ваши облачные сохранения Xbox не пострадают.</string>
+    <string name="notice_cleared_continue_list">Список недавних игр очищен.</string>
+    <string name="home_continue_most_recent">Недавно играли</string>
+    <string name="home_continue_remove_cd">Убрать %1$s из недавних</string>
+    <string name="home_xbox_ui_label">Интерфейс Xbox</string>
+    <string name="home_xbox_ui_classic">Старый (стабильный)</string>
+    <string name="home_xbox_ui_new">Новый (play.xbox)</string>
 </resources>

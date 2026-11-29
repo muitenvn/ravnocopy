@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">无法更新服务器：无网络连接。</string>
     <string name="notice_catalog_sync_failed">无法下载服务器列表，已保留当前列表。</string>
     <string name="notice_catalog_sync_success">已更新 %1$d 台服务器。</string>
+    <string name="confirm_switch_tv_title">切换到电视模式？</string>
+    <string name="confirm_switch_tv_msg">应用将切换为适合电视与手柄的大屏布局。您可以随时切回手机模式。</string>
+    <string name="confirm_switch_tv_btn">切换到电视</string>
+    <string name="confirm_switch_phone_title">切换到手机模式？</string>
+    <string name="confirm_switch_phone_msg">应用将切换为手机触控布局。您可以随时在菜单中重新开启电视模式。</string>
+    <string name="confirm_switch_phone_btn">手机模式</string>
+    <string name="confirm_clear_continue_title">清空继续游玩列表？</string>
+    <string name="confirm_clear_continue_msg">最近游玩的记录将从首页移除，不会影响您的 Xbox 云存档。</string>
+    <string name="notice_cleared_continue_list">已清空继续游玩列表。</string>
+    <string name="home_continue_most_recent">最近游玩</string>
+    <string name="home_continue_remove_cd">从继续游玩中移除 %1$s</string>
+    <string name="home_xbox_ui_label">Xbox 界面</string>
+    <string name="home_xbox_ui_classic">旧版（稳定）</string>
+    <string name="home_xbox_ui_new">新版（play.xbox）</string>
 </resources>

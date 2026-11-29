@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">Không thể cập nhật máy chủ: chưa có kết nối mạng.</string>
     <string name="notice_catalog_sync_failed">Không thể tải danh sách máy chủ. Đang giữ danh sách cũ.</string>
     <string name="notice_catalog_sync_success">Đã cập nhật %1$d máy chủ.</string>
+    <string name="confirm_switch_tv_title">Chuyển sang Giao diện TV?</string>
+    <string name="confirm_switch_tv_msg">Ứng dụng sẽ chuyển sang bố cục màn hình lớn cho TV và tay cầm. Bạn có thể quay lại Giao diện Điện thoại bất cứ lúc nào.</string>
+    <string name="confirm_switch_tv_btn">Chuyển sang TV</string>
+    <string name="confirm_switch_phone_title">Chuyển sang Giao diện Điện thoại?</string>
+    <string name="confirm_switch_phone_msg">Ứng dụng sẽ chuyển về bố cục cảm ứng cho điện thoại. Bạn có thể bật lại Giao diện TV bất cứ lúc nào trong menu.</string>
+    <string name="confirm_switch_phone_btn">Chuyển Điện thoại</string>
+    <string name="confirm_clear_continue_title">Xóa danh sách Tiếp tục chơi?</string>
+    <string name="confirm_clear_continue_msg">Các game vừa chơi sẽ bị gỡ khỏi mục Tiếp tục chơi trên Trang chủ. Dữ liệu game trên tài khoản Xbox không bị ảnh hưởng.</string>
+    <string name="notice_cleared_continue_list">Đã xóa danh sách Tiếp tục chơi.</string>
+    <string name="home_continue_most_recent">Vừa chơi gần nhất</string>
+    <string name="home_continue_remove_cd">Gỡ %1$s khỏi Tiếp tục chơi</string>
+    <string name="home_xbox_ui_label">Giao diện Xbox</string>
+    <string name="home_xbox_ui_classic">Cũ (Ổn định)</string>
+    <string name="home_xbox_ui_new">Mới (play.xbox)</string>
 </resources>

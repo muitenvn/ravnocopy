@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">Aktualisierung fehlgeschlagen: keine Internetverbindung.</string>
     <string name="notice_catalog_sync_failed">Serverliste konnte nicht geladen werden. Alte Liste bleibt erhalten.</string>
     <string name="notice_catalog_sync_success">%1$d Server aktualisiert.</string>
+    <string name="confirm_switch_tv_title">Zum TV-Modus wechseln?</string>
+    <string name="confirm_switch_tv_msg">Die App wechselt zum TV- und Controller-Layout. Du kannst jederzeit zum Smartphone-Modus zurückkehren.</string>
+    <string name="confirm_switch_tv_btn">Zum TV-Modus</string>
+    <string name="confirm_switch_phone_title">Zum Smartphone-Modus wechseln?</string>
+    <string name="confirm_switch_phone_msg">Die App wechselt zum Touch-Layout für Smartphones. Du kannst den TV-Modus jederzeit wieder im Menü aktivieren.</string>
+    <string name="confirm_switch_phone_btn">Smartphone-Modus</string>
+    <string name="confirm_clear_continue_title">Weiterspielen-Liste leeren?</string>
+    <string name="confirm_clear_continue_msg">Zuletzt gespielte Spiele werden von der Startseite entfernt. Deine Xbox-Cloud-Spielstände bleiben erhalten.</string>
+    <string name="notice_cleared_continue_list">Weiterspielen-Liste wurde geleert.</string>
+    <string name="home_continue_most_recent">Zuletzt gespielt</string>
+    <string name="home_continue_remove_cd">%1$s aus Weiterspielen entfernen</string>
+    <string name="home_xbox_ui_label">Xbox-Oberfläche</string>
+    <string name="home_xbox_ui_classic">Klassisch (Stabil)</string>
+    <string name="home_xbox_ui_new">Neu (play.xbox)</string>
 </resources>

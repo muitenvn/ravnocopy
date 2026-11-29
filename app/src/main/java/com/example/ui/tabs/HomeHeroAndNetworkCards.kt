@@ -115,6 +115,7 @@ internal fun HeroConsolePlayDeck(
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
         val effectiveWidthDp = maxWidth.value / fontScale
         val isNarrow = maxWidth < 340.dp || effectiveWidthDp < 300f
+        val stackUiSwitcher = maxWidth < 420.dp || effectiveWidthDp < 400f
 
         coil.compose.AsyncImage(
             model = heroBannerRequest,
@@ -148,15 +149,22 @@ internal fun HeroConsolePlayDeck(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val heroStatusColor = when (vpnState.mode) {
+                        NetworkMode.DIRECT_NETWORK -> DirectCyan
+                        NetworkMode.VPN_JAPAN -> XboxNeonGreen
+                        NetworkMode.DISCONNECTED -> XboxNeonGreen
+                    }
                     Box(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(XboxNeonGreen)
+                            .background(heroStatusColor)
                     )
                     HeroStatusPillText(
                         vpnState = vpnState,
-                        readyLabel = config.tr("Sẵn sàng", "Ready")
+                        readyLabel = config.tr("Sẵn sàng", "Ready"),
+                        directLabel = config.tr("Mạng trực tiếp", "Direct Network"),
+                        bypassLabel = stringResource(R.string.vpn_mode_bypass)
                     )
                 }
 
@@ -286,59 +294,127 @@ internal fun HeroConsolePlayDeck(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Quick Switcher: Giao diện cũ (xbox.com/play) ⇄ Giao diện mới (play.xbox.com)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(COCKPIT_PILL_SHAPE)
-                    .background(Color(0xD9060A08), COCKPIT_PILL_SHAPE)
-                    .border(1.dp, XboxCardBorder, COCKPIT_PILL_SHAPE)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .testTag("home_web_ui_mode_bar"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = config.tr("Giao diện Xbox:", "Xbox UI:"),
-                    color = TextSecondary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-                com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
-                    val selected = config.xboxWebUiMode == uiMode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 32.dp)
-                            .clip(COCKPIT_BTN_SHAPE)
-                            .background(
-                                if (selected) Color(0xFF16352A) else Color(0xFF0D1511),
-                                COCKPIT_BTN_SHAPE
-                            )
-                            .border(
-                                1.dp,
-                                if (selected) XboxNeonGreen else XboxCardBorder,
-                                COCKPIT_BTN_SHAPE
-                            )
-                            .gamepadClickable(cornerRadius = 8.dp) {
-                                SettingsRepository.updateXboxWebUiMode(uiMode)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                            .testTag("home_ui_mode_${uiMode.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
+            val xboxUiBarLabel = stringResource(R.string.home_xbox_ui_label)
+            val classicUiLabel = stringResource(R.string.home_xbox_ui_classic)
+            val newUiLabel = stringResource(R.string.home_xbox_ui_new)
+            if (stackUiSwitcher) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(COCKPIT_PILL_SHAPE)
+                        .background(Color(0xD9060A08), COCKPIT_PILL_SHAPE)
+                        .border(1.dp, XboxCardBorder, COCKPIT_PILL_SHAPE)
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                        .testTag("home_web_ui_mode_bar"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = xboxUiBarLabel,
+                        color = TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
-                                config.tr("Cũ (Ổn định)", "Classic UI")
-                            } else {
-                                config.tr("Mới (play.xbox)", "New UI")
-                            },
-                            color = if (selected) XboxNeonGreen else TextPrimary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
+                            val selected = config.xboxWebUiMode == uiMode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 36.dp)
+                                    .clip(COCKPIT_BTN_SHAPE)
+                                    .background(
+                                        if (selected) Color(0xFF16352A) else Color(0xFF0D1511),
+                                        COCKPIT_BTN_SHAPE
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) XboxNeonGreen else XboxCardBorder,
+                                        COCKPIT_BTN_SHAPE
+                                    )
+                                    .gamepadClickable(cornerRadius = 8.dp) {
+                                        SettingsRepository.updateXboxWebUiMode(uiMode)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("home_ui_mode_${uiMode.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
+                                        classicUiLabel
+                                    } else {
+                                        newUiLabel
+                                    },
+                                    color = if (selected) XboxNeonGreen else TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(COCKPIT_PILL_SHAPE)
+                        .background(Color(0xD9060A08), COCKPIT_PILL_SHAPE)
+                        .border(1.dp, XboxCardBorder, COCKPIT_PILL_SHAPE)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("home_web_ui_mode_bar"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$xboxUiBarLabel:",
+                        color = TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
+                        val selected = config.xboxWebUiMode == uiMode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 36.dp)
+                                .clip(COCKPIT_BTN_SHAPE)
+                                .background(
+                                    if (selected) Color(0xFF16352A) else Color(0xFF0D1511),
+                                    COCKPIT_BTN_SHAPE
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) XboxNeonGreen else XboxCardBorder,
+                                    COCKPIT_BTN_SHAPE
+                                )
+                                .gamepadClickable(cornerRadius = 8.dp) {
+                                    SettingsRepository.updateXboxWebUiMode(uiMode)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("home_ui_mode_${uiMode.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
+                                    classicUiLabel
+                                } else {
+                                    newUiLabel
+                                },
+                                color = if (selected) XboxNeonGreen else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -349,7 +425,9 @@ internal fun HeroConsolePlayDeck(
 @Composable
 private fun HeroStatusPillText(
     vpnState: VpnConnectionState,
-    readyLabel: String
+    readyLabel: String,
+    directLabel: String,
+    bypassLabel: String
 ) {
     val recentSessions by SessionHistoryRepository.sessions.collectAsState()
     val streamRttMs by remember {
@@ -366,7 +444,11 @@ private fun HeroStatusPillText(
         ?: vpnState.directLatencyMs?.takeIf { it > 0 }
         ?: lastSessionPing
     val pingSuffix = if (pingMs != null && pingMs > 0) " · $pingMs ms" else ""
-    val statusText = "$readyLabel · ${vpnState.currentServer.name}$pingSuffix"
+    val statusText = when (vpnState.mode) {
+        NetworkMode.DIRECT_NETWORK -> "$directLabel$pingSuffix"
+        NetworkMode.VPN_JAPAN -> "$bypassLabel · ${vpnState.currentServer.name}$pingSuffix"
+        NetworkMode.DISCONNECTED -> "$readyLabel · ${vpnState.currentServer.name}$pingSuffix"
+    }
 
     Text(
         text = statusText,
@@ -406,14 +488,14 @@ internal fun QuickNetworkCockpitCard(
     }
     val hasPing = directPing != null && directPing > 0
     val activeBars = when {
-        !hasPing -> 3
+        !hasPing -> 0
         directPing < 65 -> 4
         directPing < 120 -> 3
         directPing < 200 -> 2
         else -> 1
     }
     val signalTint = when {
-        !hasPing -> XboxNeonGreen
+        !hasPing -> TextSecondary
         activeBars >= 3 -> XboxNeonGreen
         activeBars == 2 -> WarningAmber
         else -> JapanRed

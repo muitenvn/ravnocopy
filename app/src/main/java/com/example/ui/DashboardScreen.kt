@@ -142,6 +142,7 @@ fun DashboardScreen(
     var showWebPortalDialog by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showLanguageMenu by remember { mutableStateOf(false) }
+    var showSwitchToTvConfirm by remember { mutableStateOf(false) }
 
     fun switchTab(newTab: DashboardTab, reason: String = "") {
         if (currentTab != newTab) {
@@ -167,7 +168,8 @@ fun DashboardScreen(
 
     val activeTabFocusRequester = remember { FocusRequester() }
     var librarySearchFocusTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val isAnyDialogOpen = showGuideDialog || showTranslatorDialog || showWebPortalDialog || showOverflowMenu || showLanguageMenu
+    val isAnyDialogOpen = showGuideDialog || showTranslatorDialog || showWebPortalDialog ||
+        showOverflowMenu || showLanguageMenu || showSwitchToTvConfirm
 
     GamepadSurfaceController(
         enabled = !isAnyDialogOpen,
@@ -184,6 +186,7 @@ fun DashboardScreen(
         },
         onBackPress = {
             when {
+                showSwitchToTvConfirm -> showSwitchToTvConfirm = false
                 showLanguageMenu -> showLanguageMenu = false
                 showOverflowMenu -> showOverflowMenu = false
                 currentTab != DashboardTab.HOME -> switchTab(DashboardTab.HOME, "nút B")
@@ -331,8 +334,7 @@ fun DashboardScreen(
                                         .background(Color(0xFF16352A), TOP_PILL_SHAPE)
                                         .border(1.dp, XboxNeonGreen.copy(alpha = 0.55f), TOP_PILL_SHAPE)
                                         .gamepadClickable(cornerRadius = 8.dp) {
-                                            com.example.data.AppLogger.info("UI", "Topbar: Switch to TV UI")
-                                            SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+                                            showSwitchToTvConfirm = true
                                         }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag("topbar_quick_switch_tv_button"),
@@ -602,6 +604,7 @@ fun DashboardScreen(
     }
 
     if (showOverflowMenu) {
+        val overflowTitle = androidx.compose.ui.res.stringResource(com.example.R.string.menu_more_options)
         val switchTvLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_switch_to_tv)
         val shareQrLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_share_qr)
         val guideLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_guide)
@@ -613,7 +616,7 @@ fun DashboardScreen(
                     accentLabel = true,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Default.SportsEsports,
+                            imageVector = Icons.Default.Tv,
                             contentDescription = null,
                             tint = com.example.ui.components.PopupColors.Accent,
                             modifier = Modifier.size(18.dp)
@@ -622,8 +625,7 @@ fun DashboardScreen(
                     testTag = "topbar_overflow_switch_tv_button",
                     onClick = {
                         showOverflowMenu = false
-                        com.example.data.AppLogger.info("UI", "Menu: Switch to TV UI")
-                        SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+                        showSwitchToTvConfirm = true
                     }
                 ),
                 com.example.ui.components.PopupMenuOption(
@@ -668,7 +670,27 @@ fun DashboardScreen(
         com.example.ui.components.AdaptiveSelectionMenuDialog(
             options = overflowOptions,
             onDismiss = { showOverflowMenu = false },
+            title = overflowTitle,
             dialogTestTag = "topbar_overflow_menu_dialog"
+        )
+    }
+
+    if (showSwitchToTvConfirm) {
+        com.example.ui.components.AdaptiveConfirmPopupDialog(
+            title = androidx.compose.ui.res.stringResource(com.example.R.string.confirm_switch_tv_title),
+            message = androidx.compose.ui.res.stringResource(com.example.R.string.confirm_switch_tv_msg),
+            confirmText = androidx.compose.ui.res.stringResource(com.example.R.string.confirm_switch_tv_btn),
+            dismissText = androidx.compose.ui.res.stringResource(com.example.R.string.btn_cancel),
+            onConfirm = {
+                showSwitchToTvConfirm = false
+                com.example.data.AppLogger.info("UI", "Confirmed switch to TV UI")
+                SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+            },
+            onDismiss = { showSwitchToTvConfirm = false },
+            dialogTestTag = "confirm_switch_tv_dialog",
+            confirmButtonTestTag = "confirm_switch_tv_ok_button",
+            dismissButtonTestTag = "confirm_switch_tv_cancel_button",
+            defaultFocusOnDismiss = true
         )
     }
 

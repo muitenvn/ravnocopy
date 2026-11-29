@@ -119,6 +119,8 @@ object GameLibraryRepository {
     private const val KEY_FAVORITE_IDS = "favorite_game_ids"
     private const val KEY_LAST_PLAYED_ID = "last_played_game_id"
     private const val KEY_PLAYED_GAME_IDS_LIST = "played_game_ids_ordered_v1"
+    private const val KEY_DISMISSED_PLAYED_IDS = "dismissed_played_game_ids_v1"
+    private const val KEY_PLAYED_CLEARED_AT_MS = "played_games_cleared_at_ms_v1"
     private const val KEY_XBOX_GAMERTAG = "xbox_gamertag"
     private const val KEY_XBOX_AVATAR_URL = "xbox_avatar_url"
     private const val KEY_XBOX_SUB_TIER = "xbox_sub_tier"
@@ -398,6 +400,12 @@ object GameLibraryRepository {
     private val _playedGameIds = MutableStateFlow<List<String>>(emptyList())
     val playedGameIds: StateFlow<List<String>> = _playedGameIds.asStateFlow()
 
+    private val _dismissedPlayedGameIds = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedPlayedGameIds: StateFlow<Set<String>> = _dismissedPlayedGameIds.asStateFlow()
+
+    private val _playedClearedAtMs = MutableStateFlow(0L)
+    val playedClearedAtMs: StateFlow<Long> = _playedClearedAtMs.asStateFlow()
+
     private val _isSyncingCatalog = MutableStateFlow(false)
     val isSyncingCatalog: StateFlow<Boolean> = _isSyncingCatalog.asStateFlow()
 
@@ -449,6 +457,11 @@ object GameLibraryRepository {
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
                     .distinct()
+                val savedDismissed = (sharedPrefs.getStringSet(KEY_DISMISSED_PLAYED_IDS, emptySet()) ?: emptySet())
+                    .map { it.trim().lowercase(Locale.ROOT) }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                val savedClearedAtMs = sharedPrefs.getLong(KEY_PLAYED_CLEARED_AT_MS, 0L)
                 if (!userModifiedLastPlayedEarly) {
                     if (_lastPlayedId.value == null) {
                         _lastPlayedId.value = savedPlayedList.firstOrNull() ?: savedLast
@@ -461,6 +474,12 @@ object GameLibraryRepository {
                         } else {
                             emptyList()
                         }
+                    }
+                    if (_dismissedPlayedGameIds.value.isEmpty() && savedDismissed.isNotEmpty()) {
+                        _dismissedPlayedGameIds.value = savedDismissed
+                    }
+                    if (_playedClearedAtMs.value == 0L && savedClearedAtMs > 0L) {
+                        _playedClearedAtMs.value = savedClearedAtMs
                     }
                 }
 
@@ -916,13 +935,17 @@ object GameLibraryRepository {
         val cleanId = gameId.trim()
         if (cleanId.isBlank()) return
         userModifiedLastPlayedEarly = true
+        val lowerKey = cleanId.lowercase(Locale.ROOT)
         _lastPlayedId.value = cleanId
         val updatedList = (listOf(cleanId) + _playedGameIds.value.filterNot { it.equals(cleanId, ignoreCase = true) })
             .take(24)
         _playedGameIds.value = updatedList
+        val updatedDismissed = _dismissedPlayedGameIds.value - lowerKey
+        _dismissedPlayedGameIds.value = updatedDismissed
         prefs?.edit()
             ?.putString(KEY_LAST_PLAYED_ID, cleanId)
             ?.putString(KEY_PLAYED_GAME_IDS_LIST, updatedList.joinToString(","))
+            ?.putStringSet(KEY_DISMISSED_PLAYED_IDS, updatedDismissed)
             ?.apply()
         recentPrefs?.edit()?.putString(KEY_LAST_PLAYED_ID, cleanId)?.apply()
     }
@@ -931,24 +954,33 @@ object GameLibraryRepository {
         val cleanId = gameId.trim()
         if (cleanId.isBlank()) return
         userModifiedLastPlayedEarly = true
+        val lowerKey = cleanId.lowercase(Locale.ROOT)
         val updatedList = _playedGameIds.value.filterNot { it.equals(cleanId, ignoreCase = true) }
         _playedGameIds.value = updatedList
+        val updatedDismissed = _dismissedPlayedGameIds.value + lowerKey
+        _dismissedPlayedGameIds.value = updatedDismissed
         val nextLast = updatedList.firstOrNull()
         _lastPlayedId.value = nextLast
         prefs?.edit()
             ?.putString(KEY_LAST_PLAYED_ID, nextLast)
             ?.putString(KEY_PLAYED_GAME_IDS_LIST, updatedList.joinToString(","))
+            ?.putStringSet(KEY_DISMISSED_PLAYED_IDS, updatedDismissed)
             ?.apply()
         recentPrefs?.edit()?.putString(KEY_LAST_PLAYED_ID, nextLast)?.apply()
     }
 
     fun clearPlayedGames() {
         userModifiedLastPlayedEarly = true
+        val clearedAt = System.currentTimeMillis()
         _playedGameIds.value = emptyList()
         _lastPlayedId.value = null
+        _dismissedPlayedGameIds.value = emptySet()
+        _playedClearedAtMs.value = clearedAt
         prefs?.edit()
             ?.remove(KEY_LAST_PLAYED_ID)
             ?.remove(KEY_PLAYED_GAME_IDS_LIST)
+            ?.remove(KEY_DISMISSED_PLAYED_IDS)
+            ?.putLong(KEY_PLAYED_CLEARED_AT_MS, clearedAt)
             ?.apply()
         recentPrefs?.edit()?.remove(KEY_LAST_PLAYED_ID)?.apply()
     }

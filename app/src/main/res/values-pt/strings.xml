@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">Não foi possível atualizar servidores: sem conexão com a internet.</string>
     <string name="notice_catalog_sync_failed">Falha ao baixar a lista de servidores. Mantendo a lista atual.</string>
     <string name="notice_catalog_sync_success">%1$d servidores atualizados.</string>
+    <string name="confirm_switch_tv_title">Mudar para modo TV?</string>
+    <string name="confirm_switch_tv_msg">O app mudará para o layout de tela grande para TV e controle. Você pode voltar ao modo Celular quando quiser.</string>
+    <string name="confirm_switch_tv_btn">Mudar para TV</string>
+    <string name="confirm_switch_phone_title">Mudar para modo Celular?</string>
+    <string name="confirm_switch_phone_msg">O app voltará ao layout de toque para celular. Você pode retornar ao modo TV pelo menu a qualquer momento.</string>
+    <string name="confirm_switch_phone_btn">Modo Celular</string>
+    <string name="confirm_clear_continue_title">Limpar Continuar jogando?</string>
+    <string name="confirm_clear_continue_msg">Os jogos recentes serão removidos da tela inicial. Seus saves na nuvem do Xbox não serão afetados.</string>
+    <string name="notice_cleared_continue_list">Lista Continuar jogando limpa.</string>
+    <string name="home_continue_most_recent">Jogado recentemente</string>
+    <string name="home_continue_remove_cd">Remover %1$s de Continuar jogando</string>
+    <string name="home_xbox_ui_label">Interface Xbox</string>
+    <string name="home_xbox_ui_classic">Clássica (Estável)</string>
+    <string name="home_xbox_ui_new">Nova (play.xbox)</string>
 </resources>

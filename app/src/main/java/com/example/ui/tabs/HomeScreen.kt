@@ -129,7 +129,10 @@ fun HomeScreen(
     val favoriteIds by GameLibraryRepository.favoriteIds.collectAsState()
     val repoLastPlayedId by GameLibraryRepository.lastPlayedId.collectAsState()
     val playedGameIds by GameLibraryRepository.playedGameIds.collectAsState()
+    val dismissedPlayedGameIds by GameLibraryRepository.dismissedPlayedGameIds.collectAsState()
+    val playedClearedAtMs by GameLibraryRepository.playedClearedAtMs.collectAsState()
     val recentSessions by SessionHistoryRepository.sessions.collectAsState()
+    var showClearPlayedConfirm by remember { mutableStateOf(false) }
 
     // Chỉ mở trang game trên Xbox; hệ thống sẽ tự động nhận diện đường link khi người dùng thực sự vào chơi game trên Xbox
     val launchBookmarkOnly: (GameBookmark) -> Unit = { game ->
@@ -150,6 +153,8 @@ fun HomeScreen(
         favoriteIds,
         repoLastPlayedId,
         playedGameIds,
+        dismissedPlayedGameIds,
+        playedClearedAtMs,
         recentSessions
     ) {
         val topFeatured = if (favoriteIds.isEmpty()) {
@@ -187,6 +192,8 @@ fun HomeScreen(
         }
         for (session in recentSessions) {
             if (playedList.size >= 16) break
+            val sessionEndMs = session.startTimeMillis + session.durationSeconds * 1000L
+            if (playedClearedAtMs > 0L && sessionEndMs <= playedClearedAtMs) continue
             val title = session.gameTitle.trim()
             if (title.isNotBlank()) {
                 val matched = featuredGames.firstOrNull {
@@ -194,7 +201,12 @@ fun HomeScreen(
                         it.title.contains(title, ignoreCase = true) ||
                         title.contains(it.title, ignoreCase = true)
                 }
-                if (matched != null && addedIds.add(matched.id.lowercase(java.util.Locale.ROOT))) {
+                val matchedKey = matched?.id?.lowercase(java.util.Locale.ROOT)
+                if (matched != null &&
+                    matchedKey != null &&
+                    matchedKey !in dismissedPlayedGameIds &&
+                    addedIds.add(matchedKey)
+                ) {
                     playedList.add(matched)
                 }
             }
@@ -300,10 +312,32 @@ fun HomeScreen(
                     onToggleFavorite = { GameLibraryRepository.toggleFavorite(it.id) },
                     onNavigateToLibrary = onNavigateToLibrary,
                     onRemovePlayedGame = { GameLibraryRepository.removePlayedGame(it.id) },
-                    onClearPlayedGames = { GameLibraryRepository.clearPlayedGames() }
+                    onClearPlayedGames = { showClearPlayedConfirm = true }
                 )
             }
         }
+    }
+
+    if (showClearPlayedConfirm) {
+        com.example.ui.components.AdaptiveConfirmPopupDialog(
+            title = stringResource(R.string.confirm_clear_continue_title),
+            message = stringResource(R.string.confirm_clear_continue_msg),
+            confirmText = stringResource(R.string.btn_delete),
+            dismissText = stringResource(R.string.btn_cancel),
+            confirmVariant = com.example.ui.components.PopupButtonVariant.DANGER,
+            onConfirm = {
+                showClearPlayedConfirm = false
+                GameLibraryRepository.clearPlayedGames()
+                com.example.ui.components.NoticeCenter.info(
+                    context.getString(R.string.notice_cleared_continue_list)
+                )
+            },
+            onDismiss = { showClearPlayedConfirm = false },
+            dialogTestTag = "confirm_clear_continue_dialog",
+            confirmButtonTestTag = "confirm_clear_continue_ok_button",
+            dismissButtonTestTag = "confirm_clear_continue_cancel_button",
+            defaultFocusOnDismiss = true
+        )
     }
 }
 

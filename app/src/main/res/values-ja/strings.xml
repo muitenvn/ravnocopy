@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">サーバーを更新できません: インターネット未接続です。</string>
     <string name="notice_catalog_sync_failed">サーバー一覧を取得できませんでした。現在のリストを維持します。</string>
     <string name="notice_catalog_sync_success">%1$d 件のサーバーを更新しました。</string>
+    <string name="confirm_switch_tv_title">TVモードに切り替えますか？</string>
+    <string name="confirm_switch_tv_msg">TVとコントローラー向けの大画面レイアウトに切り替わります。いつでもスマホモードに戻せます。</string>
+    <string name="confirm_switch_tv_btn">TVモードへ</string>
+    <string name="confirm_switch_phone_title">スマホモードに切り替えますか？</string>
+    <string name="confirm_switch_phone_msg">タッチ操作向けのスマホレイアウトに切り替わります。メニューからいつでもTVモードに戻せます。</string>
+    <string name="confirm_switch_phone_btn">スマホモードへ</string>
+    <string name="confirm_clear_continue_title">プレイを続ける一覧を削除しますか？</string>
+    <string name="confirm_clear_continue_msg">ホーム画面の最近遊んだゲーム一覧が空になります。Xboxクラウドのセーブデータには影響しません。</string>
+    <string name="notice_cleared_continue_list">プレイを続ける一覧を削除しました。</string>
+    <string name="home_continue_most_recent">最近プレイ</string>
+    <string name="home_continue_remove_cd">%1$s を一覧から削除</string>
+    <string name="home_xbox_ui_label">Xbox 画面</string>
+    <string name="home_xbox_ui_classic">旧版（安定）</string>
+    <string name="home_xbox_ui_new">新版（play.xbox）</string>
 </resources>

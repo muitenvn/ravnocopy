@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">Cannot update servers: no internet connection.</string>
     <string name="notice_catalog_sync_failed">Could not download server list. Keeping current list.</string>
     <string name="notice_catalog_sync_success">Updated %1$d servers.</string>
+    <string name="confirm_switch_tv_title">Switch to TV Mode?</string>
+    <string name="confirm_switch_tv_msg">The app will switch to the large-screen TV &amp; gamepad layout. You can switch back to Phone Mode anytime.</string>
+    <string name="confirm_switch_tv_btn">Switch to TV</string>
+    <string name="confirm_switch_phone_title">Switch to Phone Mode?</string>
+    <string name="confirm_switch_phone_msg">The app will switch to the touch-friendly phone layout. You can return to TV Mode anytime from the menu.</string>
+    <string name="confirm_switch_phone_btn">Switch to Phone</string>
+    <string name="confirm_clear_continue_title">Clear Continue Playing?</string>
+    <string name="confirm_clear_continue_msg">Recent games will be removed from Continue Playing on Home. Your Xbox cloud saves are not affected.</string>
+    <string name="notice_cleared_continue_list">Cleared Continue Playing list.</string>
+    <string name="home_continue_most_recent">Most recent</string>
+    <string name="home_continue_remove_cd">Remove %1$s from Continue Playing</string>
+    <string name="home_xbox_ui_label">Xbox UI</string>
+    <string name="home_xbox_ui_classic">Classic (Stable)</string>
+    <string name="home_xbox_ui_new">New (play.xbox)</string>
 </resources>

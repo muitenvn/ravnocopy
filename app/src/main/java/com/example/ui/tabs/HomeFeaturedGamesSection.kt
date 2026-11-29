@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +108,9 @@ internal fun FeaturedGamesSection(
         list.toList()
     }
     val primaryContinueGame = orderedPlayedGames.firstOrNull()
+    val otherPlayedGames = remember(orderedPlayedGames) {
+        if (orderedPlayedGames.size > 1) orderedPlayedGames.drop(1) else emptyList()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Mục "Tiếp tục chơi" — danh sách riêng các game đã thực sự chơi trên Xbox (tự nhận diện từ đường link)
@@ -175,9 +180,11 @@ internal fun FeaturedGamesSection(
             }
 
             if (primaryContinueGame != null) {
-                // Thẻ nổi bật của game vừa chơi gần nhất trên Xbox
+                // Thẻ nổi bật của game vừa chơi gần nhất trên Xbox (không lặp lại trong hàng ngang bên dưới)
                 var thumbLoaded by remember(primaryContinueGame.id, primaryContinueGame.imageUrl) { mutableStateOf(false) }
-                Row(
+                var thumbFailed by remember(primaryContinueGame.id, primaryContinueGame.imageUrl) { mutableStateOf(false) }
+                val primaryRemoveCd = stringResource(R.string.home_continue_remove_cd, primaryContinueGame.title)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(QUICK_RESUME_SHAPE)
@@ -186,217 +193,262 @@ internal fun FeaturedGamesSection(
                         .gamepadClickable(cornerRadius = 12.dp) { onLaunchBookmark(primaryContinueGame) }
                         .padding(10.dp)
                         .testTag("continue_last_game_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(QUICK_RESUME_ICON_SHAPE)
-                            .background(Color(0xFF1F4E5F), QUICK_RESUME_ICON_SHAPE)
-                            .border(1.dp, XboxCardBorder, QUICK_RESUME_ICON_SHAPE),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!thumbLoaded) {
-                            Text(
-                                text = primaryContinueGame.monogram,
-                                color = TextPrimary,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        if (!primaryContinueGame.imageUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = remember(primaryContinueGame.imageUrl) {
-                                    ImageRequest.Builder(context)
-                                        .data(primaryContinueGame.imageUrl)
-                                        .size(160, 160)
-                                        .allowRgb565(true)
-                                        .crossfade(false)
-                                        .build()
-                                },
-                                contentDescription = primaryContinueGame.title,
-                                contentScale = ContentScale.Crop,
-                                onSuccess = { thumbLoaded = true },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else if (primaryContinueGame.drawableResId != null) {
-                            Image(
-                                painter = painterResource(id = primaryContinueGame.drawableResId),
-                                contentDescription = primaryContinueGame.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = config.tr(
-                                "Đang chơi gần nhất • Tự nhận diện trên Xbox",
-                                "Last played • Auto-detected on Xbox"
-                            ),
-                            color = XboxNeonGreen,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = primaryContinueGame.title,
-                            color = TextPrimary,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = primaryContinueGame.localizedCategory(isEn),
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
                     Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .clip(RECENT_CHIP_SHAPE)
-                            .background(XboxNeonGreen, RECENT_CHIP_SHAPE)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = Color(0xFF03140B),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = config.tr("Chơi tiếp", "Resume"),
-                            color = Color(0xFF03140B),
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-
-                // Danh sách riêng các game đã chơi (hiển thị đầy đủ cả khi có từ 1 game trở lên)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_continue_playing_list")
-                ) {
-                    items(orderedPlayedGames, key = { "played_${it.id}" }) { playedGame ->
-                        var itemThumbLoaded by remember(playedGame.id, playedGame.imageUrl) { mutableStateOf(false) }
-                        val isLatest = playedGame.id.equals(primaryContinueGame.id, ignoreCase = true)
                         Row(
-                            modifier = Modifier
-                                .width(228.dp)
-                                .clip(QUICK_RESUME_SHAPE)
-                                .background(
-                                    if (isLatest) Color(0xFF102119) else XboxSurfaceVariant,
-                                    QUICK_RESUME_SHAPE
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isLatest) XboxNeonGreen.copy(alpha = 0.5f) else XboxCardBorder,
-                                    QUICK_RESUME_SHAPE
-                                )
-                                .gamepadClickable(cornerRadius = 12.dp) { onLaunchBookmark(playedGame) }
-                                .padding(8.dp)
-                                .testTag("continue_played_item_${playedGame.id}"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(QUICK_RESUME_ICON_SHAPE)
-                                    .background(Color(0xFF1F4E5F), QUICK_RESUME_ICON_SHAPE)
-                                    .border(1.dp, XboxCardBorder, QUICK_RESUME_ICON_SHAPE),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!itemThumbLoaded) {
-                                    Text(
-                                        text = playedGame.monogram,
-                                        color = TextPrimary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                if (!playedGame.imageUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = remember(playedGame.imageUrl) {
-                                            ImageRequest.Builder(context)
-                                                .data(playedGame.imageUrl)
-                                                .size(120, 120)
-                                                .allowRgb565(true)
-                                                .crossfade(false)
-                                                .build()
-                                        },
-                                        contentDescription = playedGame.title,
-                                        contentScale = ContentScale.Crop,
-                                        onSuccess = { itemThumbLoaded = true },
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(XboxNeonGreen)
+                            )
+                            Text(
+                                text = stringResource(R.string.home_continue_most_recent),
+                                color = XboxNeonGreen,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0D1511), CircleShape)
+                                .border(1.dp, XboxCardBorder, CircleShape)
+                                .gamepadClickable(cornerRadius = 14.dp) { onRemovePlayedGame(primaryContinueGame) }
+                                .testTag("remove_played_${primaryContinueGame.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "×",
+                                color = TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { contentDescription = primaryRemoveCd }
+                            )
+                        }
+                    }
 
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(1.dp)
-                            ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(QUICK_RESUME_ICON_SHAPE)
+                                .background(Color(0xFF1F4E5F), QUICK_RESUME_ICON_SHAPE)
+                                .border(1.dp, XboxCardBorder, QUICK_RESUME_ICON_SHAPE),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val showPrimaryDrawable = (primaryContinueGame.imageUrl.isNullOrBlank() || thumbFailed) &&
+                                primaryContinueGame.drawableResId != null
+                            if (!thumbLoaded && !showPrimaryDrawable) {
                                 Text(
-                                    text = playedGame.title,
+                                    text = primaryContinueGame.monogram,
                                     color = TextPrimary,
                                     fontFamily = SpaceGroteskFontFamily,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isLatest) {
-                                        config.tr("Vừa chơi gần nhất", "Most recent")
-                                    } else {
-                                        config.tr("Đã chơi trên Xbox", "Played on Xbox")
-                                    },
-                                    color = if (isLatest) XboxNeonGreen else TextSecondary,
-                                    fontSize = 10.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                             }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF0D1511), CircleShape)
-                                    .border(1.dp, XboxCardBorder, CircleShape)
-                                    .gamepadClickable(cornerRadius = 14.dp) { onRemovePlayedGame(playedGame) }
-                                    .testTag("remove_played_${playedGame.id}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "×",
-                                    color = TextSecondary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
+                            if (!primaryContinueGame.imageUrl.isNullOrBlank() && !thumbFailed) {
+                                AsyncImage(
+                                    model = remember(primaryContinueGame.imageUrl) {
+                                        ImageRequest.Builder(context)
+                                            .data(primaryContinueGame.imageUrl)
+                                            .size(160, 160)
+                                            .allowRgb565(true)
+                                            .crossfade(false)
+                                            .build()
+                                    },
+                                    contentDescription = primaryContinueGame.title,
+                                    contentScale = ContentScale.Crop,
+                                    onSuccess = { thumbLoaded = true },
+                                    onError = { thumbFailed = true },
+                                    modifier = Modifier.fillMaxSize()
                                 )
+                            } else if (primaryContinueGame.drawableResId != null) {
+                                Image(
+                                    painter = painterResource(id = primaryContinueGame.drawableResId),
+                                    contentDescription = primaryContinueGame.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = primaryContinueGame.title,
+                                color = TextPrimary,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = primaryContinueGame.localizedCategory(isEn),
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .clip(RECENT_CHIP_SHAPE)
+                                .background(XboxNeonGreen, RECENT_CHIP_SHAPE)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color(0xFF03140B),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = config.tr("Chơi tiếp", "Resume"),
+                                color = Color(0xFF03140B),
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                // Các game đã chơi trước đó (không lặp lại game gần nhất đã hiển thị ở thẻ nổi bật trên)
+                if (otherPlayedGames.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_continue_playing_list")
+                    ) {
+                        items(otherPlayedGames, key = { "played_${it.id}" }) { playedGame ->
+                            var itemThumbLoaded by remember(playedGame.id, playedGame.imageUrl) { mutableStateOf(false) }
+                            var itemThumbFailed by remember(playedGame.id, playedGame.imageUrl) { mutableStateOf(false) }
+                            val itemRemoveCd = stringResource(R.string.home_continue_remove_cd, playedGame.title)
+                            Row(
+                                modifier = Modifier
+                                    .width(228.dp)
+                                    .clip(QUICK_RESUME_SHAPE)
+                                    .background(XboxSurfaceVariant, QUICK_RESUME_SHAPE)
+                                    .border(1.dp, XboxCardBorder, QUICK_RESUME_SHAPE)
+                                    .gamepadClickable(cornerRadius = 12.dp) { onLaunchBookmark(playedGame) }
+                                    .padding(8.dp)
+                                    .testTag("continue_played_item_${playedGame.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(QUICK_RESUME_ICON_SHAPE)
+                                        .background(Color(0xFF1F4E5F), QUICK_RESUME_ICON_SHAPE)
+                                        .border(1.dp, XboxCardBorder, QUICK_RESUME_ICON_SHAPE),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val showItemDrawable = (playedGame.imageUrl.isNullOrBlank() || itemThumbFailed) &&
+                                        playedGame.drawableResId != null
+                                    if (!itemThumbLoaded && !showItemDrawable) {
+                                        Text(
+                                            text = playedGame.monogram,
+                                            color = TextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (!playedGame.imageUrl.isNullOrBlank() && !itemThumbFailed) {
+                                        AsyncImage(
+                                            model = remember(playedGame.imageUrl) {
+                                                ImageRequest.Builder(context)
+                                                    .data(playedGame.imageUrl)
+                                                    .size(120, 120)
+                                                    .allowRgb565(true)
+                                                    .crossfade(false)
+                                                    .build()
+                                            },
+                                            contentDescription = playedGame.title,
+                                            contentScale = ContentScale.Crop,
+                                            onSuccess = { itemThumbLoaded = true },
+                                            onError = { itemThumbFailed = true },
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else if (playedGame.drawableResId != null) {
+                                        Image(
+                                            painter = painterResource(id = playedGame.drawableResId),
+                                            contentDescription = playedGame.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        text = playedGame.title,
+                                        color = TextPrimary,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = config.tr("Đã chơi trên Xbox", "Played on Xbox"),
+                                        color = TextSecondary,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF0D1511), CircleShape)
+                                        .border(1.dp, XboxCardBorder, CircleShape)
+                                        .gamepadClickable(cornerRadius = 14.dp) { onRemovePlayedGame(playedGame) }
+                                        .testTag("remove_played_${playedGame.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "×",
+                                        color = TextSecondary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.semantics { contentDescription = itemRemoveCd }
+                                    )
+                                }
                             }
                         }
                     }

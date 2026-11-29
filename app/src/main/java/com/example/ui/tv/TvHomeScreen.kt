@@ -22,8 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,8 +82,11 @@ internal fun TvHomeScreen(
     val favoriteIds by GameLibraryRepository.favoriteIds.collectAsState()
     val repoLastPlayedId by GameLibraryRepository.lastPlayedId.collectAsState()
     val playedGameIds by GameLibraryRepository.playedGameIds.collectAsState()
+    val dismissedPlayedGameIds by GameLibraryRepository.dismissedPlayedGameIds.collectAsState()
+    val playedClearedAtMs by GameLibraryRepository.playedClearedAtMs.collectAsState()
     val recentSessions by SessionHistoryRepository.sessions.collectAsState()
     val updateState by UpdateChecker.state.collectAsState()
+    var showSwitchToPhoneConfirm by remember { mutableStateOf(false) }
 
     val initialLists = remember {
         Pair(emptyList<Pair<GameBookmark, String>>(), featuredGames.take(16))
@@ -93,6 +98,8 @@ internal fun TvHomeScreen(
         favoriteIds,
         repoLastPlayedId,
         playedGameIds,
+        dismissedPlayedGameIds,
+        playedClearedAtMs,
         recentSessions,
         config.appLanguage
     ) {
@@ -140,6 +147,8 @@ internal fun TvHomeScreen(
             }
             for (session in recentSessions) {
                 if (playedPairs.size >= 12) break
+                val sessionEndMs = session.startTimeMillis + session.durationSeconds * 1000L
+                if (playedClearedAtMs > 0L && sessionEndMs <= playedClearedAtMs) continue
                 val t = session.gameTitle.trim()
                 if (t.isNotBlank()) {
                     val matched = featuredGames.firstOrNull {
@@ -147,7 +156,12 @@ internal fun TvHomeScreen(
                             it.title.contains(t, ignoreCase = true) ||
                             t.contains(it.title, ignoreCase = true)
                     }
-                    if (matched != null && seenIds.add(matched.id.lowercase())) {
+                    val matchedKey = matched?.id?.lowercase()
+                    if (matched != null &&
+                        matchedKey != null &&
+                        matchedKey !in dismissedPlayedGameIds &&
+                        seenIds.add(matchedKey)
+                    ) {
                         playedPairs.add(matched to subtitleForGame(matched, playedPairs.size))
                     }
                 }
@@ -255,10 +269,7 @@ internal fun TvHomeScreen(
                         text = config.tr("Điện thoại", "Phone UI"),
                         scale = scale,
                         tone = TvPillTone.CYAN,
-                        onClick = {
-                            com.example.data.AppLogger.info("UI", "TV header: Switch to Phone UI")
-                            SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.PHONE)
-                        },
+                        onClick = { showSwitchToPhoneConfirm = true },
                         modifier = Modifier.testTag("tv_home_switch_phone_ui_pill")
                     )
 
@@ -480,6 +491,25 @@ internal fun TvHomeScreen(
                 }
             }
         }
+    }
+
+    if (showSwitchToPhoneConfirm) {
+        com.example.ui.components.AdaptiveConfirmPopupDialog(
+            title = androidx.compose.ui.res.stringResource(com.example.R.string.confirm_switch_phone_title),
+            message = androidx.compose.ui.res.stringResource(com.example.R.string.confirm_switch_phone_msg),
+            confirmText = androidx.compose.ui.res.stringResource(com.example.R.string.confirm_switch_phone_btn),
+            dismissText = androidx.compose.ui.res.stringResource(com.example.R.string.btn_cancel),
+            onConfirm = {
+                showSwitchToPhoneConfirm = false
+                com.example.data.AppLogger.info("UI", "TV header: Confirmed switch to Phone UI")
+                SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.PHONE)
+            },
+            onDismiss = { showSwitchToPhoneConfirm = false },
+            dialogTestTag = "confirm_switch_phone_dialog",
+            confirmButtonTestTag = "confirm_switch_phone_ok_button",
+            dismissButtonTestTag = "confirm_switch_phone_cancel_button",
+            defaultFocusOnDismiss = true
+        )
     }
 }
 

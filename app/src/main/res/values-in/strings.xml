@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">Tidak bisa memperbarui server: tidak ada koneksi internet.</string>
     <string name="notice_catalog_sync_failed">Gagal mengunduh daftar server. Daftar lama tetap disimpan.</string>
     <string name="notice_catalog_sync_success">%1$d server diperbarui.</string>
+    <string name="confirm_switch_tv_title">Pindah ke Mode TV?</string>
+    <string name="confirm_switch_tv_msg">Aplikasi akan beralih ke tata letak layar lebar untuk TV dan gamepad. Anda dapat kembali ke Mode Ponsel kapan saja.</string>
+    <string name="confirm_switch_tv_btn">Pindah ke TV</string>
+    <string name="confirm_switch_phone_title">Pindah ke Mode Ponsel?</string>
+    <string name="confirm_switch_phone_msg">Aplikasi akan beralih ke tata letak sentuh untuk ponsel. Anda dapat kembali ke Mode TV kapan saja dari menu.</string>
+    <string name="confirm_switch_phone_btn">Mode Ponsel</string>
+    <string name="confirm_clear_continue_title">Hapus daftar Lanjutkan Bermain?</string>
+    <string name="confirm_clear_continue_msg">Game terakhir akan dihapus dari Lanjutkan Bermain di Beranda. Data simpanan cloud Xbox Anda tidak terpengaruh.</string>
+    <string name="notice_cleared_continue_list">Daftar Lanjutkan Bermain dihapus.</string>
+    <string name="home_continue_most_recent">Terakhir dimainkan</string>
+    <string name="home_continue_remove_cd">Hapus %1$s dari Lanjutkan Bermain</string>
+    <string name="home_xbox_ui_label">Antarmuka Xbox</string>
+    <string name="home_xbox_ui_classic">Klasik (Stabil)</string>
+    <string name="home_xbox_ui_new">Baru (play.xbox)</string>
 </resources>

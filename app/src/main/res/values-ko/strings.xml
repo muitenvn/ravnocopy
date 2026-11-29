@@ -551,4 +551,18 @@
     <string name="notice_catalog_sync_no_network">서버를 업데이트할 수 없습니다: 인터넷 연결이 없습니다.</string>
     <string name="notice_catalog_sync_failed">서버 목록을 불러오지 못했습니다. 기존 목록을 유지합니다.</string>
     <string name="notice_catalog_sync_success">%1$d개 서버를 업데이트했습니다.</string>
+    <string name="confirm_switch_tv_title">TV 모드로 전환할까요?</string>
+    <string name="confirm_switch_tv_msg">TV와 게임패드용 대화면 레이아웃으로 전환됩니다. 언제든 휴대폰 모드로 돌아갈 수 있습니다.</string>
+    <string name="confirm_switch_tv_btn">TV로 전환</string>
+    <string name="confirm_switch_phone_title">휴대폰 모드로 전환할까요?</string>
+    <string name="confirm_switch_phone_msg">휴대폰 터치용 레이아웃으로 전환됩니다. 메뉴에서 언제든 TV 모드로 다시 전환할 수 있습니다.</string>
+    <string name="confirm_switch_phone_btn">휴대폰 모드</string>
+    <string name="confirm_clear_continue_title">이어서 플레이 목록을 지울까요?</string>
+    <string name="confirm_clear_continue_msg">홈 화면의 최근 플레이 목록이 지워집니다. Xbox 클라우드 저장 데이터에는 영향이 없습니다.</string>
+    <string name="notice_cleared_continue_list">이어서 플레이 목록을 지웠습니다.</string>
+    <string name="home_continue_most_recent">최근 플레이</string>
+    <string name="home_continue_remove_cd">이어서 플레이에서 %1$s 제거</string>
+    <string name="home_xbox_ui_label">Xbox 화면</string>
+    <string name="home_xbox_ui_classic">구버전 (안정)</string>
+    <string name="home_xbox_ui_new">신버전 (play.xbox)</string>
 </resources>
