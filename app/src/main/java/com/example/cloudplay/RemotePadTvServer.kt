@@ -73,6 +73,8 @@ data class TvRemotePadServerState(
     val rememberedDevices: List<PairedPhoneDevice> = emptyList(),
     val versionMismatchNoticeVi: String = "",
     val versionMismatchNoticeEn: String = "",
+    val versionMismatchResult: VersionCheckResult? = null,
+    val versionMismatchClientVersion: Int = 0,
     val pairPromptTick: Long = 0L,
     val remoteRelayEnabled: Boolean = false,
     val remoteRelayStatus: TvRemoteRelayStatus = TvRemoteRelayStatus.OFF,
@@ -238,7 +240,9 @@ object RemotePadTvServer {
                 currentPin = newPin,
                 localIpAddress = localIp,
                 versionMismatchNoticeVi = "",
-                versionMismatchNoticeEn = ""
+                versionMismatchNoticeEn = "",
+                versionMismatchResult = null,
+                versionMismatchClientVersion = 0
             )
         }
         startServerIfNeeded(context.applicationContext)
@@ -253,7 +257,9 @@ object RemotePadTvServer {
                 failedPinAttempts = 0,
                 lockoutRemainingSec = 0,
                 versionMismatchNoticeVi = "",
-                versionMismatchNoticeEn = ""
+                versionMismatchNoticeEn = "",
+                versionMismatchResult = null,
+                versionMismatchClientVersion = 0
             )
         }
     }
@@ -353,7 +359,9 @@ object RemotePadTvServer {
                 remoteFailedAttempts = 0,
                 remoteLockoutRemainingSec = 0,
                 versionMismatchNoticeVi = "",
-                versionMismatchNoticeEn = ""
+                versionMismatchNoticeEn = "",
+                versionMismatchResult = null,
+                versionMismatchClientVersion = 0
             )
         }
         refreshNsdRegistration()
@@ -839,7 +847,9 @@ object RemotePadTvServer {
                 _state.update {
                     it.copy(
                         versionMismatchNoticeVi = "Cần cập nhật Ravno (TV đang dùng giao thức v${RemotePadProtocol.PROTOCOL_VERSION}, điện thoại dùng v$clientVersion).",
-                        versionMismatchNoticeEn = "Need to update Ravno (TV uses protocol v${RemotePadProtocol.PROTOCOL_VERSION}, phone uses v$clientVersion)."
+                        versionMismatchNoticeEn = "Need to update Ravno (TV uses protocol v${RemotePadProtocol.PROTOCOL_VERSION}, phone uses v$clientVersion).",
+                        versionMismatchResult = VersionCheckResult.NEED_UPDATE_CLOUDPLAY,
+                        versionMismatchClientVersion = clientVersion
                     )
                 }
                 sendFrame(
@@ -855,7 +865,9 @@ object RemotePadTvServer {
                 _state.update {
                     it.copy(
                         versionMismatchNoticeVi = "Cần cập nhật Ravno Pad trên điện thoại (TV dùng v${RemotePadProtocol.PROTOCOL_VERSION}, điện thoại dùng v$clientVersion).",
-                        versionMismatchNoticeEn = "Need to update Ravno Pad on phone (TV uses v${RemotePadProtocol.PROTOCOL_VERSION}, phone uses v$clientVersion)."
+                        versionMismatchNoticeEn = "Need to update Ravno Pad on phone (TV uses v${RemotePadProtocol.PROTOCOL_VERSION}, phone uses v$clientVersion).",
+                        versionMismatchResult = VersionCheckResult.NEED_UPDATE_PAD,
+                        versionMismatchClientVersion = clientVersion
                     )
                 }
                 sendFrame(
@@ -904,7 +916,9 @@ object RemotePadTvServer {
                 connectedPlayerIndex = 1,
                 activeTransportMode = TvPadTransportMode.LAN,
                 versionMismatchNoticeVi = "",
-                versionMismatchNoticeEn = ""
+                versionMismatchNoticeEn = "",
+                versionMismatchResult = null,
+                versionMismatchClientVersion = 0
             )
         }
         refreshNsdRegistration()

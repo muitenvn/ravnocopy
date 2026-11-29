@@ -352,11 +352,9 @@ fun VisualControllerMapperDialog(
                                     onClick = {
                                         SettingsRepository.resetPhysicalButtonMap()
                                         confirmResetPending = false
-                                        Toast.makeText(
-                                            context,
-                                            config.tr("Đã đặt lại sơ đồ nút tay cầm", "Controller bindings reset"),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        NoticeCenter.success(
+                                            context.getString(com.example.R.string.notice_controller_bindings_reset)
+                                        )
                                     },
                                     isPrimary = false,
                                     containerColor = Color(0xFF3A1A1A),

@@ -140,36 +140,19 @@ internal fun HudNetworkTabContent(
     val isRed = pVal > 120 || jVal > 20 || dVal > 18.0
     val isYellow = !isRed && (pVal in 80..120 || jVal in 8..20 || dVal in 12.0..18.0)
     val assessmentText = when {
-        pVal <= 0 && dVal <= 0.0 -> config.tr(
-            "Đang đồng bộ thông số luồng WebRTC...",
-            "Syncing WebRTC stream metrics..."
-        )
+        pVal <= 0 && dVal <= 0.0 -> androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_syncing)
         isRed -> when {
-            vpnState.mode != NetworkMode.DIRECT_NETWORK && pVal > 120 -> config.tr(
-                "Độ trễ cao (${pVal}ms). Hãy tắt VPN để đi thẳng giảm lag.",
-                "High latency (${pVal}ms). Turn off VPN for direct routing."
-            )
-            dVal > 18.0 -> config.tr(
-                "Giải mã chậm (${String.format("%.1f", dVal)}ms). Thử hạ về 720p hoặc để máy mát hơn.",
-                "Slow decode (${String.format("%.1f", dVal)}ms). Try 720p or let phone cool."
-            )
-            jVal > 20 -> config.tr(
-                "Mạng dao động mạnh (${jVal}ms). Lại gần Wi-Fi hoặc nơi sóng 4G mạnh hơn.",
-                "High jitter (${jVal}ms). Move closer to Wi-Fi or stronger signal."
-            )
-            else -> config.tr(
-                "Độ trễ cao (${pVal}ms). Kiểm tra tải ngầm hoặc chuyển mạng.",
-                "High latency (${pVal}ms). Pause background downloads or switch network."
-            )
+            vpnState.mode != NetworkMode.DIRECT_NETWORK && pVal > 120 ->
+                androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_high_ping_vpn, pVal)
+            dVal > 18.0 ->
+                androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_slow_decode, String.format("%.1f", dVal))
+            jVal > 20 ->
+                androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_high_jitter, jVal)
+            else ->
+                androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_high_ping, pVal)
         }
-        isYellow -> config.tr(
-            "Mạng hơi dao động (${pVal}ms | jitter ${jVal}ms). Giữ chất lượng Tự động.",
-            "Moderate link (${pVal}ms | jitter ${jVal}ms). Keep Auto quality on."
-        )
-        else -> config.tr(
-            "Đường truyền ổn định (${pVal}ms | giải mã ${String.format("%.1f", dVal)}ms).",
-            "Stable stream (${pVal}ms | decode ${String.format("%.1f", dVal)}ms)."
-        )
+        isYellow -> androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_moderate, pVal, jVal)
+        else -> androidx.compose.ui.res.stringResource(com.example.R.string.hud_assess_stable, pVal, String.format("%.1f", dVal))
     }
 
     var showLagDiag by remember { mutableStateOf(false) }
@@ -626,9 +609,10 @@ internal fun HudImageTabContent(
 
         if (networkStatus.isWeakWifiSignal || networkStatus.isWeakCellularSignal) {
             HudNoteCard(
-                text = config.tr(
-                    "Sóng yếu: tự chỉnh đệm ${liveBufMs}ms, trần SDP ${String.format("%.1f", liveMbps)}M (phiên sau).",
-                    "Weak signal: auto buffer ${liveBufMs}ms, SDP cap ${String.format("%.1f", liveMbps)}M (next session)."
+                text = androidx.compose.ui.res.stringResource(
+                    com.example.R.string.hud_note_weak_signal,
+                    liveBufMs,
+                    String.format("%.1f", liveMbps)
                 ),
                 isWarning = true
             )
@@ -636,15 +620,9 @@ internal fun HudImageTabContent(
 
         HudNoteCard(
             text = if (isThermalWarmOrHot) {
-                config.tr(
-                    "Máy đang nóng, nên hạ chất lượng truyền tải hoặc tắt Làm nét để mát máy.",
-                    "Device is warm, consider lowering stream quality or turning off Clarity Boost."
-                )
+                androidx.compose.ui.res.stringResource(com.example.R.string.hud_note_thermal_warm)
             } else {
-                config.tr(
-                    "Thay đổi chất lượng áp dụng ở phiên sau. Máy đang nóng thì nên hạ chất lượng.",
-                    "Quality changes apply on next session. Lower quality if device runs hot."
-                )
+                androidx.compose.ui.res.stringResource(com.example.R.string.hud_note_quality_next_session)
             },
             isWarning = isThermalWarmOrHot
         )

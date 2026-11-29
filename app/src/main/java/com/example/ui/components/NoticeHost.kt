@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -80,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.rememberXboxMotionEnabled
+import com.example.ui.tv.computeTvScale
 import kotlinx.coroutines.delay
 
 /**
@@ -251,6 +253,7 @@ fun InGameNoticeHost(
     val sortedBottom = queueState.sortedItemsFor(NoticeSlot.BOTTOM, bottomNotices)
     val activeBottom = sortedBottom.firstOrNull()
     val bottomPendingCount = (sortedBottom.size - 1).coerceAtLeast(0)
+    val activeShortNotice by NoticeCenter.activeNotice.collectAsState()
 
     // Tự động tắt cho các thông báo đẩy qua NoticeQueueState có autoDismissMs
     LaunchedEffect(activeTop?.id, activeTop?.autoDismissMs) {
@@ -370,9 +373,9 @@ fun InGameNoticeHost(
             }
         }
 
-        // KHE B: Nhắc có hành động (giữa-dưới, một khe duy nhất)
+        // KHE B: Nhắc có hành động (giữa-dưới, một khe duy nhất; tạm nhường chỗ khi có xác nhận ngắn loại C)
         AnimatedVisibility(
-            visible = activeBottom != null,
+            visible = activeBottom != null && activeShortNotice == null,
             enter = bottomEnter,
             exit = bottomExit,
             modifier = Modifier
@@ -402,6 +405,33 @@ fun InGameNoticeHost(
                         }
                     )
                 }
+            }
+        }
+
+        // KHE C (trong game): Xác nhận ngắn tạm thế chỗ khe dưới, tự tắt rồi trả lại khe B
+        val tvScale = remember(maxWidth, maxHeight, density.fontScale) {
+            computeTvScale(maxWidth, maxHeight, density.fontScale)
+        }
+        val shortMaxWidth = if (isTvUiMode) {
+            minOf(maxWidth - bottomSideMargin * 2, (540.dp * tvScale).coerceAtLeast(280.dp))
+        } else {
+            minOf(maxWidth - bottomSideMargin * 2, 460.dp)
+        }
+        AnimatedVisibility(
+            visible = activeShortNotice != null,
+            enter = bottomEnter,
+            exit = bottomExit,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomMargin, start = bottomSideMargin, end = bottomSideMargin)
+                .widthIn(max = shortMaxWidth)
+        ) {
+            activeShortNotice?.let { shortNotice ->
+                ShortNoticePill(
+                    notice = shortNotice,
+                    isTvUiMode = isTvUiMode,
+                    tvScale = tvScale
+                )
             }
         }
     }
@@ -744,3 +774,179 @@ private fun NoticeKeyHintPair(
         )
     }
 }
+
+/**
+ * Host duy nhất cho thông báo xác nhận ngắn (Loại C) đặt ở gốc giao diện (ngoài màn hình game).
+ * Trong game, InGameNoticeHost dùng lại khe dưới nên hai host không bao giờ chồng lên nhau.
+ */
+@Composable
+fun GlobalShortNoticeHost(
+    isTvUiMode: Boolean,
+    lowEndDeviceMode: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val activeShortNotice by NoticeCenter.activeNotice.collectAsState()
+    val motionEnabled = rememberXboxMotionEnabled(lowEndDeviceMode = lowEndDeviceMode)
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val safeH = maxOf(
+        safeInsets.calculateStartPadding(layoutDirection),
+        safeInsets.calculateEndPadding(layoutDirection)
+    )
+    val safeTop = safeInsets.calculateTopPadding()
+    val safeBottom = safeInsets.calculateBottomPadding()
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(start = safeH, end = safeH, top = safeTop, bottom = safeBottom)
+    ) {
+        val tvScale = remember(maxWidth, maxHeight, density.fontScale) {
+            computeTvScale(maxWidth, maxHeight, density.fontScale)
+        }
+        val isPortraitPhone = !isTvUiMode && maxHeight >= maxWidth && maxWidth < 600.dp
+        val bottomMargin = when {
+            isTvUiMode -> maxOf((24.dp * tvScale).coerceAtLeast(18.dp), maxHeight * 0.045f)
+            isPortraitPhone -> 74.dp
+            else -> 18.dp
+        }
+        val sideMargin = if (isTvUiMode) {
+            maxOf((36.dp * tvScale).coerceAtLeast(24.dp), maxWidth * 0.045f)
+        } else {
+            14.dp
+        }
+        val maxPillWidth = if (isTvUiMode) {
+            minOf(maxWidth - sideMargin * 2, (540.dp * tvScale).coerceAtLeast(280.dp))
+        } else {
+            minOf(maxWidth - sideMargin * 2, 460.dp)
+        }
+
+        val enterAnim: EnterTransition = if (motionEnabled) {
+            slideInVertically(animationSpec = tween(150), initialOffsetY = { it / 2 }) +
+                fadeIn(animationSpec = tween(140))
+        } else {
+            EnterTransition.None
+        }
+        val exitAnim: ExitTransition = if (motionEnabled) {
+            slideOutVertically(animationSpec = tween(110), targetOffsetY = { it / 2 }) +
+                fadeOut(animationSpec = tween(100))
+        } else {
+            ExitTransition.None
+        }
+
+        AnimatedVisibility(
+            visible = activeShortNotice != null,
+            enter = enterAnim,
+            exit = exitAnim,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomMargin, start = sideMargin, end = sideMargin)
+                .widthIn(max = maxPillWidth)
+        ) {
+            activeShortNotice?.let { notice ->
+                ShortNoticePill(
+                    notice = notice,
+                    isTvUiMode = isTvUiMode,
+                    tvScale = tvScale
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ShortNoticePill(
+    notice: ShortNotice,
+    isTvUiMode: Boolean,
+    tvScale: Float,
+    modifier: Modifier = Modifier
+) {
+    val dotColor = when (notice.severity) {
+        NoticeSeverity.INFO -> PopupColors.Cyan
+        NoticeSeverity.SUCCESS -> PopupColors.Accent
+        NoticeSeverity.WARNING -> PopupColors.Warn
+        NoticeSeverity.ERROR -> PopupColors.Danger
+    }
+    val borderColor = when (notice.severity) {
+        NoticeSeverity.ERROR -> PopupColors.Danger.copy(alpha = 0.45f)
+        NoticeSeverity.WARNING -> PopupColors.Warn.copy(alpha = 0.40f)
+        NoticeSeverity.SUCCESS -> PopupColors.Accent.copy(alpha = 0.35f)
+        NoticeSeverity.INFO -> PopupColors.Line
+    }
+    val severityLabel = when (notice.severity) {
+        NoticeSeverity.INFO -> stringResource(R.string.notice_severity_info)
+        NoticeSeverity.SUCCESS -> stringResource(R.string.notice_severity_success)
+        NoticeSeverity.WARNING -> stringResource(R.string.notice_severity_warning)
+        NoticeSeverity.ERROR -> stringResource(R.string.notice_severity_error)
+    }
+    val accessibleDesc = buildString {
+        append(severityLabel)
+        append(": ")
+        append(notice.message)
+        if (!notice.subtitle.isNullOrBlank()) {
+            append(". ")
+            append(notice.subtitle)
+        }
+    }
+
+    val corner = if (isTvUiMode) (10.dp * tvScale).coerceAtLeast(8.dp) else 10.dp
+    val padH = if (isTvUiMode) (14.dp * tvScale).coerceAtLeast(10.dp) else 14.dp
+    val padV = if (isTvUiMode) (9.dp * tvScale).coerceAtLeast(7.dp) else 9.dp
+    val dotSize = if (isTvUiMode) (8.dp * tvScale).coerceAtLeast(6.dp) else 7.dp
+    val gap = if (isTvUiMode) (9.dp * tvScale).coerceAtLeast(7.dp) else 8.dp
+    val msgFontSp = if (isTvUiMode) (14f * tvScale).coerceAtLeast(11.5f).sp else 12.5.sp
+    val msgLineSp = if (isTvUiMode) (18f * tvScale).coerceAtLeast(15f).sp else 16.sp
+    val subFontSp = if (isTvUiMode) (12f * tvScale).coerceAtLeast(10f).sp else 11.sp
+    val subLineSp = if (isTvUiMode) (15.5f * tvScale).coerceAtLeast(13f).sp else 14.sp
+
+    val shape = RoundedCornerShape(corner)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(PopupColors.Surface, shape)
+            .border(1.dp, borderColor, shape)
+            .padding(horizontal = padH, vertical = padV)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = accessibleDesc
+            }
+            .testTag("short_notice_pill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(gap)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(dotSize)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = notice.message,
+                color = PopupColors.Text,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = msgFontSp,
+                lineHeight = msgLineSp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!notice.subtitle.isNullOrBlank()) {
+                Text(
+                    text = notice.subtitle,
+                    color = PopupColors.Muted,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = subFontSp,
+                    lineHeight = subLineSp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

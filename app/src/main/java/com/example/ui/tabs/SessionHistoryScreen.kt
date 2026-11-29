@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,7 @@ fun SessionHistoryScreen(
     onLaunchGame: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val sessions by SessionHistoryRepository.sessions.collectAsState()
     val allGames by GameLibraryRepository.games.collectAsState()
     val config by SettingsRepository.config.collectAsState()
@@ -127,8 +129,8 @@ fun SessionHistoryScreen(
         if (valid.isNotEmpty()) valid.sumOf { it.avgPingMs } / valid.size else 0
     }
 
-    val globalSmartTip = remember(sessions, isEn) {
-        buildGlobalSmartTip(sessions, isEn)
+    val globalSmartTip = remember(sessions, config.appLanguage) {
+        buildGlobalSmartTip(context, sessions)
     }
 
     Column(
@@ -314,8 +316,8 @@ fun SessionHistoryScreen(
 
     // Hộp thoại chi tiết phiên chơi (chỉ vẽ biểu đồ khi mở)
     selectedSession?.let { activeSession ->
-        val bestServerTip = remember(activeSession, sessions, isEn) {
-            buildSessionSmartTip(activeSession, sessions, isEn)
+        val bestServerTip = remember(activeSession, sessions, config.appLanguage) {
+            buildSessionSmartTip(context, activeSession, sessions)
         }
         SessionDetailDialog(
             session = activeSession,

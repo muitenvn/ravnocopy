@@ -133,11 +133,9 @@ fun AppLogDialog(
             AppLogger.exportAsText() + "\n\n" + PerformanceMonitor.buildShortPerfReport(isEn)
         }
         clipboard?.setPrimaryClip(ClipData.newPlainText("Ravno Log", exportedText))
-        Toast.makeText(
-            context,
-            if (isEn) "Copied logs to clipboard" else "Đã sao chép nhật ký vào bộ nhớ tạm",
-            Toast.LENGTH_SHORT
-        ).show()
+        NoticeCenter.success(
+            context.getString(com.example.R.string.notice_logs_copied)
+        )
     }
 
     val retestPingAction: () -> Unit = {

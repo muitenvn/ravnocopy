@@ -220,40 +220,15 @@ fun HomeScreen(
             val availableUpdate = updateState as? com.example.data.UpdateCheckState.UpdateAvailable
             if (availableUpdate != null) {
                 item(key = "home_update_banner") {
-                    val bannerShape = remember { RoundedCornerShape(10.dp) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(bannerShape)
-                            .background(XboxNeonGreen.copy(alpha = 0.12f), bannerShape)
-                            .border(1.dp, XboxNeonGreen.copy(alpha = 0.5f), bannerShape)
-                            .gamepadClickable(cornerRadius = 10.dp) {
-                                com.example.data.AppLogger.info("UI", "Home update banner clicked")
-                                com.example.data.UpdateChecker.openUpdateDialog()
-                            }
-                            .padding(horizontal = 12.dp)
-                            .testTag("home_update_available_banner"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isEn) {
-                                "New version ${availableUpdate.latestVersion} available · Tap to update"
-                            } else {
-                                "Có bản mới ${availableUpdate.latestVersion} · Bấm để tải cập nhật"
-                            },
-                            color = XboxNeonGreen,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "↗",
-                            color = XboxNeonGreen,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
+                    com.example.ui.components.UnifiedUpdateStatusRow(
+                        updateState = availableUpdate,
+                        currentVersionName = "",
+                        onActionClick = {
+                            com.example.data.AppLogger.info("UI", "Home update banner clicked")
+                            com.example.data.UpdateChecker.openUpdateDialog()
+                        },
+                        rowTestTag = "home_update_available_banner"
+                    )
                 }
             }
 

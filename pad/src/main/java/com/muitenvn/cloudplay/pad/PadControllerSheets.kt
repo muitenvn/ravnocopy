@@ -124,11 +124,7 @@ internal fun PadCompactEditToolbar(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = PadStrings.tr(
-                    lang,
-                    "Kéo để di chuyển · chạm 2 lần để chỉnh riêng từng nút",
-                    "Drag to move · double-tap any button to customize"
-                ),
+                text = PadStrings.editToolbarHint(lang),
                 color = SheetMuted,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -480,11 +476,7 @@ private fun PadGlobalPopoverBody(
             }
         } else {
             Text(
-                text = PadStrings.tr(
-                    lang,
-                    "Đang ở sảnh TV — vào một game cụ thể để lưu bố cục riêng.",
-                    "In TV hub — launch a game to store a per-game layout."
-                ),
+                text = PadStrings.nodePopoverLobbyHint(lang),
                 color = SheetMuted,
                 fontSize = 11.sp
             )
@@ -1506,11 +1498,7 @@ internal fun PadManageButtonsModal(
 
                 if (customButtons.isNotEmpty()) {
                     PadPopoverSectionLabel(
-                        PadStrings.tr(
-                            lang,
-                            "Nút trống đã tạo (${customButtons.size}) — chạm để chỉnh, ✕ để xóa:",
-                            "Custom buttons (${customButtons.size}) — tap to edit, ✕ to delete:"
-                        )
+                        PadStrings.manageCustomButtonsHint(lang, customButtons.size)
                     )
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -1553,11 +1541,7 @@ internal fun PadManageButtonsModal(
                 }
 
                 Text(
-                    text = PadStrings.tr(
-                        lang,
-                        "Nút mặc định — chạm để hiện lại (＋) hoặc ẩn (✓):",
-                        "Standard buttons — tap to show (＋) or hide (✓):"
-                    ),
+                    text = PadStrings.manageStandardButtonsHint(lang),
                     color = SheetMuted,
                     fontSize = 12.sp
                 )

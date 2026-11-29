@@ -133,11 +133,9 @@ internal fun SettingsGamepadTouchSection(
                     }
                 }
             }
-            Toast.makeText(
-                context,
-                config.tr("Đã gửi tín hiệu thử rung tay cầm / điện thoại", "Vibration test signal sent"),
-                Toast.LENGTH_SHORT
-            ).show()
+            com.example.ui.components.NoticeCenter.success(
+                context.getString(R.string.notice_vibration_test_sent)
+            )
         } catch (_: Exception) {}
     }
 
@@ -453,25 +451,17 @@ internal fun SettingsGamepadTouchSection(
                             switchTestTag = "settings_switch_gyro_invert_x"
                         )
 
+                        val recenterGyroAction: () -> Unit = {
+                            com.example.cloudplay.GyroscopeController.requestRecenterNow()
+                            com.example.ui.components.NoticeCenter.success(
+                                context.getString(R.string.notice_gyro_recentered)
+                            )
+                        }
                         OutlinedButton(
-                            onClick = {
-                                com.example.cloudplay.GyroscopeController.requestRecenterNow()
-                                Toast.makeText(
-                                    context,
-                                    config.tr("Đã đặt lại tâm con quay hồi chuyển theo tư thế hiện tại", "Gyroscope center reset to current posture"),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
+                            onClick = recenterGyroAction,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .gamepadActionButton(cornerRadius = 10.dp) {
-                                    com.example.cloudplay.GyroscopeController.requestRecenterNow()
-                                    Toast.makeText(
-                                        context,
-                                        config.tr("Đã đặt lại tâm con quay hồi chuyển theo tư thế hiện tại", "Gyroscope center reset to current posture"),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                                .gamepadActionButton(cornerRadius = 10.dp, onClick = recenterGyroAction)
                                 .testTag("settings_gyro_recenter_btn"),
                             shape = RoundedCornerShape(10.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, XboxNeonGreen),
@@ -575,7 +565,7 @@ internal fun SettingsGamepadTouchSection(
                         val accentColor = if (mode == GamepadLayoutMode.AUTO_BY_GAME) DirectCyan else XboxNeonGreen
                         val selectAction = {
                             SettingsRepository.updateGamepadLayoutMode(mode)
-                            Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+                            com.example.ui.components.NoticeCenter.success(toastMsg)
                         }
                         Surface(
                             modifier = Modifier
@@ -617,27 +607,18 @@ internal fun SettingsGamepadTouchSection(
                 )
             }
 
+            val resetGamepadLayoutsAction: () -> Unit = {
+                SettingsRepository.clearAllPerGameLayouts()
+                SettingsRepository.resetGamepadCustomOffsets()
+                com.example.ui.components.NoticeCenter.success(
+                    context.getString(R.string.notice_gamepad_layouts_reset)
+                )
+            }
             OutlinedButton(
-                onClick = {
-                    SettingsRepository.clearAllPerGameLayouts()
-                    SettingsRepository.resetGamepadCustomOffsets()
-                    Toast.makeText(
-                        context,
-                        if (isEn) "✓ Reset all gamepad layouts to default" else "✓ Đã đặt lại bố cục tay cầm ảo về mặc định",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
+                onClick = resetGamepadLayoutsAction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .gamepadActionButton(cornerRadius = 10.dp) {
-                        SettingsRepository.clearAllPerGameLayouts()
-                        SettingsRepository.resetGamepadCustomOffsets()
-                        Toast.makeText(
-                            context,
-                            if (isEn) "✓ Reset all gamepad layouts to default" else "✓ Đã đặt lại bố cục tay cầm ảo về mặc định",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    .gamepadActionButton(cornerRadius = 10.dp, onClick = resetGamepadLayoutsAction)
                     .semantics {
                         contentDescription = if (isEn) "Reset Gamepad Layout" else "Đặt lại bố cục tay cầm"
                     }
@@ -1075,24 +1056,16 @@ internal fun SettingsAdvancedGamepadControlsCard(
                     fontSize = 10.sp
                 )
             }
+            val resetPhysicalRemapAction: () -> Unit = {
+                SettingsRepository.resetPhysicalGamepadButtonMap()
+                com.example.ui.components.NoticeCenter.success(
+                    context.getString(R.string.notice_physical_remap_reset)
+                )
+            }
             OutlinedButton(
-                onClick = {
-                    SettingsRepository.resetPhysicalGamepadButtonMap()
-                    Toast.makeText(
-                        context,
-                        if (isEn) "Reset physical controller button mapping" else "Đã đặt lại ánh xạ nút tay cầm thật",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
+                onClick = resetPhysicalRemapAction,
                 modifier = Modifier
-                    .gamepadActionButton(cornerRadius = 8.dp) {
-                        SettingsRepository.resetPhysicalGamepadButtonMap()
-                        Toast.makeText(
-                            context,
-                            if (isEn) "Reset physical controller button mapping" else "Đã đặt lại ánh xạ nút tay cầm thật",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    .gamepadActionButton(cornerRadius = 8.dp, onClick = resetPhysicalRemapAction)
                     .semantics {
                         contentDescription = if (isEn) "Reset physical button mapping" else "Đặt lại ánh xạ nút tay cầm thật"
                     }

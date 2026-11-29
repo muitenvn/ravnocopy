@@ -391,25 +391,24 @@ internal fun formatSessionDateTime(timestampMs: Long): String {
     }
 }
 
-internal fun buildGlobalSmartTip(sessions: List<PlaySessionRecord>, isEn: Boolean): String? {
+internal fun buildGlobalSmartTip(
+    context: android.content.Context,
+    sessions: List<PlaySessionRecord>
+): String? {
     if (sessions.isEmpty()) return null
     val recent = sessions.take(10)
     val slowOrHotCount = recent.count { it.isSlowDecode || it.isThermalHot }
     if (slowOrHotCount >= 2 || (recent.size == 1 && slowOrHotCount == 1)) {
-        return if (isEn) {
-            "Tip: Keep Auto (720p ⇄ 1080p) quality mode enabled to help prevent frame drops when Wi-Fi or mobile signal fluctuates."
-        } else {
-            "Gợi ý: Giữ chế độ Tự động (720p ⇄ 1080p) để tự điều chỉnh chất lượng truyền tải khi sóng Wi-Fi hoặc di động dao động."
-        }
+        return context.getString(com.example.R.string.history_tip_global_auto_quality)
     }
     return null
 }
 
 internal fun buildSessionSmartTip(
+    context: android.content.Context,
     session: PlaySessionRecord,
-    @Suppress("UNUSED_PARAMETER") allSessions: List<PlaySessionRecord>,
-    isEn: Boolean
-): String? {
+    @Suppress("UNUSED_PARAMETER") allSessions: List<PlaySessionRecord>
+): String {
     val samples = session.pingSamples
     val pingSwing = if (samples.size >= 2) {
         (samples.maxOrNull() ?: session.avgPingMs) - (samples.minOrNull() ?: session.avgPingMs)
@@ -418,24 +417,12 @@ internal fun buildSessionSmartTip(
     }
 
     if (session.isSlowDecode || session.isThermalHot) {
-        return if (isEn) {
-            "Tip: 60Hz VSync lock & Auto (720p ⇄ 1080p) bitrate control help keep hardware decode time under 12ms."
-        } else {
-            "Gợi ý: Khóa màn hình 60Hz và chế độ Tự động (720p ⇄ 1080p) giúp giữ thời gian giải mã ổn định."
-        }
+        return context.getString(com.example.R.string.history_tip_session_decode_hot)
     }
 
     if (pingSwing >= 35 || session.avgPingMs > LagDiagnosticConfig.FAIR_PING_MAX_MS) {
-        return if (isEn) {
-            "Tip: Network latency fluctuated by ${pingSwing}ms. Selecting a lower-latency server in the Servers tab may improve stability."
-        } else {
-            "Gợi ý: Độ trễ mạng dao động ${pingSwing}ms trong phiên này. Bạn có thể đo và chọn máy chủ có độ trễ thấp hơn ở mục Máy chủ."
-        }
+        return context.getString(com.example.R.string.history_tip_session_ping_swing, pingSwing)
     }
 
-    return if (isEn) {
-        "Network latency and stream decoding remained stable throughout this session (${session.avgPingMs}ms)."
-    } else {
-        "Độ trễ mạng và giải mã hình ảnh duy trì ổn định trong suốt phiên chơi (${session.avgPingMs}ms)."
-    }
+    return context.getString(com.example.R.string.history_tip_session_stable, session.avgPingMs)
 }

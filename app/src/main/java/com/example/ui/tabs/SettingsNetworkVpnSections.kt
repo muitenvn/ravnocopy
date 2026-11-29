@@ -287,11 +287,6 @@ internal fun SettingsLanguageBasicSection(
                                 )
                                 .gamepadClickable(cornerRadius = 10.dp) {
                                     SettingsRepository.updateAppLanguage(lang)
-                                    Toast.makeText(
-                                        context,
-                                        "✓ ${lang.effectiveFlag()} ${lang.title}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
                                 }
                                 .testTag(tag),
                             color = if (isSelected) XboxNeonGreen.copy(alpha = 0.14f) else XboxSurfaceVariant.copy(alpha = 0.55f)
@@ -343,11 +338,6 @@ internal fun SettingsLanguageBasicSection(
                                     )
                                     .gamepadClickable(cornerRadius = 10.dp) {
                                         SettingsRepository.updateAppLanguage(lang)
-                                        Toast.makeText(
-                                            context,
-                                            "✓ ${lang.flag} ${lang.title} (${lang.shortBadge})",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
                                     }
                                     .testTag("app_lang_${lang.shortBadge.lowercase()}_button"),
                                 color = if (isSelected) XboxNeonGreen.copy(alpha = 0.14f) else XboxSurfaceVariant.copy(alpha = 0.4f)
@@ -820,11 +810,9 @@ internal fun SettingsAdvancedSection(
                     clipboard?.setPrimaryClip(
                         android.content.ClipData.newPlainText("Ravno Diagnostic Report", reportText)
                     )
-                    Toast.makeText(
-                        context,
-                        if (isEn) "Copied diagnostic report to clipboard" else "Đã sao chép báo cáo chẩn đoán vào bộ nhớ tạm",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    com.example.ui.components.NoticeCenter.success(
+                        context.getString(R.string.notice_diagnostic_copied)
+                    )
                 } catch (_: Exception) {}
                 try {
                     val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -909,11 +897,9 @@ internal fun SettingsAdvancedSection(
             onConfirm = {
                 SettingsRepository.resetAdvancedSettingsOnly()
                 showResetAdvancedConfirmDialog = false
-                Toast.makeText(
-                    context,
-                    if (isEn) "Restored Advanced settings to default" else "Đã khôi phục mặc định các cài đặt Nâng cao",
-                    Toast.LENGTH_SHORT
-                ).show()
+                com.example.ui.components.NoticeCenter.success(
+                    context.getString(R.string.notice_advanced_restored)
+                )
             },
             onDismiss = { showResetAdvancedConfirmDialog = false },
             confirmButtonTestTag = "confirm_reset_advanced_settings_btn",

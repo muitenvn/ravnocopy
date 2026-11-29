@@ -117,18 +117,20 @@ internal fun TvServersScreen(
                     allowTimezoneFallback = true
                 )
                 val distSuffix = if (distKm != null) " • ~${distKm}km" else ""
+                val serverLabel = "${best.flag} ${best.name}"
                 val msg = if (bestPing > 0) {
-                    config.tr(
-                        "Đã chọn máy chủ tốt nhất: ${best.flag} ${best.name} (${bestPing}ms$distSuffix)",
-                        "Selected best server: ${best.flag} ${best.name} (${bestPing}ms$distSuffix)"
+                    context.getString(
+                        com.example.R.string.notice_selected_best_server,
+                        serverLabel,
+                        "${bestPing}ms$distSuffix"
                     )
                 } else {
-                    config.tr(
-                        "Đã chọn máy chủ tối ưu: ${best.flag} ${best.name}$distSuffix",
-                        "Selected optimal server: ${best.flag} ${best.name}$distSuffix"
+                    context.getString(
+                        com.example.R.string.notice_selected_optimal_server,
+                        "$serverLabel$distSuffix"
                     )
                 }
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                com.example.ui.components.NoticeCenter.success(msg)
             }
         )
     }

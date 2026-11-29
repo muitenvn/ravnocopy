@@ -512,29 +512,38 @@ fun MainContent(
         }
     }
 
-    when (val screen = currentScreen) {
-        is AppScreen.Dashboard -> {
-            if (isTvUiMode) {
-                com.example.ui.tv.TvDashboardScreen(
-                    onLaunchUrl = launchXboxUrl,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                DashboardScreen(
-                    onLaunchUrl = launchXboxUrl,
+    androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+        when (val screen = currentScreen) {
+            is AppScreen.Dashboard -> {
+                if (isTvUiMode) {
+                    com.example.ui.tv.TvDashboardScreen(
+                        onLaunchUrl = launchXboxUrl,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    DashboardScreen(
+                        onLaunchUrl = launchXboxUrl,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            is AppScreen.Browser -> {
+                CloudBrowserScreen(
+                    initialUrl = screen.url,
+                    streamController = streamController,
+                    onNavigateBackToDashboard = {
+                        com.example.data.AppLogger.info("UI", "Exit browser -> Home")
+                        currentScreen = AppScreen.Dashboard
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
-        is AppScreen.Browser -> {
-            CloudBrowserScreen(
-                initialUrl = screen.url,
-                streamController = streamController,
-                onNavigateBackToDashboard = {
-                    com.example.data.AppLogger.info("UI", "Exit browser -> Home")
-                    currentScreen = AppScreen.Dashboard
-                },
-                modifier = Modifier.fillMaxSize()
+
+        if (currentScreen !is AppScreen.Browser) {
+            com.example.ui.components.GlobalShortNoticeHost(
+                isTvUiMode = isTvUiMode,
+                lowEndDeviceMode = config.lowEndDeviceMode
             )
         }
     }

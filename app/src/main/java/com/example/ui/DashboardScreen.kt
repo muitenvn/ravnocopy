@@ -410,11 +410,9 @@ fun DashboardScreen(
                                             onClick = {
                                                 showLanguageMenu = false
                                                 SettingsRepository.updateAppLanguage(langOption)
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "✓ ${langOption.flag} ${langOption.title}",
-                                                    android.widget.Toast.LENGTH_SHORT
-                                                ).show()
+                                                com.example.ui.components.NoticeCenter.success(
+                                                    "✓ ${langOption.flag} ${langOption.title}"
+                                                )
                                             },
                                             modifier = Modifier.testTag("topbar_lang_item_${langOption.code}")
                                         )
@@ -672,8 +670,9 @@ fun DashboardScreen(
                                                 )
                                                 android.webkit.CookieManager.getInstance().removeAllCookies(null)
                                                 android.webkit.WebStorage.getInstance().deleteAllData()
-                                                val msg = if (config.isSettingsEnglishUI()) "Cleared saved login & web data!" else "Đã làm mới dữ liệu đăng nhập Xbox!"
-                                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                                com.example.ui.components.NoticeCenter.success(
+                                                    context.getString(R.string.notice_cleared_xbox_login)
+                                                )
                                             }
                                         )
                                     }

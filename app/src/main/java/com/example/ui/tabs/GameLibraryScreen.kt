@@ -545,20 +545,14 @@ fun GameLibraryScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = config.tr(
-                                    "Truyền phát miễn phí với quảng cáo (Không cần Game Pass)",
-                                    "Stream for free with ads (No Game Pass Required)"
-                                ),
+                                text = androidx.compose.ui.res.stringResource(com.example.R.string.library_f2p_banner_title),
                                 color = XboxNeonGreen,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = config.tr(
-                                    "Danh sách chính thức 95 tựa game từ mục \"Truyền phát miễn phí với quảng cáo\" trên play.xbox.com (007 First Light, 3on3 FreeStyle, Albion Online, Aniimo, Asphalt Legends, Blindfire, Fortnite, Call of Duty: Warzone, Marvel Rivals, Genshin Impact...).",
-                                    "Official list of 95 titles from \"Stream for free with ads\" on play.xbox.com (007 First Light, 3on3 FreeStyle, Albion Online, Aniimo, Asphalt Legends, Blindfire, Fortnite, Call of Duty: Warzone, Marvel Rivals, Genshin Impact...)."
-                                ),
+                                text = androidx.compose.ui.res.stringResource(com.example.R.string.library_f2p_banner_body),
                                 color = TextSecondary,
                                 fontSize = 11.sp,
                                 lineHeight = 14.5.sp
@@ -586,20 +580,14 @@ fun GameLibraryScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = config.tr(
-                                        "Danh sách game đã thực sự chơi trên Xbox",
-                                        "Games actually played on Xbox"
-                                    ),
+                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.library_continue_banner_title),
                                     color = XboxNeonGreen,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = config.tr(
-                                        "Tự động lấy thông tin từ đường link Xbox khi bạn bắt đầu vào luồng chơi game (không tính khi chỉ bấm xem thẻ game).",
-                                        "Automatically recorded from the Xbox URL when a game stream launches (tapping a card without playing won't add it)."
-                                    ),
+                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.library_continue_banner_body),
                                     color = TextSecondary,
                                     fontSize = 11.sp,
                                     lineHeight = 14.5.sp
@@ -607,7 +595,7 @@ fun GameLibraryScreen(
                             }
                             if (playedGameIds.isNotEmpty()) {
                                 Text(
-                                    text = config.tr("Xóa hết", "Clear"),
+                                    text = androidx.compose.ui.res.stringResource(com.example.R.string.library_clear_all_btn),
                                     color = JapanRed,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,

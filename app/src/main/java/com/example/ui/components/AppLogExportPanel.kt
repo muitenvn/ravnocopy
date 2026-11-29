@@ -165,9 +165,9 @@ internal fun AdaptivePopupScope.AppLogExportPanel(
                     result.lineCount,
                     formatFileBytes(result.byteCount)
                 )
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                NoticeCenter.success(msg)
             } catch (_: Throwable) {
-                Toast.makeText(context, exportFailedMsg, Toast.LENGTH_SHORT).show()
+                NoticeCenter.error(exportFailedMsg)
             } finally {
                 isExporting = false
             }
@@ -193,9 +193,9 @@ internal fun AdaptivePopupScope.AppLogExportPanel(
                     result.lineCount,
                     formatFileBytes(result.byteCount)
                 )
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                NoticeCenter.success(msg)
             } catch (_: Throwable) {
-                Toast.makeText(context, exportFailedMsg, Toast.LENGTH_SHORT).show()
+                NoticeCenter.error(exportFailedMsg)
             } finally {
                 isExporting = false
             }

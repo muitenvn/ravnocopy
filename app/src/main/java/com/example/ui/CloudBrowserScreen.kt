@@ -2113,12 +2113,12 @@ fun CloudBrowserScreen(
                     )
                     webViewInstance?.loadUrl(target)
                 }
-                val toastMsg = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
-                    config.tr("Đã chuyển sang Giao diện cũ (xbox.com/play)", "Switched to Classic UI (xbox.com/play)")
+                val noticeMsg = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
+                    context.getString(R.string.notice_switched_classic_ui)
                 } else {
-                    config.tr("Đã chuyển sang Giao diện mới (play.xbox.com)", "Switched to New UI (play.xbox.com)")
+                    context.getString(R.string.notice_switched_new_ui)
                 }
-                android.widget.Toast.makeText(context, toastMsg, android.widget.Toast.LENGTH_SHORT).show()
+                com.example.ui.components.NoticeCenter.success(noticeMsg)
             },
             onHudOpenStateChanged = { open -> isHudOpen = open }
         )
@@ -2364,6 +2364,15 @@ private fun IsolatedInGameNoticeLayer(
 
     val autoSwitchedFrom = unlockSlice.autoSwitchedFromServer
     val promptServer = unlockSlice.promptServer
+    val dismissedUnlockFailKey by com.example.ui.components.UnlockFailNoticeDismissal.dismissedEventKey.collectAsState()
+    val unlockFailEventKey = com.example.ui.components.UnlockFailNoticeDismissal.buildEventKey(
+        promptServerKey = promptServer?.addressPortKey,
+        autoSwitchedFromKey = autoSwitchedFrom?.addressPortKey,
+        consecutiveCount = unlockSlice.consecutiveCount
+    )
+    LaunchedEffect(unlockFailEventKey) {
+        com.example.ui.components.UnlockFailNoticeDismissal.clearIfEventGone(unlockFailEventKey)
+    }
 
     // Khi đang ở chế độ tự chọn và VpnManager đã tự đổi sang máy chủ khác có số đo thật,
     // cập nhật vùng cho WebView và tải lại trang danh mục để mở khóa ngay.
@@ -2483,7 +2492,9 @@ private fun IsolatedInGameNoticeLayer(
     val dismissLabel = stringResource(R.string.notice_btn_dismiss)
     val bottomNotices = buildList {
         if (!isLoadingOverlayVisible && !isStreamConnected) {
-            if (promptServer != null || autoSwitchedFrom != null) {
+            val showUnlockFailNotice = (promptServer != null || autoSwitchedFrom != null) &&
+                !com.example.ui.components.UnlockFailNoticeDismissal.isDismissed(unlockFailEventKey, dismissedUnlockFailKey)
+            if (showUnlockFailNotice) {
                 val pingSuffix = unlockSlice.suggestedPingMs?.takeIf { it > 0 }?.let { " · $it ms" } ?: ""
                 val failedSrv = autoSwitchedFrom ?: promptServer!!
                 val failedLabel = "${failedSrv.flag} ${failedSrv.name}".trim()
@@ -2501,6 +2512,10 @@ private fun IsolatedInGameNoticeLayer(
                         stringResource(R.string.notice_unlock_fail_generic_sub)
                     }
                 }
+                val dismissUnlockFailNotice: () -> Unit = {
+                    com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
+                    VpnManager.dismissUnlockFailPrompt()
+                }
                 val actions = buildList {
                     if (autoSwitchedFrom == null && promptServer != null) {
                         add(
@@ -2509,6 +2524,7 @@ private fun IsolatedInGameNoticeLayer(
                                 variant = PopupButtonVariant.PRIMARY,
                                 testTag = "webview_unlock_fail_switch_btn",
                                 onClick = {
+                                    com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
                                     onClearMarketFallbackOnServerSwitch()
                                     val nextServer = VpnManager.confirmSwitchToNextBestServer(context)
                                     if (nextServer != null && webViewInstance != null) {
@@ -2530,7 +2546,7 @@ private fun IsolatedInGameNoticeLayer(
                             label = dismissLabel,
                             variant = PopupButtonVariant.SECONDARY,
                             testTag = "webview_unlock_fail_dismiss_btn",
-                            onClick = { VpnManager.dismissUnlockFailPrompt() }
+                            onClick = dismissUnlockFailNotice
                         )
                     )
                 }
@@ -2543,7 +2559,7 @@ private fun IsolatedInGameNoticeLayer(
                         title = titleText,
                         subtitle = subtitleText,
                         actions = actions,
-                        onDismiss = { VpnManager.dismissUnlockFailPrompt() },
+                        onDismiss = dismissUnlockFailNotice,
                         testTag = "webview_unlock_fail_reminder_banner"
                     )
                 )

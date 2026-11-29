@@ -93,11 +93,9 @@ fun UserTermsAgreementDialog(
             }
             context.startActivity(intent)
         } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                if (isEn) "Could not open browser: $fullTermsUrl" else "Không mở được trình duyệt: $fullTermsUrl",
-                Toast.LENGTH_SHORT
-            ).show()
+            NoticeCenter.error(
+                context.getString(com.example.R.string.notice_cannot_open_browser, fullTermsUrl)
+            )
         }
     }
 

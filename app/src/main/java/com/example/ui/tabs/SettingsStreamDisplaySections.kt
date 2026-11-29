@@ -288,8 +288,13 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
     isEn: Boolean
 ) {
     val context = LocalContext.current
-    val resetColorsToast = config.tr("Đã đặt lại màu sắc mặc định", "Reset colors to default")
     val resetColorsBtnLabel = config.tr("Đặt lại màu sắc mặc định", "Reset Colors to Default")
+    val resetVideoAction: () -> Unit = {
+        SettingsRepository.resetVideoDisplayDefaults()
+        com.example.ui.components.NoticeCenter.success(
+            context.getString(com.example.R.string.notice_video_colors_reset)
+        )
+    }
     SettingsCard(title = config.tr("Màu sắc hình ảnh & Hiệu năng máy yếu", "Image Colors & Low-End Performance")) {
         Column(
             modifier = Modifier
@@ -326,16 +331,10 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
         }
 
         OutlinedButton(
-            onClick = {
-                SettingsRepository.resetVideoDisplayDefaults()
-                Toast.makeText(context, resetColorsToast, Toast.LENGTH_SHORT).show()
-            },
+            onClick = resetVideoAction,
             modifier = Modifier
                 .fillMaxWidth()
-                .gamepadActionButton(cornerRadius = 10.dp) {
-                    SettingsRepository.resetVideoDisplayDefaults()
-                    Toast.makeText(context, resetColorsToast, Toast.LENGTH_SHORT).show()
-                }
+                .gamepadActionButton(cornerRadius = 10.dp, onClick = resetVideoAction)
                 .semantics {
                     contentDescription = resetColorsBtnLabel
                 }

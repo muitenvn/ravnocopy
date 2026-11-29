@@ -171,12 +171,12 @@ object ZeroLagScreenRecorder {
             }
         }
 
-        val toastMsg = if (isEn) {
-            "● Recording (${quality.localizedShort(true)} · Low-CPU .MP4)"
-        } else {
-            "● Đang quay (${quality.localizedShort(false)} · Nhẹ .MP4)"
-        }
-        Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
+        com.example.ui.components.NoticeCenter.info(
+            context.getString(
+                com.example.R.string.notice_recording_started,
+                quality.localizedShort(isEn)
+            )
+        )
     }
 
     fun stopRecording(context: Context? = null) {
@@ -210,15 +210,6 @@ object ZeroLagScreenRecorder {
             isRecording = false,
             autoLowLoadActive = false
         )
-
-        if (ctx != null) {
-            val stoppingMsg = if (isEn) {
-                "■ Saving .MP4 video to Gallery (Movies/XboxCloudPlay)..."
-            } else {
-                "■ Đang lưu video .MP4 vào Thư viện (Movies/XboxCloudPlay)..."
-            }
-            Toast.makeText(ctx, stoppingMsg, Toast.LENGTH_SHORT).show()
-        }
     }
 
     /**
@@ -883,13 +874,12 @@ object ZeroLagScreenRecorder {
                 recordedClipsCount = _state.value.recordedClipsCount + 1
             )
             val context = ctx ?: appContext ?: return@launch
-            val isEn = SettingsRepository.config.value.isEnglishUI()
-            val msg = if (isEn) {
-                "✓ Saved MP4 with audio: Movies/XboxCloudPlay/$fileName"
-            } else {
-                "✓ Đã lưu video MP4 có tiếng: Movies/XboxCloudPlay/$fileName"
-            }
-            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            com.example.ui.components.NoticeCenter.success(
+                context.getString(
+                    com.example.R.string.notice_recording_saved,
+                    "Movies/XboxCloudPlay/$fileName"
+                )
+            )
         }
     }
 

@@ -67,9 +67,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import com.muitenvn.cloudplay.protocol.AuthFailReason
 import com.muitenvn.cloudplay.protocol.RemotePadRelayCrypto
 import com.muitenvn.cloudplay.protocol.TvServiceStatus
@@ -918,35 +923,97 @@ private fun PadFindTvScreen(
                 horizontalArrangement = Arrangement.spacedBy(m.itemGap * 0.7f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val hasNewVer = updateState is PadUpdateCheckState.UpdateAvailable
-                val updatePillText = when (updateState) {
-                    is PadUpdateCheckState.UpdateAvailable -> "v${updateState.latestVersion}"
-                    is PadUpdateCheckState.UpToDate -> PadStrings.updateUpToDateBanner(lang, updateState.currentVersion)
-                    PadUpdateCheckState.Checking -> "…"
-                    else -> PadStrings.checkUpdatePillLabel(lang)
+                val isNewVer = updateState is PadUpdateCheckState.UpdateAvailable
+                val isFailed = updateState is PadUpdateCheckState.CheckFailed
+                val isChecking = updateState is PadUpdateCheckState.Checking
+                val dotColor = when (updateState) {
+                    is PadUpdateCheckState.UpdateAvailable -> PadAccent
+                    is PadUpdateCheckState.CheckFailed -> PadWarn
+                    PadUpdateCheckState.Checking -> PadCyan
+                    else -> PadMuted
                 }
-                Box(
+                val statusText = when (updateState) {
+                    is PadUpdateCheckState.UpdateAvailable -> PadStrings.updateStatusAvailable(lang, updateState.latestVersion)
+                    is PadUpdateCheckState.UpToDate -> PadStrings.updateStatusUpToDate(lang)
+                    is PadUpdateCheckState.CheckFailed -> PadStrings.updateStatusFailed(lang)
+                    PadUpdateCheckState.Checking -> PadStrings.updateStatusChecking(lang)
+                    PadUpdateCheckState.Idle -> PadStrings.checkUpdatePillLabel(lang)
+                }
+                val actionText = when (updateState) {
+                    is PadUpdateCheckState.UpdateAvailable -> PadStrings.updateActionUpdate(lang)
+                    is PadUpdateCheckState.CheckFailed -> PadStrings.updateActionRetry(lang)
+                    PadUpdateCheckState.Checking -> null
+                    else -> PadStrings.updateActionCheckAgain(lang)
+                }
+                val rowBg = if (isNewVer) PadSelected else PadSurface
+                val rowBorder = when {
+                    isNewVer -> PadAccent
+                    isFailed -> PadWarn.copy(alpha = 0.55f)
+                    else -> PadBorder
+                }
+                val statusColor = when {
+                    isNewVer -> PadAccent
+                    isFailed -> PadWarn
+                    isChecking -> PadCyan
+                    else -> PadMuted
+                }
+                val actionBg = when {
+                    isNewVer -> PadAccent
+                    isFailed -> PadWarn.copy(alpha = 0.16f)
+                    else -> PadSurface2
+                }
+                val actionColor = when {
+                    isNewVer -> PadOnAccent
+                    isFailed -> PadWarn
+                    else -> PadInk
+                }
+                val accessibilitySummary = if (actionText != null) "$statusText. $actionText" else statusText
+                Row(
                     modifier = Modifier
                         .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(m.buttonRadius))
-                        .background(if (hasNewVer) PadSelected else PadSurface)
-                        .border(
-                            m.strokeThin,
-                            if (hasNewVer) PadAccent else PadBorder,
-                            RoundedCornerShape(m.buttonRadius)
-                        )
-                        .clickable(onClick = onCheckUpdates)
-                        .padding(horizontal = m.cardPad * 0.65f, vertical = m.cardPad * 0.55f)
+                        .background(rowBg)
+                        .border(m.strokeThin, rowBorder, RoundedCornerShape(m.buttonRadius))
+                        .clickable(enabled = !isChecking, onClick = onCheckUpdates)
+                        .padding(horizontal = m.cardPad * 0.65f, vertical = m.cardPad * 0.45f)
+                        .semantics(mergeDescendants = true) { contentDescription = accessibilitySummary }
                         .testTag("pad_check_update_btn"),
-                    contentAlignment = Alignment.Center
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(m.itemGap * 0.55f)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(m.dotSize)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
                     Text(
-                        text = if (hasNewVer) "⬇ $updatePillText" else "↻ $updatePillText",
-                        color = if (hasNewVer) PadAccent else PadMuted,
+                        text = statusText,
+                        color = statusColor,
                         fontSize = m.captionFont,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (actionText != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(m.buttonRadius * 0.7f))
+                                .background(actionBg)
+                                .padding(horizontal = m.cardPad * 0.5f, vertical = m.cardPad * 0.22f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = actionText,
+                                color = actionColor,
+                                fontSize = m.captionFont * 0.92f,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
 
                 Box(
@@ -1122,31 +1189,17 @@ private fun PadEnterPinScreen(
 
             // Thông báo lỗi / đếm ngược khóa tạm 3 phút / đang kết nối
             val feedbackText = when {
-                state.isConnecting -> PadStrings.tr(
-                    lang = lang,
-                    vi = "Đang xác thực kết nối với TV…",
-                    en = "Verifying connection with TV…"
-                )
+                state.isConnecting -> PadStrings.pinVerifying(lang)
                 isLocked -> {
                     val mins = state.lockoutRemainingSec / 60
                     val secs = state.lockoutRemainingSec % 60
                     val timeStr = "%d:%02d".format(mins, secs)
-                    PadStrings.tr(
-                        lang = lang,
-                        vi = "Sai 3 lần. Chờ $timeStr rồi nhập lại.",
-                        en = "3 wrong tries. Wait $timeStr to retry."
-                    )
+                    PadStrings.pinLockedWait(lang, timeStr)
                 }
-                state.pinErrorReason == AuthFailReason.WRONG_PIN -> PadStrings.tr(
-                    lang = lang,
-                    vi = "Mã chưa đúng. Còn ${state.remainingPinAttempts} lần thử.",
-                    en = "Incorrect code. ${state.remainingPinAttempts} attempts left."
-                )
-                state.pinErrorReason == AuthFailReason.TOKEN_REVOKED -> PadStrings.tr(
-                    lang = lang,
-                    vi = "TV đã quên thiết bị này · Vui lòng nhập mã 4 số mới",
-                    en = "TV forgot this device · Please enter the new 4-digit code"
-                )
+                state.pinErrorReason == AuthFailReason.WRONG_PIN ->
+                    PadStrings.pinWrongCodeLeft(lang, state.remainingPinAttempts)
+                state.pinErrorReason == AuthFailReason.TOKEN_REVOKED ->
+                    PadStrings.pinTokenRevoked(lang)
                 state.pinErrorReason == AuthFailReason.VERSION_MISMATCH -> {
                     if (state.versionMismatchResult == VersionCheckResult.NEED_UPDATE_CLOUDPLAY) {
                         PadStrings.needUpdateCloudPlay(lang)
@@ -1341,23 +1394,11 @@ private fun PadDisconnectedSummaryScreen(
     val tvName = state.selectedTv?.tvName.orEmpty().ifBlank { "Ravno TV" }
 
     val subtitleText = when {
-        state.disconnectReasonCode == "FORGOTTEN" -> PadStrings.tr(
-            lang = lang,
-            vi = "TV ($tvName) đã quên thiết bị này. Mọi nút bấm đã tự động nhả về trạng thái nghỉ.",
-            en = "TV ($tvName) forgot this device. All buttons were automatically released to neutral."
-        )
-        state.disconnectReasonCode == "TV_DISCONNECT" -> PadStrings.tr(
-            lang = lang,
-            vi = "TV ($tvName) đã ngắt kết nối tay cầm. Mọi nút bấm đã tự động nhả về trạng thái nghỉ.",
-            en = "TV ($tvName) disconnected the controller. All buttons were automatically released to neutral."
-        )
+        state.disconnectReasonCode == "FORGOTTEN" -> PadStrings.disconnectedForgottenSub(lang, tvName)
+        state.disconnectReasonCode == "TV_DISCONNECT" -> PadStrings.disconnectedTvSub(lang, tvName)
         state.activeTransportMode == PadTransportMode.REMOTE_RELAY ->
             PadStrings.remoteDisconnectedSubtitle(lang, tvName)
-        else -> PadStrings.tr(
-            lang = lang,
-            vi = "Kiểm tra TV còn mở và cùng Wi-Fi. Mọi nút bấm đã tự động nhả để nhân vật không bị kẹt nút.",
-            en = "Check that the TV is open on the same Wi-Fi. All buttons were automatically released."
-        )
+        else -> PadStrings.disconnectedLanSub(lang)
     }
 
     Column(
@@ -1412,7 +1453,7 @@ private fun PadDisconnectedSummaryScreen(
             }
 
             Text(
-                text = PadStrings.tr(lang, "Không còn liên lạc được với TV", "Disconnected from TV"),
+                text = PadStrings.disconnectedTitle(lang),
                 color = PadInk,
                 fontSize = m.headingFont,
                 fontWeight = FontWeight.ExtraBold,
@@ -1428,11 +1469,7 @@ private fun PadDisconnectedSummaryScreen(
 
             if (state.isAutoReconnecting || state.isConnecting || state.isRemoteConnecting) {
                 Text(
-                    text = PadStrings.tr(
-                        lang = lang,
-                        vi = "Đang tự kết nối lại với $tvName…",
-                        en = "Automatically reconnecting to $tvName…"
-                    ),
+                    text = PadStrings.disconnectedAutoReconnecting(lang, tvName),
                     color = PadWarn,
                     fontSize = m.captionFont,
                     fontWeight = FontWeight.Bold,
@@ -1458,7 +1495,7 @@ private fun PadDisconnectedSummaryScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = PadStrings.tr(lang, "Thử kết nối lại", "Try reconnecting"),
+                        text = PadStrings.disconnectedBtnReconnect(lang),
                         color = PadOnAccent,
                         fontSize = m.bodyFont,
                         fontWeight = FontWeight.ExtraBold,
@@ -1478,7 +1515,7 @@ private fun PadDisconnectedSummaryScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = PadStrings.tr(lang, "Chọn TV khác", "Choose another TV"),
+                        text = PadStrings.disconnectedBtnChooseOther(lang),
                         color = PadInk,
                         fontSize = m.bodyFont,
                         fontWeight = FontWeight.Bold,

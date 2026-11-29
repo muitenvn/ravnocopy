@@ -198,13 +198,9 @@ internal fun TvHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (availableUpdate != null) {
-                        TvPill(
-                            text = config.tr(
-                                "↑ Bản mới ${availableUpdate.latestVersion}",
-                                "↑ Update ${availableUpdate.latestVersion}"
-                            ),
-                            scale = scale,
-                            tone = TvPillTone.WARN,
+                        com.example.ui.components.UnifiedUpdateBadgePill(
+                            latestVersion = availableUpdate.latestVersion,
+                            tvScale = scale,
                             onClick = { UpdateChecker.openUpdateDialog() }
                         )
                     }

@@ -288,17 +288,11 @@ fun FloatingHud(
         if (severeHot && !hasShownSevereThermalAlert) {
             hasShownSevereThermalAlert = true
             autoHudBannerTag = "hud_thermal_battery_alert_banner"
-            autoHudBannerText = config.tr(
-                "Máy nóng, nên giảm FPS hoặc độ phân giải",
-                "Device is hot, consider lowering FPS or resolution"
-            )
+            autoHudBannerText = context.getString(R.string.hud_alert_thermal_hot)
         } else if (batteryPercent in 1..15 && !isBatteryCharging && !hasShownLowBatteryAlert) {
             hasShownLowBatteryAlert = true
             autoHudBannerTag = "hud_thermal_battery_alert_banner"
-            autoHudBannerText = config.tr(
-                "Pin yếu (${batteryPercent}%), nên cắm sạc hoặc giảm FPS",
-                "Low battery (${batteryPercent}%), consider charging or lowering FPS"
-            )
+            autoHudBannerText = context.getString(R.string.hud_alert_low_battery, batteryPercent)
         }
     }
 
@@ -316,10 +310,7 @@ fun FloatingHud(
             val previous = lastStreamNetworkIsWifi
             if (previous != null && previous != currentIsWifi) {
                 autoHudBannerTag = "hud_network_switch_alert_banner"
-                autoHudBannerText = config.tr(
-                    "Mạng vừa đổi. Nếu giật hãy thử lại.",
-                    "Network switched. If laggy please retry."
-                )
+                autoHudBannerText = context.getString(R.string.hud_alert_network_switched)
             }
             lastStreamNetworkIsWifi = currentIsWifi
         }

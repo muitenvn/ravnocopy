@@ -88,11 +88,9 @@ fun WebDownloadPortalDialog(
     fun copyToClipboard(label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        Toast.makeText(
-            context,
-            if (isEn) "Copied: $label" else "Đã sao chép: $label",
-            Toast.LENGTH_SHORT
-        ).show()
+        NoticeCenter.success(
+            context.getString(com.example.R.string.notice_copied_item, label)
+        )
     }
 
     fun sharePortalLink() {
@@ -117,11 +115,9 @@ fun WebDownloadPortalDialog(
             )
             context.startActivity(browserIntent)
         } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                config.tr("Link không hợp lệ", "Invalid URL"),
-                Toast.LENGTH_SHORT
-            ).show()
+            NoticeCenter.error(
+                context.getString(com.example.R.string.notice_invalid_url)
+            )
         }
     }
 

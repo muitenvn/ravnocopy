@@ -112,11 +112,9 @@ fun SettingsScreen(
                 "UI",
                 "Open Terms browser err: ${com.example.data.AppLogger.shortThrowable(e)}"
             )
-            Toast.makeText(
-                context,
-                if (isEn) "Could not open browser: $termsWebUrl" else "Không mở được trình duyệt: $termsWebUrl",
-                Toast.LENGTH_SHORT
-            ).show()
+            com.example.ui.components.NoticeCenter.error(
+                context.getString(R.string.notice_cannot_open_browser, termsWebUrl)
+            )
         }
     }
 
@@ -292,63 +290,21 @@ fun SettingsScreen(
                     androidx.compose.material3.HorizontalDivider(color = com.example.ui.theme.XboxCardBorder, thickness = 1.dp)
 
                     // Mục 2: Kiểm tra bản cập nhật
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .gamepadClickable(
-                                enabled = updateState !is com.example.data.UpdateCheckState.Checking,
-                                cornerRadius = 12.dp
-                            ) {
+                    com.example.ui.components.UnifiedUpdateStatusRow(
+                        updateState = updateState,
+                        currentVersionName = currentVersionName,
+                        title = stringResource(R.string.update_section_title),
+                        onActionClick = {
+                            if (updateState is com.example.data.UpdateCheckState.UpdateAvailable) {
+                                com.example.data.UpdateChecker.openUpdateDialog()
+                            } else {
                                 com.example.data.UpdateChecker.checkNowManual(context)
                             }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .semantics {
-                                contentDescription = if (isEn) "Check for app updates now" else "Kiểm tra bản cập nhật ngay"
-                            }
-                            .testTag("check_update_now_btn"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = config.tr("Kiểm tra bản cập nhật", "Check for Updates"),
-                                color = TextPrimary,
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            val updateSubtitle = when (val st = updateState) {
-                                is com.example.data.UpdateCheckState.Checking ->
-                                    config.tr("Đang kiểm tra bản cập nhật...", "Checking for updates...")
-                                is com.example.data.UpdateCheckState.UpToDate ->
-                                    config.tr("Đã là bản mới nhất (v${st.currentVersion})", "Up to date (v${st.currentVersion})")
-                                is com.example.data.UpdateCheckState.UpdateAvailable ->
-                                    config.tr("Có bản mới ${st.latestVersion} · Chạm để tải", "New version ${st.latestVersion} available")
-                                is com.example.data.UpdateCheckState.CheckFailed ->
-                                    config.tr("Đang dùng v$currentVersionName · Tự kiểm tra khi mở app", "Current v$currentVersionName · Auto-checks on launch")
-                                else ->
-                                    config.tr("Đang dùng v$currentVersionName · Tự kiểm tra khi mở app", "Current v$currentVersionName · Auto-checks on launch")
-                            }
-                            Text(
-                                text = updateSubtitle,
-                                color = if (updateState is com.example.data.UpdateCheckState.UpdateAvailable) XboxNeonGreen else TextSecondary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.testTag("update_check_status_text")
-                            )
-                        }
-                        Text(
-                            text = "›",
-                            color = TextSecondary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                        },
+                        statusTextTestTag = "update_check_status_text",
+                        rowTestTag = "check_update_now_btn",
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
 
                     androidx.compose.material3.HorizontalDivider(color = com.example.ui.theme.XboxCardBorder, thickness = 1.dp)
 
@@ -581,11 +537,9 @@ fun SettingsScreen(
             onConfirm = {
                 SettingsRepository.resetGamepadCustomOffsets()
                 showResetGamepadConfirmDialog = false
-                Toast.makeText(
-                    context,
-                    if (isEn) "Reset default button positions" else "Đã đặt lại vị trí nút mặc định",
-                    Toast.LENGTH_SHORT
-                ).show()
+                com.example.ui.components.NoticeCenter.success(
+                    context.getString(R.string.notice_button_positions_reset)
+                )
             },
             onDismiss = {
                 com.example.data.AppLogger.info("UI", "Cancel reset gamepad layout")

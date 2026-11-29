@@ -204,11 +204,9 @@ internal fun TvSettingsScreen(
                     }
                 }
             }
-            Toast.makeText(
-                context,
-                config.tr("Đã gửi tín hiệu thử rung tay cầm", "Vibration test signal sent"),
-                Toast.LENGTH_SHORT
-            ).show()
+            com.example.ui.components.NoticeCenter.success(
+                context.getString(R.string.notice_vibration_test_sent)
+            )
         } catch (_: Exception) {}
     }
 
@@ -1152,11 +1150,9 @@ internal fun TvSettingsScreen(
                                 onMoveLeftToCategory = moveFocusToCategory,
                                 onClick = {
                                     SettingsRepository.resetVideoDisplayDefaults()
-                                    Toast.makeText(
-                                        context,
-                                        config.tr("Đã đặt lại màu sắc mặc định", "Reset video colors to default"),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    com.example.ui.components.NoticeCenter.success(
+                                        context.getString(R.string.notice_video_colors_reset)
+                                    )
                                 },
                                 testTag = "tv_adv_reset_colors_row"
                             )
@@ -1218,11 +1214,9 @@ internal fun TvSettingsScreen(
                                         scale = scale * 0.85f,
                                         onClick = {
                                             SettingsRepository.resetPhysicalGamepadButtonMap()
-                                            Toast.makeText(
-                                                context,
-                                                config.tr("Đã đặt lại ánh xạ nút tay cầm thật", "Reset button mapping"),
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            com.example.ui.components.NoticeCenter.success(
+                                                context.getString(R.string.notice_physical_remap_reset)
+                                            )
                                         }
                                     )
                                 }
@@ -1419,11 +1413,9 @@ internal fun TvSettingsScreen(
                                     try {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                         clipboard?.setPrimaryClip(ClipData.newPlainText("Ravno Diagnostic Report", reportText))
-                                        Toast.makeText(
-                                            context,
-                                            config.tr("Đã sao chép báo cáo chẩn đoán", "Copied diagnostic report"),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        com.example.ui.components.NoticeCenter.success(
+                                            context.getString(R.string.notice_diagnostic_copied)
+                                        )
                                     } catch (_: Exception) {}
                                 },
                                 testTag = "tv_adv_copy_diag_row"
@@ -1461,20 +1453,21 @@ internal fun TvSettingsScreen(
                         }
 
                         item(key = "tv_info_update") {
-                            val updateSub = when (val st = updateState) {
-                                is UpdateCheckState.Checking -> config.tr("Đang kiểm tra bản cập nhật...", "Checking for updates...")
-                                is UpdateCheckState.UpToDate -> config.tr("Đã là bản mới nhất (v${st.currentVersion})", "Up to date (v${st.currentVersion})")
-                                is UpdateCheckState.UpdateAvailable -> config.tr("Có bản mới ${st.latestVersion} · Bấm A để xem", "Update ${st.latestVersion} available")
-                                else -> config.tr("Đang dùng v$currentVersionName · Tự kiểm tra khi mở app", "Current v$currentVersionName · Auto-checks on launch")
-                            }
-                            TvSettingActionRow(
-                                title = config.tr("Kiểm tra bản cập nhật", "Check for Updates"),
-                                subtitle = updateSub,
-                                actionLabel = config.tr("Kiểm tra", "Check Now"),
-                                scale = scale,
+                            com.example.ui.components.UnifiedUpdateStatusRow(
+                                updateState = updateState,
+                                currentVersionName = currentVersionName,
+                                title = stringResource(R.string.update_section_title),
+                                isTv = true,
+                                tvScale = scale,
                                 onMoveLeftToCategory = moveFocusToCategory,
-                                onClick = { UpdateChecker.checkNowManual(context) },
-                                testTag = "tv_info_update_row"
+                                onActionClick = {
+                                    if (updateState is UpdateCheckState.UpdateAvailable) {
+                                        UpdateChecker.openUpdateDialog()
+                                    } else {
+                                        UpdateChecker.checkNowManual(context)
+                                    }
+                                },
+                                rowTestTag = "tv_info_update_row"
                             )
                         }
 
@@ -1583,11 +1576,9 @@ internal fun TvSettingsScreen(
             onConfirm = {
                 SettingsRepository.resetAdvancedSettingsOnly()
                 showResetAdvancedConfirmDialog = false
-                Toast.makeText(
-                    context,
-                    config.tr("Đã khôi phục mặc định mục Nâng cao", "Restored Advanced settings to default"),
-                    Toast.LENGTH_SHORT
-                ).show()
+                com.example.ui.components.NoticeCenter.success(
+                    context.getString(R.string.notice_advanced_restored)
+                )
             },
             onDismiss = { showResetAdvancedConfirmDialog = false },
             dialogTestTag = "tv_reset_advanced_dialog",
@@ -1608,11 +1599,9 @@ internal fun TvSettingsScreen(
                 SettingsRepository.clearAllPerGameLayouts()
                 SettingsRepository.resetGamepadCustomOffsets()
                 showResetGamepadConfirmDialog = false
-                Toast.makeText(
-                    context,
-                    config.tr("Đã đặt lại bố cục tay cầm mặc định", "Reset gamepad layout to default"),
-                    Toast.LENGTH_SHORT
-                ).show()
+                com.example.ui.components.NoticeCenter.success(
+                    context.getString(R.string.notice_gamepad_layouts_reset)
+                )
             },
             onDismiss = { showResetGamepadConfirmDialog = false },
             dialogTestTag = "tv_reset_gamepad_dialog",

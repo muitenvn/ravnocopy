@@ -366,12 +366,9 @@ fun TvDashboardScreen(
                                     onClearCookies = {
                                         android.webkit.CookieManager.getInstance().removeAllCookies(null)
                                         android.webkit.WebStorage.getInstance().deleteAllData()
-                                        val msg = if (config.isSettingsEnglishUI()) {
-                                            "Cleared saved login & web data!"
-                                        } else {
-                                            "Đã làm mới dữ liệu đăng nhập Xbox!"
-                                        }
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        com.example.ui.components.NoticeCenter.success(
+                                            context.getString(com.example.R.string.notice_cleared_xbox_login)
+                                        )
                                     }
                                 )
                             }
@@ -430,11 +427,9 @@ fun TvDashboardScreen(
             onSelectLanguage = { langOption ->
                 showLanguageDialog = false
                 SettingsRepository.updateAppLanguage(langOption)
-                Toast.makeText(
-                    context,
-                    "✓ ${langOption.flag} ${langOption.title}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                com.example.ui.components.NoticeCenter.success(
+                    "✓ ${langOption.flag} ${langOption.title}"
+                )
             },
             onDismiss = { showLanguageDialog = false }
         )

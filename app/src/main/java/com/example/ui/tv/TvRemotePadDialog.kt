@@ -187,26 +187,24 @@ internal fun TvRemotePadDialog(
                                 defaultFocusRequester = defaultFocusRequester,
                                 onTestRumble = {
                                     val sent = RemotePadTvServer.sendRumbleToPhone()
-                                    Toast.makeText(
-                                        context,
-                                        if (sent) {
-                                            config.tr("Đã gửi tín hiệu rung tới điện thoại", "Sent vibration test to phone")
-                                        } else {
-                                            config.tr("Không thể gửi tín hiệu rung", "Unable to send vibration test")
-                                        },
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    if (sent) {
+                                        com.example.ui.components.NoticeCenter.success(
+                                            context.getString(R.string.notice_rumble_sent_phone)
+                                        )
+                                    } else {
+                                        com.example.ui.components.NoticeCenter.error(
+                                            context.getString(R.string.notice_rumble_send_failed)
+                                        )
+                                    }
                                 },
                                 onDisconnect = {
                                     RemotePadTvServer.disconnectActivePhone()
                                 },
                                 onForgetDevice = {
                                     RemotePadTvServer.forgetDevice(serverState.connectedDeviceId)
-                                    Toast.makeText(
-                                        context,
-                                        config.tr("Đã quên thiết bị và thu hồi mã nhớ", "Device forgotten and token revoked"),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    com.example.ui.components.NoticeCenter.success(
+                                        context.getString(R.string.notice_device_forgotten)
+                                    )
                                 },
                                 onClose = onDismiss
                             )
@@ -240,11 +238,9 @@ internal fun TvRemotePadDialog(
                                 },
                                 onForgetAllRemembered = {
                                     RemotePadTvServer.forgetDevice(null)
-                                    Toast.makeText(
-                                        context,
-                                        config.tr("Đã quên toàn bộ điện thoại đã lưu", "Cleared all remembered phones"),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    com.example.ui.components.NoticeCenter.success(
+                                        context.getString(R.string.notice_all_phones_forgotten)
+                                    )
                                 },
                                 onClose = onDismiss
                             )
@@ -258,16 +254,12 @@ internal fun TvRemotePadDialog(
                         verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
                     ) {
                         val bottomNotice = when {
-                            serverState.status == TvServiceStatus.HAS_CONTROLLER -> config.tr(
-                                "Tay cầm thật và điện thoại dùng song song · Tự nhả nút an toàn khi mất mạng",
-                                "Physical & phone controllers work together · Auto-releases buttons on disconnect"
-                            )
+                            serverState.status == TvServiceStatus.HAS_CONTROLLER ->
+                                stringResource(R.string.remote_pad_bottom_connected)
                             showRemoteMode && serverState.remoteRelayEnabled ->
                                 stringResource(R.string.remote_pad_bottom_notice_remote)
-                            else -> config.tr(
-                                "Mã 4 số đổi mới mỗi lần mở · Sai 3 lần tạm khóa 3 phút",
-                                "4-digit code refreshes on open · 3 wrong tries locks for 3 minutes"
-                            )
+                            else ->
+                                stringResource(R.string.remote_pad_bottom_pairing)
                         }
                         Text(
                             text = bottomNotice,
@@ -550,7 +542,21 @@ private fun TvRemotePadPairingBody(
         }
 
         // Chip trạng thái chờ ngắn gọn ngay dưới mã PIN
-        val versionNotice = config.tr(serverState.versionMismatchNoticeVi, serverState.versionMismatchNoticeEn)
+        val versionNotice = when (serverState.versionMismatchResult) {
+            com.muitenvn.cloudplay.protocol.VersionCheckResult.NEED_UPDATE_CLOUDPLAY ->
+                stringResource(
+                    R.string.remote_pad_version_mismatch_tv,
+                    com.muitenvn.cloudplay.protocol.RemotePadProtocol.PROTOCOL_VERSION,
+                    serverState.versionMismatchClientVersion
+                )
+            com.muitenvn.cloudplay.protocol.VersionCheckResult.NEED_UPDATE_PAD ->
+                stringResource(
+                    R.string.remote_pad_version_mismatch_pad,
+                    com.muitenvn.cloudplay.protocol.RemotePadProtocol.PROTOCOL_VERSION,
+                    serverState.versionMismatchClientVersion
+                )
+            else -> config.tr(serverState.versionMismatchNoticeVi, serverState.versionMismatchNoticeEn)
+        }
         val statusDotColor = when {
             versionNotice.isNotBlank() || isLocked -> TvDanger
             hasFailedAttempts -> TvWarn
@@ -562,22 +568,13 @@ private fun TvRemotePadPairingBody(
                 val mins = serverState.lockoutRemainingSec / 60
                 val secs = serverState.lockoutRemainingSec % 60
                 val timeStr = "%d:%02d".format(mins, secs)
-                config.tr(
-                    "Sai 3 lần · Chờ $timeStr rồi nhập lại",
-                    "3 wrong tries · Wait $timeStr to retry"
-                )
+                stringResource(R.string.remote_pad_status_locked, timeStr)
             }
             hasFailedAttempts -> {
                 val rem = (3 - serverState.failedPinAttempts).coerceAtLeast(1)
-                config.tr(
-                    "Mã chưa đúng · Còn $rem lần thử",
-                    "Wrong code · $rem attempts left"
-                )
+                stringResource(R.string.remote_pad_status_wrong_pin, rem)
             }
-            else -> config.tr(
-                "Đang chờ điện thoại…",
-                "Waiting for phone…"
-            )
+            else -> stringResource(R.string.remote_pad_status_waiting)
         }
 
         TvFlexibleInfoChip(

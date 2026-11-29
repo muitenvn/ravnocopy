@@ -221,27 +221,26 @@ fun ServersScreen(
                     allowTimezoneFallback = true
                 )
                 val distSuffix = if (distKm != null) " • ~${distKm}km" else ""
+                val serverLabel = "${best.flag} ${best.name}"
                 if (bestPing > 0) {
-                    val msg = if (isEn) {
-                        "Selected best server: ${best.flag} ${best.name} (${bestPing}ms$distSuffix)"
-                    } else {
-                        "Đã chọn máy chủ tốt nhất: ${best.flag} ${best.name} (${bestPing}ms$distSuffix)"
-                    }
-                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    com.example.ui.components.NoticeCenter.success(
+                        context.getString(
+                            R.string.notice_selected_best_server,
+                            serverLabel,
+                            "${bestPing}ms$distSuffix"
+                        )
+                    )
                 } else if (isSmartBypassEngine) {
-                    val msg = if (isEn) {
-                        "Selected optimal server: ${best.flag} ${best.name}$distSuffix"
-                    } else {
-                        "Đã chọn máy chủ tối ưu: ${best.flag} ${best.name}$distSuffix"
-                    }
-                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    com.example.ui.components.NoticeCenter.success(
+                        context.getString(
+                            R.string.notice_selected_optimal_server,
+                            "$serverLabel$distSuffix"
+                        )
+                    )
                 } else {
-                    val msg = if (isEn) {
-                        "Could not measure ping to any proxy server"
-                    } else {
-                        "Không đo được ping tới máy chủ proxy nào"
-                    }
-                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    com.example.ui.components.NoticeCenter.error(
+                        context.getString(R.string.notice_no_proxy_ping_measured)
+                    )
                 }
             }
         )
@@ -532,6 +531,16 @@ fun ServersScreen(
     val modeChipShape = remember { RoundedCornerShape(8.dp) }
     val filterPillShape = remember { RoundedCornerShape(10.dp) }
 
+    val dismissedUnlockFailKey by com.example.ui.components.UnlockFailNoticeDismissal.dismissedEventKey.collectAsState()
+    val unlockFailEventKey = com.example.ui.components.UnlockFailNoticeDismissal.buildEventKey(
+        promptServerKey = vpnState.unlockFailPromptServer?.addressPortKey,
+        autoSwitchedFromKey = vpnState.unlockFailAutoSwitchedFromServer?.addressPortKey,
+        consecutiveCount = vpnState.unlockFailConsecutiveCount
+    )
+    LaunchedEffect(unlockFailEventKey) {
+        com.example.ui.components.UnlockFailNoticeDismissal.clearIfEventGone(unlockFailEventKey)
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -543,12 +552,12 @@ fun ServersScreen(
         if (fasterServerSuggestion != null) {
             val (fasterServer, fasterPing) = fasterServerSuggestion
             val fasterUnlockStatus = VpnManager.getServerUnlockStatus(fasterServer, vpnState.unlockRecords)
-            val untestedNote = if (fasterUnlockStatus == RegionUnlockStatus.UNTESTED) {
-                if (isEn) " • Untested" else " • Chưa thử"
-            } else {
-                ""
-            }
             item(key = "faster_server_suggestion_banner") {
+                val untestedNote = if (fasterUnlockStatus == RegionUnlockStatus.UNTESTED) {
+                    androidx.compose.ui.res.stringResource(R.string.servers_untested_suffix)
+                } else {
+                    ""
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -561,11 +570,12 @@ fun ServersScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isEn) {
-                            "Faster server: ${fasterServer.flag} ${fasterServer.name} ($fasterPing ms$untestedNote)"
-                        } else {
-                            "Máy chủ nhanh hơn: ${fasterServer.flag} ${fasterServer.name} ($fasterPing ms$untestedNote)"
-                        },
+                        text = androidx.compose.ui.res.stringResource(
+                            R.string.servers_faster_banner,
+                            "${fasterServer.flag} ${fasterServer.name}",
+                            fasterPing,
+                            untestedNote
+                        ),
                         color = XboxNeonGreen,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 12.5.sp,
@@ -585,7 +595,7 @@ fun ServersScreen(
                             .testTag("select_faster_server_button")
                     ) {
                         Text(
-                            text = if (isEn) "Select" else "Chọn",
+                            text = androidx.compose.ui.res.stringResource(R.string.servers_select_btn),
                             color = Color.White,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 12.sp,
@@ -597,7 +607,9 @@ fun ServersScreen(
                 }
             }
         }
-        if (vpnState.unlockFailPromptServer != null || vpnState.unlockFailAutoSwitchedFromServer != null) {
+        val showUnlockFailCard = (vpnState.unlockFailPromptServer != null || vpnState.unlockFailAutoSwitchedFromServer != null) &&
+            !com.example.ui.components.UnlockFailNoticeDismissal.isDismissed(unlockFailEventKey, dismissedUnlockFailKey)
+        if (showUnlockFailCard) {
             item(key = "unlock_fail_prompt_banner") {
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.BoxWithConstraints(
@@ -643,7 +655,10 @@ fun ServersScreen(
                             ) {
                                 if (autoSwitchedFrom != null) {
                                     Text(
-                                        text = "${config.tr("Máy chủ không mở khóa được vùng:", "Server cannot unlock region:")} ${autoSwitchedFrom.flag} ${autoSwitchedFrom.name}",
+                                        text = androidx.compose.ui.res.stringResource(
+                                            R.string.notice_unlock_fail_title,
+                                            "${autoSwitchedFrom.flag} ${autoSwitchedFrom.name}".trim()
+                                        ),
                                         color = JapanRed,
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontSize = titleFontSp,
@@ -651,14 +666,20 @@ fun ServersScreen(
                                     )
                                     val targetSrv = suggestedSrv ?: currentServer
                                     Text(
-                                        text = "${config.tr("Đã tự chuyển sang máy chủ đo thật:", "Auto-switched to measured server:")} ${targetSrv.flag} ${targetSrv.name}$pingSuffix",
+                                        text = androidx.compose.ui.res.stringResource(
+                                            R.string.notice_unlock_fail_auto_switched_sub,
+                                            "${targetSrv.flag} ${targetSrv.name}$pingSuffix".trim()
+                                        ),
                                         color = TextPrimary,
                                         fontSize = subFontSp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 } else if (promptSrv != null) {
                                     Text(
-                                        text = "${config.tr("Máy chủ không mở khóa được vùng:", "Server cannot unlock region:")} ${promptSrv.flag} ${promptSrv.name}",
+                                        text = androidx.compose.ui.res.stringResource(
+                                            R.string.notice_unlock_fail_title,
+                                            "${promptSrv.flag} ${promptSrv.name}".trim()
+                                        ),
                                         color = JapanRed,
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontSize = titleFontSp,
@@ -666,12 +687,12 @@ fun ServersScreen(
                                     )
                                     Text(
                                         text = if (suggestedSrv != null) {
-                                            "${config.tr("Gợi ý máy chủ đã đo thật:", "Suggested measured server:")} ${suggestedSrv.flag} ${suggestedSrv.name}$pingSuffix"
-                                        } else {
-                                            config.tr(
-                                                "Máy chủ này không mở khóa được vùng, đổi sang máy chủ khác?",
-                                                "This server cannot unlock the region, switch to another server?"
+                                            androidx.compose.ui.res.stringResource(
+                                                R.string.notice_unlock_fail_suggested_sub,
+                                                "${suggestedSrv.flag} ${suggestedSrv.name}$pingSuffix".trim()
                                             )
+                                        } else {
+                                            androidx.compose.ui.res.stringResource(R.string.notice_unlock_fail_generic_sub)
                                         },
                                         color = TextPrimary,
                                         fontSize = subFontSp,
@@ -690,6 +711,7 @@ fun ServersScreen(
                                             .clip(RoundedCornerShape(btnRadius))
                                             .background(XboxGreen)
                                             .gamepadActionButton(cornerRadius = btnRadius) {
+                                                com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
                                                 val switched = VpnManager.confirmSwitchToNextBestServer(context)
                                                 if (switched != null) {
                                                     onSelectServer(switched)
@@ -700,7 +722,7 @@ fun ServersScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = config.tr("Chuyển máy chủ", "Switch server"),
+                                            text = androidx.compose.ui.res.stringResource(R.string.notice_btn_switch_server),
                                             color = Color.White,
                                             fontSize = actionFontSp,
                                             fontWeight = FontWeight.ExtraBold
@@ -712,13 +734,14 @@ fun ServersScreen(
                                         .clip(RoundedCornerShape(btnRadius))
                                         .border(borderStroke, XboxCardBorder, RoundedCornerShape(btnRadius))
                                         .gamepadActionButton(cornerRadius = btnRadius) {
+                                            com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
                                             VpnManager.dismissUnlockFailPrompt()
                                         }
                                         .padding(horizontal = chipPadH, vertical = chipPadV),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = config.tr("Đóng", "Dismiss"),
+                                        text = androidx.compose.ui.res.stringResource(R.string.notice_btn_dismiss),
                                         color = TextSecondary,
                                         fontSize = actionFontSp,
                                         fontWeight = FontWeight.SemiBold
@@ -747,10 +770,10 @@ fun ServersScreen(
             }
             val currentUnlockStatus = VpnManager.getServerUnlockStatus(currentServer, vpnState.unlockRecords)
             val currentUnlockText = when (currentUnlockStatus) {
-                RegionUnlockStatus.UNLOCKED -> config.tr("Đã mở khóa", "Unlocked")
-                RegionUnlockStatus.FAILED -> config.tr("Không mở khóa", "Unlock Failed")
-                RegionUnlockStatus.UNTESTED -> config.tr("Sẵn sàng", "Ready")
-                RegionUnlockStatus.WRONG_REGION -> config.tr("Sai vùng", "Wrong Region")
+                RegionUnlockStatus.UNLOCKED -> androidx.compose.ui.res.stringResource(R.string.servers_status_unlocked)
+                RegionUnlockStatus.FAILED -> androidx.compose.ui.res.stringResource(R.string.servers_status_failed)
+                RegionUnlockStatus.UNTESTED -> androidx.compose.ui.res.stringResource(R.string.servers_status_ready)
+                RegionUnlockStatus.WRONG_REGION -> androidx.compose.ui.res.stringResource(R.string.servers_status_wrong_region)
             }
             val currentUnlockColor = when (currentUnlockStatus) {
                 RegionUnlockStatus.UNLOCKED -> XboxNeonGreen
@@ -766,10 +789,10 @@ fun ServersScreen(
                     currentMeasurement.formatDisplayBadge(isEn, showPort = false)
                 }
                 hasTriedCurrentPing && currentPingMs > 0 -> "${currentPingMs}ms"
-                isTestingAll -> config.tr("Đang đo...", "Testing...")
-                hasTriedCurrentPing && currentPingMs <= 0 -> config.tr("Không phản hồi", "Offline")
+                isTestingAll -> androidx.compose.ui.res.stringResource(R.string.servers_ping_testing)
+                hasTriedCurrentPing && currentPingMs <= 0 -> androidx.compose.ui.res.stringResource(R.string.servers_ping_offline)
                 isSmartBypassEngine && currentPingMs > 0 -> "${currentPingMs}ms"
-                else -> config.tr("Chưa đo", "Untested")
+                else -> androidx.compose.ui.res.stringResource(R.string.servers_ping_untested)
             }
 
             Column(
@@ -895,11 +918,6 @@ fun ServersScreen(
                                 .background(XboxNeonGreen, RoundedCornerShape(10.dp))
                                 .gamepadClickable(enabled = !isTestingAll, cornerRadius = 10.dp) {
                                     com.example.data.AppLogger.info("UI", "Servers: Auto-pick best")
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        config.tr("Đang đo ping và chọn máy chủ tối ưu...", "Measuring ping & selecting best server..."),
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
                                     testAllServers(
                                         autoPickBest = true,
                                         forceRefresh = true,

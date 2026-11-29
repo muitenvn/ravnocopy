@@ -1412,4 +1412,356 @@ object PadStrings {
         th = "ยกเลิก",
         ru = "Отмена"
     )
+
+    fun updateStatusAvailable(lang: PadLanguage, latestVer: String) = tr(
+        lang = lang,
+        vi = "Có bản mới v$latestVer",
+        en = "New version v$latestVer",
+        es = "Nueva versión v$latestVer",
+        pt = "Nova versão v$latestVer",
+        fr = "Nouvelle version v$latestVer",
+        de = "Neue Version v$latestVer",
+        ja = "新バージョン v$latestVer",
+        ko = "새 버전 v$latestVer",
+        zh = "有新版本 v$latestVer",
+        id = "Versi baru v$latestVer",
+        th = "มีเวอร์ชันใหม่ v$latestVer",
+        ru = "Новая версия v$latestVer"
+    )
+
+    fun updateStatusUpToDate(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đang dùng bản mới nhất",
+        en = "Up to date",
+        es = "Tienes la última versión",
+        pt = "Você está na versão mais recente",
+        fr = "Application à jour",
+        de = "Auf dem neuesten Stand",
+        ja = "最新バージョンです",
+        ko = "최신 버전을 사용 중입니다",
+        zh = "已是最新版本",
+        id = "Sudah versi terbaru",
+        th = "ใช้เวอร์ชันล่าสุดอยู่แล้ว",
+        ru = "Установлена последняя версия"
+    )
+
+    fun updateStatusChecking(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đang kiểm tra cập nhật…",
+        en = "Checking for updates…",
+        es = "Buscando actualizaciones…",
+        pt = "Verificando atualizações…",
+        fr = "Vérification des mises à jour…",
+        de = "Suche nach Updates…",
+        ja = "更新を確認中…",
+        ko = "업데이트 확인 중…",
+        zh = "正在检查更新…",
+        id = "Memeriksa pembaruan…",
+        th = "กำลังตรวจสอบอัปเดต…",
+        ru = "Проверка обновлений…"
+    )
+
+    fun updateStatusFailed(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Không kiểm tra được cập nhật",
+        en = "Couldn't check for updates",
+        es = "No se pudo comprobar si hay actualizaciones",
+        pt = "Não foi possível verificar atualizações",
+        fr = "Impossible de vérifier les mises à jour",
+        de = "Update-Prüfung fehlgeschlagen",
+        ja = "更新を確認できませんでした",
+        ko = "업데이트를 확인할 수 없습니다",
+        zh = "无法检查更新",
+        id = "Tidak dapat memeriksa pembaruan",
+        th = "ไม่สามารถตรวจสอบอัปเดตได้",
+        ru = "Не удалось проверить обновления"
+    )
+
+    fun updateActionUpdate(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Cập nhật",
+        en = "Update",
+        es = "Actualizar",
+        pt = "Atualizar",
+        fr = "Mettre à jour",
+        de = "Aktualisieren",
+        ja = "更新",
+        ko = "업데이트",
+        zh = "更新",
+        id = "Perbarui",
+        th = "อัปเดต",
+        ru = "Обновить"
+    )
+
+    fun updateActionCheckAgain(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Kiểm tra lại",
+        en = "Check again",
+        es = "Volver a comprobar",
+        pt = "Verificar novamente",
+        fr = "Vérifier",
+        de = "Erneut prüfen",
+        ja = "再確認",
+        ko = "다시 확인",
+        zh = "重新检查",
+        id = "Periksa lagi",
+        th = "ตรวจอีกครั้ง",
+        ru = "Проверить"
+    )
+
+    fun updateActionRetry(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Thử lại",
+        en = "Retry",
+        es = "Reintentar",
+        pt = "Tentar de novo",
+        fr = "Réessayer",
+        de = "Wiederholen",
+        ja = "再試行",
+        ko = "다시 시도",
+        zh = "重试",
+        id = "Coba lagi",
+        th = "ลองใหม่",
+        ru = "Повторить"
+    )
+
+    fun pinVerifying(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đang xác thực kết nối với TV…",
+        en = "Verifying connection with TV…",
+        es = "Verificando conexión con el TV…",
+        pt = "Verificando conexão com a TV…",
+        fr = "Vérification de la connexion au TV…",
+        de = "Verbindung zum TV wird geprüft…",
+        ja = "テレビとの接続を確認中…",
+        ko = "TV 연결 확인 중…",
+        zh = "正在验证与电视的连接…",
+        id = "Memverifikasi koneksi ke TV…",
+        th = "กำลังยืนยันการเชื่อมต่อกับทีวี…",
+        ru = "Проверка подключения к ТВ…"
+    )
+
+    fun pinLockedWait(lang: PadLanguage, timeStr: String) = tr(
+        lang = lang,
+        vi = "Sai 3 lần. Chờ $timeStr rồi nhập lại.",
+        en = "3 wrong tries. Wait $timeStr to retry.",
+        es = "3 intentos fallidos. Espera $timeStr para reintentar.",
+        pt = "3 erros seguidos. Aguarde $timeStr para tentar de novo.",
+        fr = "3 erreurs. Patientez $timeStr avant de réessayer.",
+        de = "3 Fehlversuche. Warte $timeStr bis zum nächsten Versuch.",
+        ja = "3回間違えました。$timeStr 後に再入力してください。",
+        ko = "3회 틀렸습니다. $timeStr 후 다시 입력하세요.",
+        zh = "输错 3 次，请等待 $timeStr 后重试。",
+        id = "Salah 3 kali. Tunggu $timeStr untuk mencoba lagi.",
+        th = "ใส่ผิด 3 ครั้ง รอ $timeStr แล้วลองใหม่",
+        ru = "3 неверных попытки. Подождите $timeStr."
+    )
+
+    fun pinWrongCodeLeft(lang: PadLanguage, remaining: Int) = tr(
+        lang = lang,
+        vi = "Mã chưa đúng. Còn $remaining lần thử.",
+        en = "Incorrect code. $remaining attempts left.",
+        es = "Código incorrecto. Quedan $remaining intentos.",
+        pt = "Código incorreto. Restam $remaining tentativas.",
+        fr = "Code incorrect. $remaining essais restants.",
+        de = "Falscher Code. Noch $remaining Versuche.",
+        ja = "コードが違います。残り $remaining 回。",
+        ko = "코드가 맞지 않습니다. 남은 횟수: $remaining.",
+        zh = "配对码错误，还剩 $remaining 次尝试。",
+        id = "Kode salah. Tersisa $remaining percobaan.",
+        th = "รหัสไม่ถูกต้อง เหลืออีก $remaining ครั้ง",
+        ru = "Неверный код. Осталось попыток: $remaining."
+    )
+
+    fun pinTokenRevoked(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "TV đã quên thiết bị này · Vui lòng nhập mã 4 số mới",
+        en = "TV forgot this device · Please enter the new 4-digit code",
+        es = "El TV olvidó este dispositivo · Ingresa el nuevo código de 4 dígitos",
+        pt = "A TV esqueceu este dispositivo · Digite o novo código de 4 dígitos",
+        fr = "Le TV a oublié cet appareil · Entrez le nouveau code à 4 chiffres",
+        de = "TV hat dieses Gerät vergessen · Neuen 4-stelligen Code eingeben",
+        ja = "テレビがこの端末を忘れました · 新しい4桁コードを入力してください",
+        ko = "TV가 이 기기를 잊었습니다 · 새 4자리 코드를 입력하세요",
+        zh = "电视已忘记此设备 · 请输入新的 4 位配对码",
+        id = "TV melupakan perangkat ini · Masukkan kode 4 digit baru",
+        th = "ทีวีลืมอุปกรณ์นี้แล้ว · โปรดป้อนรหัส 4 หลักใหม่",
+        ru = "ТВ забыл это устройство · Введите новый 4-значный код"
+    )
+
+    fun disconnectedTitle(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Không còn liên lạc được với TV",
+        en = "Disconnected from TV",
+        es = "Sin conexión con el TV",
+        pt = "Desconectado da TV",
+        fr = "Déconnecté du TV",
+        de = "Verbindung zum TV getrennt",
+        ja = "テレビとの接続が切れました",
+        ko = "TV와 연결이 끊어졌습니다",
+        zh = "已与电视断开连接",
+        id = "Terputus dari TV",
+        th = "ขาดการเชื่อมต่อกับทีวี",
+        ru = "Нет связи с ТВ"
+    )
+
+    fun disconnectedForgottenSub(lang: PadLanguage, tvName: String) = tr(
+        lang = lang,
+        vi = "TV ($tvName) đã quên thiết bị này. Mọi nút bấm đã tự động nhả về trạng thái nghỉ.",
+        en = "TV ($tvName) forgot this device. All buttons were automatically released to neutral.",
+        es = "El TV ($tvName) olvidó este dispositivo. Todos los botones se soltaron automáticamente.",
+        pt = "A TV ($tvName) esqueceu este dispositivo. Todos os botões foram soltos automaticamente.",
+        fr = "Le TV ($tvName) a oublié cet appareil. Tous les boutons ont été relâchés automatiquement.",
+        de = "TV ($tvName) hat dieses Gerät vergessen. Alle Tasten wurden automatisch gelöst.",
+        ja = "テレビ ($tvName) がこの端末を忘れました。すべてのボタンを自動でニュートラルに戻しました。",
+        ko = "TV($tvName)가 이 기기를 잊었습니다. 모든 버튼이 자동으로 해제되었습니다.",
+        zh = "电视 ($tvName) 已忘记此设备，所有按键已自动回到松开状态。",
+        id = "TV ($tvName) melupakan perangkat ini. Semua tombol dilepas otomatis.",
+        th = "ทีวี ($tvName) ลืมอุปกรณ์นี้แล้ว ปุ่มทั้งหมดถูกปล่อยกลับสู่ปกติโดยอัตโนมัติ",
+        ru = "ТВ ($tvName) забыл это устройство. Все кнопки автоматически отпущены."
+    )
+
+    fun disconnectedTvSub(lang: PadLanguage, tvName: String) = tr(
+        lang = lang,
+        vi = "TV ($tvName) đã ngắt kết nối tay cầm. Mọi nút bấm đã tự động nhả về trạng thái nghỉ.",
+        en = "TV ($tvName) disconnected the controller. All buttons were automatically released to neutral.",
+        es = "El TV ($tvName) desconectó el mando. Todos los botones se soltaron automáticamente.",
+        pt = "A TV ($tvName) desconectou o controle. Todos os botões foram soltos automaticamente.",
+        fr = "Le TV ($tvName) a déconnecté la manette. Tous les boutons ont été relâchés automatiquement.",
+        de = "TV ($tvName) hat den Controller getrennt. Alle Tasten wurden automatisch gelöst.",
+        ja = "テレビ ($tvName) がコントローラーを切断しました。すべてのボタンを自動でニュートラルに戻しました。",
+        ko = "TV($tvName)가 컨트롤러 연결을 끊었습니다. 모든 버튼이 자동으로 해제되었습니다.",
+        zh = "电视 ($tvName) 已断开手柄连接，所有按键已自动回到松开状态。",
+        id = "TV ($tvName) memutus sambungan stik. Semua tombol dilepas otomatis.",
+        th = "ทีวี ($tvName) ตัดการเชื่อมต่อจอยแล้ว ปุ่มทั้งหมดถูกปล่อยกลับสู่ปกติโดยอัตโนมัติ",
+        ru = "ТВ ($tvName) отключил геймпад. Все кнопки автоматически отпущены."
+    )
+
+    fun disconnectedLanSub(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Kiểm tra TV còn mở và cùng Wi-Fi. Mọi nút bấm đã tự động nhả để nhân vật không bị kẹt nút.",
+        en = "Check that the TV is open on the same Wi-Fi. All buttons were automatically released.",
+        es = "Comprueba que el TV siga encendido en el mismo Wi-Fi. Todos los botones se soltaron automáticamente.",
+        pt = "Verifique se a TV está ligada no mesmo Wi-Fi. Todos os botões foram soltos automaticamente.",
+        fr = "Vérifiez que le TV est allumé sur le même Wi-Fi. Tous les boutons ont été relâchés automatiquement.",
+        de = "Prüfe, ob der TV im selben WLAN geöffnet ist. Alle Tasten wurden automatisch gelöst.",
+        ja = "テレビが同じWi-Fiで開いているか確認してください。すべてのボタンを自動で解放しました。",
+        ko = "TV가 같은 Wi-Fi에서 열려 있는지 확인하세요. 모든 버튼이 자동으로 해제되었습니다.",
+        zh = "请检查电视是否开启且在同一 Wi-Fi 下，所有按键已自动松开以防卡键。",
+        id = "Pastikan TV menyala di Wi-Fi yang sama. Semua tombol dilepas otomatis.",
+        th = "ตรวจสอบว่าทีวียังเปิดอยู่และใช้ Wi-Fi เดียวกัน ปุ่มทั้งหมดถูกปล่อยอัตโนมัติแล้ว",
+        ru = "Проверьте, что ТВ включён в той же сети Wi-Fi. Все кнопки автоматически отпущены."
+    )
+
+    fun disconnectedAutoReconnecting(lang: PadLanguage, tvName: String) = tr(
+        lang = lang,
+        vi = "Đang tự kết nối lại với $tvName…",
+        en = "Automatically reconnecting to $tvName…",
+        es = "Reconectando automáticamente con $tvName…",
+        pt = "Reconectando automaticamente com $tvName…",
+        fr = "Reconnexion automatique à $tvName…",
+        de = "Automatische Wiederverbindung mit $tvName…",
+        ja = "$tvName に自動再接続中…",
+        ko = "${tvName}에 자동 재연결 중…",
+        zh = "正在自动重新连接 $tvName…",
+        id = "Menyambung ulang otomatis ke $tvName…",
+        th = "กำลังเชื่อมต่อใหม่กับ $tvName อัตโนมัติ…",
+        ru = "Автопереподключение к $tvName…"
+    )
+
+    fun disconnectedBtnReconnect(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Thử kết nối lại",
+        en = "Try reconnecting",
+        es = "Reintentar conexión",
+        pt = "Tentar reconectar",
+        fr = "Reconnecter",
+        de = "Neu verbinden",
+        ja = "再接続を試す",
+        ko = "다시 연결",
+        zh = "尝试重连",
+        id = "Coba sambung lagi",
+        th = "ลองเชื่อมต่อใหม่",
+        ru = "Подключить снова"
+    )
+
+    fun disconnectedBtnChooseOther(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Chọn TV khác",
+        en = "Choose another TV",
+        es = "Elegir otro TV",
+        pt = "Escolher outra TV",
+        fr = "Choisir un autre TV",
+        de = "Anderes TV wählen",
+        ja = "別のテレビを選ぶ",
+        ko = "다른 TV 선택",
+        zh = "选择其他电视",
+        id = "Pilih TV lain",
+        th = "เลือกทีวีเครื่องอื่น",
+        ru = "Выбрать другой ТВ"
+    )
+
+    fun editToolbarHint(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Kéo để di chuyển · chạm 2 lần để chỉnh riêng từng nút",
+        en = "Drag to move · double-tap any button to customize",
+        es = "Arrastra para mover · toca dos veces un botón para editarlo",
+        pt = "Arraste para mover · toque duas vezes num botão para ajustar",
+        fr = "Glissez pour déplacer · touchez deux fois un bouton pour régler",
+        de = "Ziehen zum Verschieben · doppeltippen zum Anpassen",
+        ja = "ドラッグで移動 · ボタンを2回タップして個別調整",
+        ko = "드래그하여 이동 · 버튼을 두 번 탭해 개별 설정",
+        zh = "拖动移动位置 · 双击任意按键单独调整",
+        id = "Seret untuk memindah · ketuk 2x tombol untuk menyesuaikan",
+        th = "ลากเพื่อย้าย · แตะสองครั้งที่ปุ่มเพื่อปรับเฉพาะปุ่ม",
+        ru = "Перетащите для сдвига · двойное нажатие — настройка кнопки"
+    )
+
+    fun nodePopoverLobbyHint(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Đang ở sảnh TV — vào một game cụ thể để lưu bố cục riêng.",
+        en = "In TV hub — launch a game to store a per-game layout.",
+        es = "En el inicio del TV — abre un juego para guardar su diseño propio.",
+        pt = "Na tela inicial da TV — abra um jogo para salvar um layout próprio.",
+        fr = "Sur l'accueil TV — lancez un jeu pour enregistrer sa disposition.",
+        de = "Im TV-Startmenü — starte ein Spiel für ein eigenes Layout.",
+        ja = "テレビのホーム画面です — ゲームを開くと個別の配置を保存できます。",
+        ko = "TV 홈 화면입니다 — 게임을 실행하면 게임별 배치를 저장할 수 있습니다.",
+        zh = "当前在电视大厅 — 进入具体游戏后可保存专属布局。",
+        id = "Di beranda TV — buka game untuk menyimpan tata letak khusus game.",
+        th = "อยู่ที่หน้าหลักทีวี — เข้าเกมเพื่อบันทึกเลย์เอาต์เฉพาะเกม",
+        ru = "Вы в главном меню ТВ — запустите игру, чтобы сохранить раскладку."
+    )
+
+    fun manageCustomButtonsHint(lang: PadLanguage, count: Int) = tr(
+        lang = lang,
+        vi = "Nút trống đã tạo ($count) — chạm để chỉnh, ✕ để xóa:",
+        en = "Custom buttons ($count) — tap to edit, ✕ to delete:",
+        es = "Botones propios ($count) — toca para editar, ✕ para borrar:",
+        pt = "Botões extras ($count) — toque para editar, ✕ para excluir:",
+        fr = "Boutons perso ($count) — touchez pour éditer, ✕ pour supprimer :",
+        de = "Eigene Tasten ($count) — tippen zum Bearbeiten, ✕ zum Löschen:",
+        ja = "作成済みボタン ($count) — タップで編集、✕で削除:",
+        ko = "사용자 지정 버튼 ($count) — 탭하여 편집, ✕로 삭제:",
+        zh = "已创建自定义按键 ($count) — 点击编辑，点 ✕ 删除：",
+        id = "Tombol kustom ($count) — ketuk untuk edit, ✕ untuk hapus:",
+        th = "ปุ่มกำหนดเอง ($count) — แตะเพื่อแก้ไข, กด ✕ เพื่อลบ:",
+        ru = "Свои кнопки ($count) — нажмите для правки, ✕ для удаления:"
+    )
+
+    fun manageStandardButtonsHint(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Nút mặc định — chạm để hiện lại (＋) hoặc ẩn (✓):",
+        en = "Standard buttons — tap to show (＋) or hide (✓):",
+        es = "Botones estándar — toca para mostrar (＋) u ocultar (✓):",
+        pt = "Botões padrão — toque para mostrar (＋) ou ocultar (✓):",
+        fr = "Boutons standard — touchez pour afficher (＋) ou masquer (✓) :",
+        de = "Standardtasten — tippen zum Einblenden (＋) oder Ausblenden (✓):",
+        ja = "標準ボタン — タップで表示 (＋) または非表示 (✓):",
+        ko = "기본 버튼 — 탭하여 표시(＋) 또는 숨김(✓):",
+        zh = "默认按键 — 点击显示 (＋) 或隐藏 (✓)：",
+        id = "Tombol standar — ketuk untuk tampilkan (＋) atau sembunyikan (✓):",
+        th = "ปุ่มมาตรฐาน — แตะเพื่อแสดง (＋) หรือซ่อน (✓):",
+        ru = "Обычные кнопки — нажмите, чтобы показать (＋) или скрыть (✓):"
+    )
 }
