@@ -779,7 +779,8 @@ data class PerGameGamepadLayout(
     val customButtons: String = "",
     val hiddenButtons: String = "",
     val abxySplit: Boolean = false,
-    val dpadSplit: Boolean = false
+    val dpadSplit: Boolean = false,
+    val userEdited: Boolean = true
 )
 
 @androidx.compose.runtime.Immutable
@@ -1904,7 +1905,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(offsets = offsets))
+            savePerGameLayout(normKey, current.copy(offsets = offsets, userEdited = true))
             logSettingChange("padOffsets($normKey)", current.offsets.length, offsets.length, throttleMs = 600L)
             return
         }
@@ -1918,7 +1919,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(scales = scales))
+            savePerGameLayout(normKey, current.copy(scales = scales, userEdited = true))
             logSettingChange("padScales($normKey)", current.scales, scales, throttleMs = 500L)
             return
         }
@@ -1932,7 +1933,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(opacities = opacities))
+            savePerGameLayout(normKey, current.copy(opacities = opacities, userEdited = true))
             logSettingChange("padOpacities($normKey)", current.opacities, opacities, throttleMs = 500L)
             return
         }
@@ -1946,7 +1947,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(haptics = haptics))
+            savePerGameLayout(normKey, current.copy(haptics = haptics, userEdited = true))
             logSettingChange("padHaptics($normKey)", current.haptics, haptics)
             return
         }
@@ -1960,7 +1961,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(behaviors = behaviors))
+            savePerGameLayout(normKey, current.copy(behaviors = behaviors, userEdited = true))
             logSettingChange("padBehaviors($normKey)", current.behaviors, behaviors, throttleMs = 500L)
             return
         }
@@ -1974,7 +1975,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(customButtons = customButtons))
+            savePerGameLayout(normKey, current.copy(customButtons = customButtons, userEdited = true))
             logSettingChange("padCustomBtns($normKey)", current.customButtons, customButtons)
             return
         }
@@ -1988,7 +1989,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(hiddenButtons = hidden))
+            savePerGameLayout(normKey, current.copy(hiddenButtons = hidden, userEdited = true))
             logSettingChange("padHiddenBtns($normKey)", current.hiddenButtons.ifBlank { "none" }, hidden.ifBlank { "none" })
             return
         }
@@ -2002,7 +2003,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(abxySplit = split))
+            savePerGameLayout(normKey, current.copy(abxySplit = split, userEdited = true))
             logSettingChange("abxySplit($normKey)", current.abxySplit, split)
             return
         }
@@ -2016,7 +2017,7 @@ object SettingsRepository {
         val normKey = normalizeGameLayoutKey(gameKey)
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
-            savePerGameLayout(normKey, current.copy(dpadSplit = split))
+            savePerGameLayout(normKey, current.copy(dpadSplit = split, userEdited = true))
             logSettingChange("dpadSplit($normKey)", current.dpadSplit, split)
             return
         }
@@ -2101,7 +2102,8 @@ object SettingsRepository {
                 customButtons = obj.optString("customButtons", ""),
                 hiddenButtons = obj.optString("hidden", ""),
                 abxySplit = obj.optBoolean("abxySplit", false),
-                dpadSplit = obj.optBoolean("dpadSplit", false)
+                dpadSplit = obj.optBoolean("dpadSplit", false),
+                userEdited = obj.optBoolean("userEdited", true)
             )
         } catch (e: Exception) {
             AppLogger.error("UI", "Load per-game layout err ($normKey): ${AppLogger.shortThrowable(e)}")
@@ -2128,6 +2130,7 @@ object SettingsRepository {
                 put("hidden", layout.hiddenButtons)
                 put("abxySplit", layout.abxySplit)
                 put("dpadSplit", layout.dpadSplit)
+                put("userEdited", layout.userEdited)
             }
             root.put(normKey, obj)
             val nextJson = root.toString()
@@ -2579,7 +2582,8 @@ object SettingsRepository {
                     customButtons = obj.optString("customButtons", ""),
                     hiddenButtons = obj.optString("hidden", ""),
                     abxySplit = obj.optBoolean("abxySplit", false),
-                    dpadSplit = obj.optBoolean("dpadSplit", false)
+                    dpadSplit = obj.optBoolean("dpadSplit", false),
+                    userEdited = obj.optBoolean("userEdited", true)
                 )
             }
         } catch (e: Exception) {

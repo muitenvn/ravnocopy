@@ -159,14 +159,32 @@ fun VirtualGamepadOverlay(
     var rootPosInWindow by remember { mutableStateOf(Offset.Zero) }
     val nodeBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
-    val perGameLayout = remember(normGameKey, config.gamepadLayoutMode, config.perGameLayoutsJson) {
+    val isPortraitViewport = rootSizePx.height > rootSizePx.width && rootSizePx.width > 0
+
+    val rawPerGameLayout = remember(normGameKey, config.gamepadLayoutMode, config.perGameLayoutsJson) {
         if (config.gamepadLayoutMode != GamepadLayoutMode.GLOBAL && normGameKey.isNotEmpty()) {
             SettingsRepository.getPerGameLayout(normGameKey, config)
         } else null
     }
-    val autoSeed = remember(activeAutoProfile, perGameLayout, config.gamepadLayoutMode) {
+    val isUntouchedLegacyAutoSeed = remember(config.gamepadLayoutMode, rawPerGameLayout) {
+        config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+            rawPerGameLayout != null &&
+            SmartGamepadLayoutCatalog.isUntouchedV1AutoSeed(rawPerGameLayout)
+    }
+    LaunchedEffect(normGameKey, isUntouchedLegacyAutoSeed) {
+        if (isUntouchedLegacyAutoSeed && normGameKey.isNotEmpty()) {
+            SettingsRepository.useGlobalLayoutForGame(normGameKey)
+        }
+    }
+
+    val perGameLayout = if (isUntouchedLegacyAutoSeed) null else rawPerGameLayout
+    val usingPortraitAutoSeed = config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+        perGameLayout == null &&
+        isPortraitViewport &&
+        activeAutoProfile?.portraitOffsets?.isNotEmpty() == true
+    val autoSeed = remember(activeAutoProfile, perGameLayout, config.gamepadLayoutMode, usingPortraitAutoSeed) {
         if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout == null) {
-            activeAutoProfile?.toPerGameSeed()
+            activeAutoProfile?.toPerGameSeed(forPortrait = usingPortraitAutoSeed)
         } else null
     }
     val activeLayer = perGameLayout ?: autoSeed
@@ -182,28 +200,28 @@ fun VirtualGamepadOverlay(
     val dpadSplitMode = activeLayer?.dpadSplit ?: config.gamepadDpadSplitMode
 
     val customOffsets = remember(effectiveOffsetsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
-        mutableStateMapOf<String, Pair<Float, Float>>().apply {
-            val parsed = parseControlOffsets(effectiveOffsetsRaw)
+        mutableStateMapOf<String, ControlOffsetValue>().apply {
+            val parsed = parseControlOffsetValues(effectiveOffsetsRaw)
             putAll(parsed)
-            parsed["left_shoulder"]?.let { (cx, cy) ->
-                if (cx != 0f || cy != 0f) {
-                    if (!containsKey("btn_lt")) put("btn_lt", cx to cy)
-                    if (!containsKey("btn_lb")) put("btn_lb", cx to cy)
-                    if (!containsKey("btn_l3")) put("btn_l3", cx to cy)
+            parsed["left_shoulder"]?.let { v ->
+                if (v.x != 0f || v.y != 0f) {
+                    if (!containsKey("btn_lt")) put("btn_lt", v)
+                    if (!containsKey("btn_lb")) put("btn_lb", v)
+                    if (!containsKey("btn_l3")) put("btn_l3", v)
                 }
             }
-            parsed["right_shoulder"]?.let { (cx, cy) ->
-                if (cx != 0f || cy != 0f) {
-                    if (!containsKey("btn_r3")) put("btn_r3", cx to cy)
-                    if (!containsKey("btn_rb")) put("btn_rb", cx to cy)
-                    if (!containsKey("btn_rt")) put("btn_rt", cx to cy)
+            parsed["right_shoulder"]?.let { v ->
+                if (v.x != 0f || v.y != 0f) {
+                    if (!containsKey("btn_r3")) put("btn_r3", v)
+                    if (!containsKey("btn_rb")) put("btn_rb", v)
+                    if (!containsKey("btn_rt")) put("btn_rt", v)
                 }
             }
-            parsed["center_bar"]?.let { (cx, cy) ->
-                if (cx != 0f || cy != 0f) {
-                    if (!containsKey("btn_view")) put("btn_view", cx to cy)
-                    if (!containsKey("btn_xbox")) put("btn_xbox", cx to cy)
-                    if (!containsKey("btn_menu")) put("btn_menu", cx to cy)
+            parsed["center_bar"]?.let { v ->
+                if (v.x != 0f || v.y != 0f) {
+                    if (!containsKey("btn_view")) put("btn_view", v)
+                    if (!containsKey("btn_xbox")) put("btn_xbox", v)
+                    if (!containsKey("btn_menu")) put("btn_menu", v)
                 }
             }
         }
@@ -293,7 +311,7 @@ fun VirtualGamepadOverlay(
 
     fun saveCustomOffsets() {
         ensureAutoSeedBeforeEdit()
-        SettingsRepository.updateGamepadCustomOffsets(serializeControlOffsets(customOffsets), normGameKey)
+        SettingsRepository.updateGamepadCustomOffsets(serializeControlOffsetValues(customOffsets), normGameKey)
     }
 
     fun saveButtonScales() {
@@ -361,7 +379,7 @@ fun VirtualGamepadOverlay(
         val staggerX = (((nextIndex - 1) % 5) - 2) * 38f
         val staggerY = (((nextIndex - 1) / 5) % 3 - 1) * 36f
         if (staggerX != 0f || staggerY != 0f) {
-            customOffsets[newId] = staggerX to staggerY
+            customOffsets[newId] = ControlOffsetValue(staggerX, staggerY, isRatio = false)
             saveCustomOffsets()
         }
         customButtonsList.add(
@@ -585,8 +603,48 @@ fun VirtualGamepadOverlay(
         }
     }
 
+    fun resolveNodeOffsetPx(key: String): Pair<Float, Float> {
+        val rawVal = customOffsets[key] ?: return 0f to 0f
+        val w = rootSizePx.width
+        val h = rootSizePx.height
+        if (rawVal.isRatio) {
+            if (w <= 0 || h <= 0) return 0f to 0f
+            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.58f else 1.0f
+            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.70f else 1.0f
+            val pxX = (rawVal.x * dampenX * w.toFloat()).coerceIn(-w * 0.45f, w * 0.45f)
+            val pxY = (rawVal.y * dampenY * h.toFloat()).coerceIn(-h * 0.45f, h * 0.45f)
+            return pxX to pxY
+        }
+        return if (w > 0 && h > 0) {
+            rawVal.x.coerceIn(-w * 0.85f, w * 0.85f) to rawVal.y.coerceIn(-h * 0.85f, h * 0.85f)
+        } else {
+            rawVal.x to rawVal.y
+        }
+    }
+
+    fun applyNodeOffsetDeltaPx(key: String, dxPx: Float, dyPx: Float) {
+        val cur = customOffsets[key]
+        val w = rootSizePx.width
+        val h = rootSizePx.height
+        if (cur != null && cur.isRatio && w > 0 && h > 0) {
+            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.58f else 1.0f
+            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.70f else 1.0f
+            val nextX = (cur.x + dxPx / (w.toFloat() * dampenX)).coerceIn(-0.80f, 0.80f)
+            val nextY = (cur.y + dyPx / (h.toFloat() * dampenY)).coerceIn(-0.80f, 0.80f)
+            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true)
+        } else if (cur == null && activeAutoProfile != null && perGameLayout == null && w > 0 && h > 0) {
+            val nextX = (dxPx / w.toFloat()).coerceIn(-0.80f, 0.80f)
+            val nextY = (dyPx / h.toFloat()).coerceIn(-0.80f, 0.80f)
+            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true)
+        } else {
+            val baseX = cur?.x ?: 0f
+            val baseY = cur?.y ?: 0f
+            customOffsets[key] = ControlOffsetValue(baseX + dxPx, baseY + dyPx, isRatio = false)
+        }
+    }
+
     fun Modifier.draggableGamepadNode(key: String): Modifier {
-        val offsetPair = customOffsets[key] ?: (0f to 0f)
+        val offsetPair = resolveNodeOffsetPx(key)
         val isSelected = isEditPositionMode && (selectedButtonId == key || activePopoverNodeId == key)
         val base = this
             .offset { IntOffset(offsetPair.first.roundToInt(), offsetPair.second.roundToInt()) }
@@ -643,8 +701,7 @@ fun VirtualGamepadOverlay(
                                 onDrag = { change, dragAmount ->
                                     change.consume()
                                     selectedButtonId = key
-                                    val cur = customOffsets[key] ?: (0f to 0f)
-                                    customOffsets[key] = (cur.first + dragAmount.x) to (cur.second + dragAmount.y)
+                                    applyNodeOffsetDeltaPx(key, dragAmount.x, dragAmount.y)
                                 }
                             )
                         }
@@ -1472,7 +1529,7 @@ fun VirtualGamepadOverlay(
                         gameDisplayName = gameDisplayName,
                         activeAutoProfile = activeAutoProfile,
                         effectivePreset = effectivePreset,
-                        nodeOffset = customOffsets[popNodeId] ?: (0f to 0f),
+                        nodeOffset = resolveNodeOffsetPx(popNodeId),
                         nodeScaleMult = customButtonScales[popNodeId] ?: 1.0f,
                         nodeOpacity = nodeOpacity(popNodeId),
                         nodeHaptic = nodeHaptic(popNodeId),
@@ -1494,8 +1551,7 @@ fun VirtualGamepadOverlay(
                         },
                         onNudge = { dx, dy ->
                             vibrate(popNodeId)
-                            val cur = customOffsets[popNodeId] ?: (0f to 0f)
-                            customOffsets[popNodeId] = (cur.first + dx) to (cur.second + dy)
+                            applyNodeOffsetDeltaPx(popNodeId, dx, dy)
                             saveCustomOffsets()
                         },
                         onHideOrDeleteNode = {

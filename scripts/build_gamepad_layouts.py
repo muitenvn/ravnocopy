@@ -11,12 +11,12 @@ Builds and updates `docs/gamepad-layouts.json` consumed by Ravno's
   3. Deterministic genre heuristics using official Microsoft Game Pass SIGL
      genre catalogs and game metadata.
 
-Every output profile passes strict safety validation before being written:
-  - Scales clamped to [0.75, 1.40]
-  - Essential buttons (`btn_menu`, `btn_view`, `btn_xbox`, `left_stick`, `abxy`)
-    are NEVER hidden
-  - Only valid Ravno node IDs and Xbox gamepad button indices (0..16) are kept
-  - Existing valid entries are preserved if upstream APIs are temporarily unreachable
+Every output profile passes strict safety validation (schemaVersion 2) before being written:
+  - Scales clamped to [0.50, 1.80]; opacities clamped to [0.25, 1.00]
+  - Ratio offsets clamped to [-0.42, 0.42] inside screen bounds [0.04, 0.96] with major overlap checks
+  - Essential system buttons (`btn_menu`, `btn_view`, `btn_xbox`) are NEVER hidden
+  - Only valid Ravno node IDs, max 4 custom buttons, max 25 configured nodes, and total JSON <= 1.5MB
+  - Existing valid entries are preserved and v1 genre_auto entries auto-upgrade to v2
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
@@ -71,7 +72,19 @@ GEMINI_ENDPOINT_TEMPLATE = "https://generativelanguage.googleapis.com/v1beta/mod
 GITHUB_MODELS_ENDPOINT = "https://models.github.ai/inference/chat/completions"
 GITHUB_MODELS_NAME = "openai/gpt-4o-mini"
 
-ALLOWED_NODE_IDS = {
+SCHEMA_VERSION = 2
+MAX_JSON_BYTES = 1_500_000
+MIN_SCALE = 0.50
+MAX_SCALE = 1.80
+MIN_OPACITY = 0.25
+MAX_OPACITY = 1.00
+MAX_OFFSET_RATIO = 0.42
+MIN_MAJOR_NODE_DISTANCE = 0.065
+MAX_CUSTOM_BUTTONS = 4
+MAX_HIDDEN_BUTTONS = 6
+MAX_NODES_PER_PROFILE = 25
+
+STANDARD_NODE_IDS = {
     "btn_lt", "btn_lb", "btn_l3", "btn_r3", "btn_rb", "btn_rt",
     "btn_view", "btn_xbox", "btn_menu",
     "left_stick", "right_stick", "dpad",
@@ -79,18 +92,55 @@ ALLOWED_NODE_IDS = {
     "abxy", "btn_a", "btn_b", "btn_x", "btn_y",
 }
 
-PROTECTED_ESSENTIAL_NODES = {
-    "btn_menu", "btn_view", "btn_xbox", "left_stick", "abxy",
-}
+CUSTOM_NODE_IDS = {"custom_1", "custom_2", "custom_3", "custom_4"}
+ALLOWED_NODE_IDS = STANDARD_NODE_IDS | CUSTOM_NODE_IDS
+
+SYSTEM_PROTECTED_NODES = {"btn_menu", "btn_view", "btn_xbox"}
+CORE_PLAY_PROTECTED_NODES = {"left_stick", "abxy"}
+PROTECTED_ESSENTIAL_NODES = SYSTEM_PROTECTED_NODES | CORE_PLAY_PROTECTED_NODES
 
 TOGGLE_ELIGIBLE_NODES = {
     "btn_lt", "btn_lb", "btn_l3", "btn_r3", "btn_rb", "btn_rt",
     "btn_a", "btn_b", "btn_x", "btn_y",
+    "custom_1", "custom_2", "custom_3", "custom_4",
+}
+
+MAJOR_OVERLAP_CHECK_NODES = {
+    "btn_lt", "btn_rt", "left_stick", "right_stick", "dpad", "abxy", "custom_1", "custom_2",
+}
+
+DEFAULT_NODE_ANCHORS: dict[str, tuple[float, float]] = {
+    "btn_lt": (0.08, 0.09),
+    "btn_lb": (0.17, 0.09),
+    "btn_l3": (0.25, 0.09),
+    "btn_r3": (0.75, 0.09),
+    "btn_rb": (0.83, 0.09),
+    "btn_rt": (0.92, 0.09),
+    "btn_view": (0.39, 0.06),
+    "btn_xbox": (0.48, 0.06),
+    "btn_menu": (0.57, 0.06),
+    "left_stick": (0.11, 0.78),
+    "dpad": (0.26, 0.80),
+    "dpad_up": (0.26, 0.72),
+    "dpad_down": (0.26, 0.88),
+    "dpad_left": (0.21, 0.80),
+    "dpad_right": (0.31, 0.80),
+    "right_stick": (0.74, 0.80),
+    "abxy": (0.89, 0.78),
+    "btn_y": (0.89, 0.70),
+    "btn_a": (0.89, 0.86),
+    "btn_x": (0.84, 0.78),
+    "btn_b": (0.94, 0.78),
+    "custom_1": (0.50, 0.50),
+    "custom_2": (0.50, 0.50),
+    "custom_3": (0.50, 0.50),
+    "custom_4": (0.50, 0.50),
 }
 
 VALID_PRESETS = {"STANDARD", "FPS_PRO", "RACING", "FIGHTING", "SPORTS", "COMPACT"}
 VALID_GENRES = {"FPS", "RACING", "FIGHTING", "SPORTS", "RPG_STRATEGY", "STANDARD"}
 VALID_SOURCES = {"community_better_xcloud", "ai_github", "genre_auto"}
+VALID_PRESS_MODES = {"NORMAL", "TOGGLE_HOLD", "TURBO"}
 
 # Standard W3C Gamepad / Xbox button index map (0..16)
 TAK_ACTION_TO_XBOX_INDEX = {
@@ -196,18 +246,184 @@ def preset_for_genre(genre: str) -> str:
     }.get(genre, "STANDARD")
 
 
-def default_scales_for_genre(genre: str) -> dict[str, float]:
+def default_profile_for_genre(genre: str) -> dict[str, Any]:
+    """Returns rich v2 layout baseline for each genre (mirrors SmartGamepadLayoutCatalog.kt)."""
     if genre == "FPS":
-        return {"btn_lt": 1.15, "btn_rt": 1.18, "btn_l3": 1.10, "btn_r3": 1.10}
+        return {
+            "offsets": {
+                "btn_lt": [-0.01, 0.24],
+                "btn_rt": [0.01, 0.24],
+                "btn_lb": [-0.02, 0.04],
+                "btn_rb": [0.02, 0.04],
+                "right_stick": [-0.04, -0.06],
+                "dpad": [0.02, -0.04],
+                "custom_1": [0.26, 0.02],
+            },
+            "portraitOffsets": {
+                "btn_lt": [0.0, 0.14],
+                "btn_rt": [0.0, 0.14],
+                "right_stick": [-0.02, -0.03],
+                "custom_1": [0.22, 0.08],
+            },
+            "scales": {
+                "btn_lt": 1.32,
+                "btn_rt": 1.36,
+                "right_stick": 1.22,
+                "left_stick": 1.06,
+                "dpad": 0.82,
+                "abxy": 0.94,
+                "btn_l3": 1.08,
+                "btn_r3": 1.12,
+                "custom_1": 0.92,
+            },
+            "opacities": {"dpad": 0.68, "btn_view": 0.72, "btn_menu": 0.72},
+            "behaviors": {
+                "btn_lt": {"widthScale": 1.18, "heightScale": 1.12},
+                "btn_rt": {"widthScale": 1.22, "heightScale": 1.16},
+                "btn_l3": {"pressMode": "TOGGLE_HOLD"},
+            },
+            "toggleButtons": ["btn_l3"],
+            "customButtons": [{"isRound": False, "buttons": [4, 5]}],
+        }
     if genre == "RACING":
-        return {"btn_lt": 1.22, "btn_rt": 1.25, "left_stick": 1.14, "right_stick": 0.85, "dpad": 0.90}
+        return {
+            "offsets": {
+                "btn_lt": [0.03, 0.26],
+                "btn_rt": [-0.03, 0.26],
+                "left_stick": [0.02, -0.02],
+                "abxy": [0.0, -0.04],
+                "right_stick": [-0.06, 0.03],
+                "dpad": [0.03, 0.02],
+            },
+            "portraitOffsets": {
+                "btn_lt": [0.02, 0.16],
+                "btn_rt": [-0.02, 0.16],
+                "right_stick": [-0.04, 0.02],
+            },
+            "scales": {
+                "btn_lt": 1.42,
+                "btn_rt": 1.48,
+                "left_stick": 1.22,
+                "right_stick": 0.72,
+                "abxy": 0.84,
+                "dpad": 0.80,
+                "btn_lb": 0.90,
+                "btn_rb": 0.90,
+            },
+            "opacities": {"right_stick": 0.62, "dpad": 0.65},
+            "hiddenButtons": ["btn_l3", "btn_r3"],
+            "behaviors": {
+                "btn_lt": {"analogSwipe": True, "widthScale": 1.15, "heightScale": 1.38},
+                "btn_rt": {"analogSwipe": True, "widthScale": 1.15, "heightScale": 1.42},
+            },
+            "analogSwipeTriggers": True,
+        }
     if genre == "FIGHTING":
-        return {"dpad": 1.22, "abxy": 1.18, "right_stick": 0.82, "btn_l3": 0.86, "btn_r3": 0.86}
+        return {
+            "offsets": {
+                "dpad": [-0.05, -0.06],
+                "left_stick": [-0.02, 0.04],
+                "right_stick": [-0.06, 0.04],
+                "btn_x": [-0.02, -0.07],
+                "btn_y": [0.03, -0.01],
+                "btn_a": [-0.05, 0.01],
+                "btn_b": [0.01, 0.04],
+                "btn_lb": [-0.02, 0.14],
+                "btn_rb": [0.02, 0.14],
+                "custom_1": [0.26, -0.02],
+            },
+            "portraitOffsets": {
+                "dpad": [-0.02, -0.03],
+                "right_stick": [-0.04, 0.02],
+                "btn_lb": [0.0, 0.08],
+                "btn_rb": [0.0, 0.08],
+                "custom_1": [0.22, 0.06],
+            },
+            "scales": {
+                "dpad": 1.32,
+                "btn_a": 1.20,
+                "btn_b": 1.20,
+                "btn_x": 1.22,
+                "btn_y": 1.22,
+                "left_stick": 0.76,
+                "right_stick": 0.72,
+                "btn_lb": 1.12,
+                "btn_rb": 1.12,
+                "custom_1": 1.04,
+            },
+            "opacities": {"left_stick": 0.65, "right_stick": 0.60},
+            "hiddenButtons": ["btn_l3", "btn_r3"],
+            "abxySplit": True,
+            "customButtons": [{"isRound": False, "buttons": [2, 3]}],
+        }
     if genre == "SPORTS":
-        return {"left_stick": 1.14, "abxy": 1.12, "btn_rt": 1.14, "right_stick": 0.88}
+        return {
+            "offsets": {
+                "btn_rt": [0.0, 0.22],
+                "btn_rb": [0.02, 0.10],
+                "btn_lb": [-0.02, 0.10],
+                "btn_lt": [0.0, 0.18],
+                "left_stick": [0.01, -0.03],
+                "abxy": [-0.01, -0.04],
+            },
+            "portraitOffsets": {
+                "btn_rt": [0.0, 0.13],
+                "btn_lt": [0.0, 0.11],
+                "btn_rb": [0.01, 0.06],
+                "btn_lb": [-0.01, 0.06],
+            },
+            "scales": {
+                "left_stick": 1.18,
+                "abxy": 1.16,
+                "btn_rt": 1.24,
+                "btn_lt": 1.14,
+                "btn_rb": 1.12,
+                "btn_lb": 1.12,
+                "dpad": 0.86,
+                "right_stick": 0.90,
+            },
+            "opacities": {"dpad": 0.72, "btn_l3": 0.70, "btn_r3": 0.70},
+            "behaviors": {
+                "btn_rt": {"widthScale": 1.20, "heightScale": 1.12},
+                "btn_lt": {"widthScale": 1.12},
+            },
+        }
     if genre == "RPG_STRATEGY":
-        return {"btn_l3": 0.90, "btn_r3": 0.90}
+        return {
+            "offsets": {
+                "left_stick": [-0.02, 0.03],
+                "abxy": [0.02, 0.03],
+                "right_stick": [0.03, 0.04],
+                "dpad": [-0.02, -0.02],
+                "btn_view": [-0.03, 0.04],
+                "btn_menu": [0.03, 0.04],
+            },
+            "portraitOffsets": {
+                "btn_view": [-0.02, 0.03],
+                "btn_menu": [0.02, 0.03],
+            },
+            "scales": {
+                "left_stick": 0.90,
+                "right_stick": 0.86,
+                "abxy": 0.92,
+                "dpad": 1.08,
+                "btn_lt": 0.86,
+                "btn_rt": 0.86,
+                "btn_lb": 0.92,
+                "btn_rb": 0.92,
+                "btn_view": 1.10,
+                "btn_menu": 1.10,
+            },
+            "opacities": {"btn_lt": 0.72, "btn_rt": 0.72, "right_stick": 0.74},
+            "hiddenButtons": ["btn_r3"],
+            "behaviors": {"btn_l3": {"pressMode": "TOGGLE_HOLD"}},
+            "toggleButtons": ["btn_l3"],
+        }
     return {}
+
+
+def default_scales_for_genre(genre: str) -> dict[str, float]:
+    return dict(default_profile_for_genre(genre).get("scales", {}))
 
 
 def detect_genre(title: str, categories: list[str] | None = None, sigl_genres: set[str] | None = None) -> str:
@@ -233,8 +449,108 @@ def detect_genre(title: str, categories: list[str] | None = None, sigl_genres: s
     return "STANDARD"
 
 
+def _parse_offset_pair(raw_val: Any) -> tuple[float, float] | None:
+    if isinstance(raw_val, list) and len(raw_val) >= 2:
+        rx, ry = raw_val[0], raw_val[1]
+    elif isinstance(raw_val, dict):
+        rx, ry = raw_val.get("x"), raw_val.get("y")
+    else:
+        return None
+    if isinstance(rx, bool) or isinstance(ry, bool):
+        return None
+    try:
+        fx, fy = float(rx), float(ry)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(fx) and math.isfinite(fy)):
+        return None
+    return max(-MAX_OFFSET_RATIO, min(MAX_OFFSET_RATIO, fx)), max(-MAX_OFFSET_RATIO, min(MAX_OFFSET_RATIO, fy))
+
+
+def _sanitize_offsets_map(
+    raw_map: Any,
+    active_custom_ids: set[str],
+    inline_offsets: dict[str, tuple[float, float]] | None = None,
+) -> dict[str, list[float]]:
+    candidates: dict[str, tuple[float, float]] = {}
+    if inline_offsets:
+        candidates.update(inline_offsets)
+    if isinstance(raw_map, dict):
+        for node_id, raw_val in raw_map.items():
+            if len(candidates) >= MAX_NODES_PER_PROFILE:
+                break
+            if node_id not in STANDARD_NODE_IDS and node_id not in active_custom_ids:
+                continue
+            pair = _parse_offset_pair(raw_val)
+            if pair is not None:
+                candidates[node_id] = pair
+
+    safe: dict[str, list[float]] = {}
+    placed_major: list[tuple[str, float, float]] = []
+    for node_id, (dx, dy) in candidates.items():
+        anchor = DEFAULT_NODE_ANCHORS.get(node_id)
+        if anchor is None:
+            continue
+        tx = max(0.04, min(0.96, anchor[0] + dx))
+        ty = max(0.04, min(0.96, anchor[1] + dy))
+        ndx = round(tx - anchor[0], 3)
+        ndy = round(ty - anchor[1], 3)
+        if node_id in MAJOR_OVERLAP_CHECK_NODES:
+            collides = any(math.hypot(tx - px, ty - py) < MIN_MAJOR_NODE_DISTANCE for _, px, py in placed_major)
+            if collides:
+                continue
+            placed_major.append((node_id, tx, ty))
+        if abs(ndx) >= 0.004 or abs(ndy) >= 0.004:
+            safe[node_id] = [ndx, ndy]
+    return safe
+
+
+def _sanitize_behaviors_map(raw_map: Any, active_custom_ids: set[str]) -> dict[str, dict[str, Any]]:
+    if not isinstance(raw_map, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for node_id, entry in raw_map.items():
+        if len(out) >= MAX_NODES_PER_PROFILE:
+            break
+        if node_id not in STANDARD_NODE_IDS and node_id not in active_custom_ids:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        clean: dict[str, Any] = {}
+        raw_mode = str(entry.get("pressMode") or entry.get("mode") or "").strip().upper()
+        if raw_mode in {"TOGGLE", "TOGGLE_HOLD", "HOLD"}:
+            clean["pressMode"] = "TOGGLE_HOLD"
+        elif raw_mode == "TURBO":
+            clean["pressMode"] = "TURBO"
+        if "turboHz" in entry and not isinstance(entry["turboHz"], bool):
+            try:
+                hz = int(entry["turboHz"])
+                hz = max(5, min(20, hz))
+                if hz != 10:
+                    clean["turboHz"] = hz
+            except (TypeError, ValueError):
+                pass
+        if isinstance(entry.get("analogSwipe"), bool):
+            clean["analogSwipe"] = entry["analogSwipe"]
+        for dim_key in ("widthScale", "heightScale"):
+            if dim_key in entry and not isinstance(entry[dim_key], bool):
+                try:
+                    val = float(entry[dim_key])
+                    if math.isfinite(val):
+                        clamped = round(max(0.60, min(1.80, val)), 2)
+                        if abs(clamped - 1.0) >= 0.03:
+                            clean[dim_key] = clamped
+                except (TypeError, ValueError):
+                    pass
+        if clean:
+            out[node_id] = clean
+    return out
+
+
 def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
-    """Strictly validates and clamps a profile to Ravno's safe runtime limits."""
+    """Strictly validates and clamps a v2 profile to Ravno's safe runtime limits."""
+    if not isinstance(raw, dict):
+        return None
     title = str(raw.get("title") or "").strip()[:80]
     product_id = str(raw.get("productId") or "").strip().upper()[:24]
 
@@ -276,53 +592,17 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
     if base_preset not in VALID_PRESETS:
         base_preset = preset_for_genre(genre)
 
-    scales: dict[str, float] = {}
-    raw_scales = raw.get("scales")
-    if isinstance(raw_scales, dict):
-        for node_id, val in raw_scales.items():
-            if node_id not in ALLOWED_NODE_IDS:
-                continue
-            try:
-                num = float(val)
-            except (TypeError, ValueError):
-                continue
-            if num != num or num in (float("inf"), float("-inf")):
-                continue
-            clamped = round(max(0.75, min(1.40, num)), 2)
-            if abs(clamped - 1.0) >= 0.03:
-                scales[node_id] = clamped
-
-    hidden_buttons: list[str] = []
-    raw_hidden = raw.get("hiddenButtons")
-    if isinstance(raw_hidden, list):
-        for item in raw_hidden:
-            node_id = str(item or "").strip()
-            if (
-                node_id in ALLOWED_NODE_IDS
-                and node_id not in PROTECTED_ESSENTIAL_NODES
-                and node_id not in hidden_buttons
-                and len(hidden_buttons) < 4
-            ):
-                hidden_buttons.append(node_id)
-
-    toggle_buttons: list[str] = []
-    raw_toggles = raw.get("toggleButtons")
-    if isinstance(raw_toggles, list):
-        for item in raw_toggles:
-            node_id = str(item or "").strip()
-            if (
-                node_id in TOGGLE_ELIGIBLE_NODES
-                and node_id not in toggle_buttons
-                and len(toggle_buttons) < 3
-            ):
-                toggle_buttons.append(node_id)
+    abxy_split = bool(raw.get("abxySplit", False))
+    dpad_split = bool(raw.get("dpadSplit", False))
 
     custom_buttons: list[dict[str, Any]] = []
+    inline_custom_offsets: dict[str, tuple[float, float]] = {}
+    inline_custom_scales: dict[str, float] = {}
     raw_custom = raw.get("customButtons")
     if isinstance(raw_custom, list):
         seen_combos: set[tuple[int, ...]] = set()
         for entry in raw_custom:
-            if not isinstance(entry, dict) or len(custom_buttons) >= 3:
+            if not isinstance(entry, dict) or len(custom_buttons) >= MAX_CUSTOM_BUTTONS:
                 continue
             raw_btns = entry.get("buttons")
             if not isinstance(raw_btns, list):
@@ -337,10 +617,98 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
             if combo_key in seen_combos:
                 continue
             seen_combos.add(combo_key)
+            custom_id = f"custom_{len(custom_buttons) + 1}"
             custom_buttons.append({
                 "isRound": bool(entry.get("isRound", True)),
                 "buttons": clean_btns,
             })
+            inline_off = _parse_offset_pair(entry.get("offset"))
+            if inline_off is not None:
+                inline_custom_offsets[custom_id] = inline_off
+            if "scale" in entry and not isinstance(entry["scale"], bool):
+                try:
+                    sc = float(entry["scale"])
+                    if math.isfinite(sc):
+                        inline_custom_scales[custom_id] = round(max(MIN_SCALE, min(MAX_SCALE, sc)), 2)
+                except (TypeError, ValueError):
+                    pass
+
+    active_custom_ids = {f"custom_{idx + 1}" for idx in range(len(custom_buttons))}
+
+    scales: dict[str, float] = {}
+    for cid, sc in inline_custom_scales.items():
+        if abs(sc - 1.0) >= 0.03:
+            scales[cid] = sc
+    raw_scales = raw.get("scales")
+    if isinstance(raw_scales, dict):
+        for node_id, val in raw_scales.items():
+            if len(scales) >= MAX_NODES_PER_PROFILE:
+                break
+            if node_id not in STANDARD_NODE_IDS and node_id not in active_custom_ids:
+                continue
+            if isinstance(val, bool):
+                continue
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(num):
+                continue
+            clamped = round(max(MIN_SCALE, min(MAX_SCALE, num)), 2)
+            if abs(clamped - 1.0) >= 0.03:
+                scales[node_id] = clamped
+
+    opacities: dict[str, float] = {}
+    raw_opacities = raw.get("opacities")
+    if isinstance(raw_opacities, dict):
+        for node_id, val in raw_opacities.items():
+            if len(opacities) >= MAX_NODES_PER_PROFILE:
+                break
+            if node_id not in STANDARD_NODE_IDS and node_id not in active_custom_ids:
+                continue
+            if isinstance(val, bool):
+                continue
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(num):
+                continue
+            clamped = round(max(MIN_OPACITY, min(MAX_OPACITY, num)), 2)
+            if clamped < 0.99:
+                opacities[node_id] = clamped
+
+    offsets = _sanitize_offsets_map(raw.get("offsets"), active_custom_ids, inline_custom_offsets)
+    portrait_offsets = _sanitize_offsets_map(raw.get("portraitOffsets"), active_custom_ids)
+    behaviors = _sanitize_behaviors_map(raw.get("behaviors"), active_custom_ids)
+
+    hidden_buttons: list[str] = []
+    raw_hidden = raw.get("hiddenButtons")
+    if isinstance(raw_hidden, list):
+        for item in raw_hidden:
+            node_id = str(item or "").strip()
+            protected_core = node_id in CORE_PLAY_PROTECTED_NODES and not (node_id == "abxy" and abxy_split)
+            if (
+                node_id in STANDARD_NODE_IDS
+                and node_id not in SYSTEM_PROTECTED_NODES
+                and not protected_core
+                and node_id not in hidden_buttons
+                and len(hidden_buttons) < MAX_HIDDEN_BUTTONS
+            ):
+                hidden_buttons.append(node_id)
+
+    toggle_buttons: list[str] = []
+    raw_toggles = raw.get("toggleButtons")
+    if isinstance(raw_toggles, list):
+        for item in raw_toggles:
+            node_id = str(item or "").strip()
+            if (
+                node_id in TOGGLE_ELIGIBLE_NODES
+                and (node_id in STANDARD_NODE_IDS or node_id in active_custom_ids)
+                and node_id not in toggle_buttons
+                and len(toggle_buttons) < 4
+            ):
+                toggle_buttons.append(node_id)
 
     author = str(raw.get("author") or "").strip()[:48]
     analog_swipe = raw.get("analogSwipeTriggers")
@@ -358,21 +726,55 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
         result["productId"] = product_id
     if author:
         result["author"] = author
+    if offsets:
+        result["offsets"] = offsets
+    if portrait_offsets:
+        result["portraitOffsets"] = portrait_offsets
     if scales:
         result["scales"] = scales
+    if opacities:
+        result["opacities"] = opacities
     if hidden_buttons:
         result["hiddenButtons"] = hidden_buttons
+    if behaviors:
+        result["behaviors"] = behaviors
     if toggle_buttons:
         result["toggleButtons"] = toggle_buttons
     if analog_swipe is not None:
         result["analogSwipeTriggers"] = analog_swipe
-    if bool(raw.get("abxySplit", False)):
+    if abxy_split:
         result["abxySplit"] = True
-    if bool(raw.get("dpadSplit", False)):
+    if dpad_split:
         result["dpadSplit"] = True
     if custom_buttons:
         result["customButtons"] = custom_buttons
     return result
+
+
+def merge_with_genre_baseline(profile_data: dict[str, Any], genre: str) -> dict[str, Any]:
+    """Merges a v2 genre baseline underneath profile-specific overrides so every game has rich v2 positioning."""
+    base = default_profile_for_genre(genre)
+    if not base:
+        return dict(profile_data)
+    merged: dict[str, Any] = dict(profile_data)
+    merged["offsets"] = {**base.get("offsets", {}), **(profile_data.get("offsets") or {})}
+    merged["portraitOffsets"] = {**base.get("portraitOffsets", {}), **(profile_data.get("portraitOffsets") or {})}
+    merged["scales"] = {**base.get("scales", {}), **(profile_data.get("scales") or {})}
+    merged["opacities"] = {**base.get("opacities", {}), **(profile_data.get("opacities") or {})}
+    merged["behaviors"] = {**base.get("behaviors", {}), **(profile_data.get("behaviors") or {})}
+    if not merged.get("hiddenButtons") and base.get("hiddenButtons"):
+        merged["hiddenButtons"] = list(base["hiddenButtons"])
+    if not merged.get("toggleButtons") and base.get("toggleButtons"):
+        merged["toggleButtons"] = list(base["toggleButtons"])
+    if not merged.get("customButtons") and base.get("customButtons"):
+        merged["customButtons"] = list(base["customButtons"])
+    if "abxySplit" not in merged and base.get("abxySplit"):
+        merged["abxySplit"] = True
+    if "dpadSplit" not in merged and base.get("dpadSplit"):
+        merged["dpadSplit"] = True
+    if merged.get("analogSwipeTriggers") is None and base.get("analogSwipeTriggers") is not None:
+        merged["analogSwipeTriggers"] = base["analogSwipeTriggers"]
+    return merged
 
 
 def http_get_json(url: str, headers: dict[str, str] | None = None, timeout: int = 12) -> Any:
@@ -567,18 +969,18 @@ def parse_better_xcloud_tak_layout(
         genre = detect_genre(title)
 
     base_preset = preset_for_genre(genre)
-    scales = dict(default_scales_for_genre(genre))
+    genre_base = default_profile_for_genre(genre)
 
     # Only hide optional controls when a community TAK layout clearly omits them
     hidden: list[str] = []
     if len(controls) >= 5:
-        if not has_right_stick and "rightthumb" not in present_actions and genre in {"RACING", "FIGHTING", "RPG_STRATEGY"}:
+        if not has_right_stick and "rightthumb" not in present_actions and genre in {"FIGHTING", "RPG_STRATEGY"}:
             hidden.append("right_stick")
-        if "leftthumb" not in present_actions and len(hidden) < 3:
+        if "leftthumb" not in present_actions and len(hidden) < 4:
             hidden.append("btn_l3")
-        if "rightthumb" not in present_actions and len(hidden) < 3:
+        if "rightthumb" not in present_actions and len(hidden) < 4:
             hidden.append("btn_r3")
-        if not has_dpad and genre == "RACING" and len(hidden) < 3:
+        if not has_dpad and genre == "RACING" and len(hidden) < 4:
             hidden.append("dpad")
 
     keys = [normalize_key(filename_stem), slugify_hyphen(filename_stem)]
@@ -587,7 +989,7 @@ def parse_better_xcloud_tak_layout(
     if product_id:
         keys.append(product_id.lower())
 
-    return sanitize_profile({
+    merged_tak = merge_with_genre_baseline({
         "productId": product_id,
         "title": title,
         "keys": keys,
@@ -595,12 +997,13 @@ def parse_better_xcloud_tak_layout(
         "author": author,
         "genre": genre,
         "basePreset": base_preset,
-        "scales": scales,
+        "scales": dict(genre_base.get("scales", {})),
         "hiddenButtons": hidden,
-        "toggleButtons": toggle_nodes[:3],
+        "toggleButtons": toggle_nodes[:4],
         "analogSwipeTriggers": True if (has_analog_pull or base_preset == "RACING") else None,
-        "customButtons": combo_buttons[:3],
-    })
+        "customButtons": combo_buttons[:MAX_CUSTOM_BUTTONS],
+    }, genre)
+    return sanitize_profile(merged_tak)
 
 
 def fetch_better_xcloud_layouts(
@@ -670,21 +1073,24 @@ def _build_ai_prompt(batch: list[dict[str, Any]]) -> str:
         for g in batch
     ]
     return (
-        "You optimize virtual touchscreen Xbox gamepad layouts for mobile players on Xbox Cloud Gaming.\n"
+        "You optimize virtual touchscreen Xbox gamepad layouts (schemaVersion 2) for mobile players on Xbox Cloud Gaming.\n"
         "For each game in the JSON array below, return a JSON object with a single key \"games\" containing "
         "an array of layout profiles (one per input game, matching productId).\n\n"
         "Strict rules:\n"
         "- genre MUST be one of: FPS, RACING, FIGHTING, SPORTS, RPG_STRATEGY, STANDARD\n"
         "- basePreset MUST be one of: STANDARD, FPS_PRO, RACING, FIGHTING, SPORTS, COMPACT\n"
-        "- scales: object mapping ONLY keys from [btn_lt, btn_lb, btn_l3, btn_r3, btn_rb, btn_rt, "
-        "left_stick, right_stick, dpad, abxy] to numbers between 0.80 and 1.32 (only include keys != 1.0)\n"
-        "- hiddenButtons: optional array (max 2) of truly unused buttons ONLY from [btn_l3, btn_r3, dpad, right_stick]. "
+        "- offsets: object mapping node IDs to [dx, dy] screen-ratio deltas in [-0.35, 0.35] so controls sit ergonomically "
+        "(e.g. pull LT/RT down toward thumbs for FPS/Racing, shift right_stick inward for aiming).\n"
+        "- scales: object mapping keys from [btn_lt, btn_lb, btn_l3, btn_r3, btn_rb, btn_rt, "
+        "left_stick, right_stick, dpad, abxy, btn_a, btn_b, btn_x, btn_y, custom_1] to numbers between 0.50 and 1.80.\n"
+        "- opacities: optional object mapping secondary nodes to opacity in [0.40, 0.90].\n"
+        "- behaviors: optional object mapping nodeId -> {\"pressMode\": \"NORMAL\"|\"TOGGLE_HOLD\"|\"TURBO\", "
+        "\"analogSwipe\": bool, \"widthScale\": 0.7..1.5, \"heightScale\": 0.7..1.5}.\n"
+        "- abxySplit: optional boolean (true for fighting games needing arcade 4-button spread).\n"
+        "- hiddenButtons: optional array (max 3) of truly unused buttons ONLY from [btn_l3, btn_r3, dpad, right_stick]. "
         "NEVER hide btn_menu, btn_view, btn_xbox, left_stick, or abxy.\n"
-        "- toggleButtons: optional array (max 2) ONLY from [btn_lt, btn_lb, btn_l3, btn_r3, btn_rb, btn_rt] "
-        "(e.g. btn_l3 for sprint lock in shooters, btn_lt for ADS if helpful, or empty).\n"
-        "- analogSwipeTriggers: boolean (true for racing games where progressive gas/brake helps, false otherwise).\n"
-        "- customButtons: optional array (max 1) of helpful 2-button combo shortcuts using Xbox button indices "
-        "(0=A, 1=B, 2=X, 3=Y, 4=LB, 5=RB, 6=LT, 7=RT, 10=L3, 11=R3), format {\"isRound\": true, \"buttons\": [4, 5]}.\n"
+        "- customButtons: optional array (max 2) of helpful 2-button combo shortcuts using Xbox button indices "
+        "(0=A, 1=B, 2=X, 3=Y, 4=LB, 5=RB, 6=LT, 7=RT, 10=L3, 11=R3), format {\"isRound\": false, \"buttons\": [4, 5]}.\n"
         "- Output STRICT valid JSON only, no markdown fences.\n\n"
         f"Input games:\n{json.dumps(compact_games, ensure_ascii=False)}"
     )
@@ -831,7 +1237,15 @@ def enrich_games_with_ai(
                 normalize_key(src_game["title"]),
                 slugify_hyphen(src_game["title"]),
             ]
-            clean = sanitize_profile(merged)
+            ai_genre = str(merged.get("genre") or "").strip().upper()
+            if ai_genre not in VALID_GENRES:
+                ai_genre = detect_genre(
+                    src_game["title"],
+                    src_game.get("categories"),
+                    set(src_game.get("siglGenres", [])),
+                )
+            merged["genre"] = ai_genre
+            clean = sanitize_profile(merge_with_genre_baseline(merged, ai_genre))
             if clean:
                 results.append(clean)
 
@@ -850,6 +1264,7 @@ def load_existing_catalog(path: str) -> dict[str, dict[str, Any]]:
             data = json.load(f)
     except Exception:
         return {}
+    prev_schema = int(data.get("schemaVersion", 1)) if isinstance(data, dict) else 1
     games = data.get("games") if isinstance(data, dict) else None
     if not isinstance(games, list):
         return {}
@@ -857,6 +1272,10 @@ def load_existing_catalog(path: str) -> dict[str, dict[str, Any]]:
     for entry in games:
         if not isinstance(entry, dict):
             continue
+        raw_genre = str(entry.get("genre") or "STANDARD").strip().upper()
+        # Upgrade legacy v1 entries that lack offsets/behaviors/opacities with rich v2 genre baseline
+        if prev_schema < SCHEMA_VERSION and not entry.get("offsets") and raw_genre != "STANDARD":
+            entry = merge_with_genre_baseline(entry, raw_genre)
         clean = sanitize_profile(entry)
         if not clean:
             continue
@@ -878,7 +1297,36 @@ def run_self_test() -> None:
     assert normalize_key("Forza Horizon 5!") == "forza_horizon_5"
     assert normalize_key("Xbox Cloud Game") == ""
 
-    # 2. Verify TAK conversion (combo buttons + toggle + essential button protection)
+    # 2. Verify all non-STANDARD v2 genre baselines are genuinely distinct (offsets + scales + extra)
+    for g in ("FPS", "RACING", "FIGHTING", "SPORTS", "RPG_STRATEGY"):
+        prof = sanitize_profile({
+            "title": f"Sample {g}",
+            "source": "genre_auto",
+            "genre": g,
+            "basePreset": preset_for_genre(g),
+            **default_profile_for_genre(g),
+        })
+        assert prof is not None, f"Failed sanitizing {g}"
+        assert prof.get("offsets"), f"{g} missing offsets"
+        assert prof.get("scales"), f"{g} missing scales"
+        has_extra = bool(
+            prof.get("hiddenButtons")
+            or prof.get("behaviors")
+            or prof.get("abxySplit")
+            or prof.get("customButtons")
+        )
+        assert has_extra, f"{g} missing hidden/behaviors/split/custom differentiation"
+        if g == "RACING":
+            assert "right_stick" not in prof.get("hiddenButtons", []), "Racing must keep shrunk right_stick"
+            assert prof["scales"]["right_stick"] < 0.80
+            assert prof.get("analogSwipeTriggers") is True
+        if g == "FIGHTING":
+            assert prof.get("abxySplit") is True
+            assert len(prof.get("customButtons", [])) == 1
+        if g == "FPS":
+            assert len(prof.get("customButtons", [])) == 1
+
+    # 3. Verify TAK conversion (combo buttons + toggle + v2 offsets + essential protection)
     sample_tak = {
         "name": "Forza Horizon 5",
         "author": "community_user",
@@ -904,12 +1352,14 @@ def run_self_test() -> None:
     assert parsed["source"] == "community_better_xcloud"
     assert parsed["basePreset"] == "RACING"
     assert parsed["analogSwipeTriggers"] is True
+    assert parsed.get("offsets"), "TAK profile should inherit v2 offsets"
     assert "btn_lb" in parsed.get("toggleButtons", [])
     assert parsed.get("customButtons") == [{"isRound": True, "buttons": [4, 5]}]
-    for essential in PROTECTED_ESSENTIAL_NODES:
+    for essential in SYSTEM_PROTECTED_NODES:
         assert essential not in parsed.get("hiddenButtons", [])
 
-    # 3. Verify strict sanitizer clamps scales, drops essential hides & invalid indices
+    # 4. Verify strict v2 sanitizer clamps scales (0.50..1.80), opacities, drops essential hides,
+    #    prevents colliding major offsets, and caps customButtons at 4
     dirty = {
         "productId": "BT5P2X999VH2",
         "title": "Fortnite",
@@ -917,21 +1367,37 @@ def run_self_test() -> None:
         "genre": "FPS",
         "basePreset": "FPS_PRO",
         "scales": {"btn_rt": 9.99, "btn_lt": 0.10, "evil_node": 1.2, "btn_a": 1.0},
-        "hiddenButtons": ["btn_menu", "left_stick", "abxy", "btn_r3", "fake"],
+        "opacities": {"dpad": 0.05, "btn_view": 2.0, "fake": 0.5},
+        "offsets": {
+            "btn_lt": [0.02, 0.30],
+            "left_stick": [-0.01, -0.39],  # collides right on top of btn_lt -> must be dropped
+            "bad_node": [0.1, 0.1],
+        },
+        "hiddenButtons": ["btn_menu", "btn_view", "btn_xbox", "left_stick", "abxy", "btn_r3", "fake"],
         "toggleButtons": ["btn_l3", "btn_xbox", "left_stick"],
+        "behaviors": {
+            "btn_rt": {"pressMode": "TURBO", "turboHz": 99, "widthScale": 5.0},
+        },
         "customButtons": [
             {"isRound": True, "buttons": [0, 99, -5, 4]},
             {"isRound": False, "buttons": [99]},
+            {"isRound": False, "buttons": [4, 5]},
+            {"isRound": True, "buttons": [2, 3]},
+            {"isRound": True, "buttons": [1, 2]},
+            {"isRound": True, "buttons": [0, 3]},  # 5th valid -> capped at 4
         ],
     }
     clean = sanitize_profile(dirty)
     assert clean is not None
-    assert clean["scales"] == {"btn_rt": 1.4, "btn_lt": 0.75}
+    assert clean["scales"] == {"btn_rt": 1.8, "btn_lt": 0.5}
+    assert clean["opacities"] == {"dpad": 0.25}
+    assert "btn_lt" in clean["offsets"] and "left_stick" not in clean["offsets"]
     assert clean["hiddenButtons"] == ["btn_r3"]
     assert clean["toggleButtons"] == ["btn_l3"]
-    assert clean["customButtons"] == [{"isRound": True, "buttons": [0, 4]}]
+    assert clean["behaviors"]["btn_rt"] == {"pressMode": "TURBO", "turboHz": 20, "widthScale": 1.8}
+    assert len(clean["customButtons"]) == 4
 
-    print("Self-test PASSED: normalization, TAK parser, and strict sanitizer verified.")
+    print("Self-test PASSED: schema v2 genre profiles, TAK parser, overlap & strict sanitizer verified.")
 
 
 def write_summary(summary_path: str | None, stats: dict[str, Any]) -> None:
@@ -1041,7 +1507,7 @@ def main() -> int:
     for ap in ai_profiles:
         upsert_profile(ap, allow_replace_same=True)
 
-    # 4. Ensure remaining popular Xbox Cloud games at least have verified genre profiles
+    # 4. Ensure remaining popular Xbox Cloud games at least have rich v2 genre profiles
     for g in xbox_games:
         pid = g["productId"]
         if pid in merged_by_id:
@@ -1056,8 +1522,7 @@ def main() -> int:
             "source": "genre_auto",
             "genre": genre,
             "basePreset": preset_for_genre(genre),
-            "scales": default_scales_for_genre(genre),
-            "analogSwipeTriggers": True if genre == "RACING" else None,
+            **default_profile_for_genre(genre),
         })
         if baseline:
             upsert_profile(baseline, allow_replace_same=False)
@@ -1076,7 +1541,7 @@ def main() -> int:
     count_genre = sum(1 for p in final_games if p["source"] == "genre_auto")
 
     output_doc = {
-        "schemaVersion": 1,
+        "schemaVersion": SCHEMA_VERSION,
         "updatedAt": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sources": [
             "Better xCloud (MIT)",
@@ -1091,6 +1556,13 @@ def main() -> int:
         },
         "games": final_games,
     }
+
+    serialized = json.dumps(output_doc, ensure_ascii=False, indent=2) + "\n"
+    if len(serialized.encode("utf-8")) > MAX_JSON_BYTES:
+        serialized = json.dumps(output_doc, ensure_ascii=False, separators=(",", ":")) + "\n"
+    if len(serialized.encode("utf-8")) > MAX_JSON_BYTES:
+        print(f"ERROR: Output exceeds MAX_JSON_BYTES ({MAX_JSON_BYTES}).", file=sys.stderr)
+        return 1
 
     summary_stats = {
         "total": len(final_games),
@@ -1109,11 +1581,10 @@ def main() -> int:
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as f:
-        json.dump(output_doc, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+        f.write(serialized)
 
     print(
-        f"Wrote {args.output}: total={len(final_games)} "
+        f"Wrote {args.output}: schemaVersion={SCHEMA_VERSION}, total={len(final_games)} "
         f"(community={count_community}, ai={count_ai}, genre_auto={count_genre})."
     )
     return 0

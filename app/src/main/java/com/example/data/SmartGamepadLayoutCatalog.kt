@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import com.example.ui.components.CustomGamepadButtonDef
 import com.example.ui.components.GamepadButtonBehavior
+import com.example.ui.components.parseButtonScales
 import com.example.ui.components.serializeButtonBehaviors
+import com.example.ui.components.serializeButtonOpacities
 import com.example.ui.components.serializeButtonScales
+import com.example.ui.components.serializeControlRatioOffsets
 import com.example.ui.components.serializeCustomButtons
 import com.example.ui.components.serializeHiddenButtons
 import kotlinx.coroutines.CancellationException
@@ -21,6 +24,8 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.hypot
 
 enum class AutoLayoutSource {
     COMMUNITY_BETTER_XCLOUD,
@@ -44,8 +49,13 @@ data class ResolvedAutoGamepadProfile(
     val basePreset: GamepadLayoutPreset,
     val matchedTitle: String = "",
     val author: String = "",
+    val schemaVersion: Int = 2,
+    val offsets: Map<String, Pair<Float, Float>> = emptyMap(),
+    val portraitOffsets: Map<String, Pair<Float, Float>> = emptyMap(),
     val scales: Map<String, Float> = emptyMap(),
+    val opacities: Map<String, Float> = emptyMap(),
     val hiddenButtons: Set<String> = emptySet(),
+    val behaviors: Map<String, GamepadButtonBehavior> = emptyMap(),
     val toggleButtons: Set<String> = emptySet(),
     val analogSwipeTriggers: Boolean? = null,
     val abxySplit: Boolean = false,
@@ -53,40 +63,52 @@ data class ResolvedAutoGamepadProfile(
     val customButtons: List<CustomGamepadButtonDef> = emptyList()
 ) {
     fun buildBehaviorsMap(): Map<String, GamepadButtonBehavior> {
-        val map = mutableMapOf<String, GamepadButtonBehavior>()
+        val map = LinkedHashMap<String, GamepadButtonBehavior>(behaviors)
         for (nodeId in toggleButtons) {
-            map[nodeId] = GamepadButtonBehavior(pressMode = GamepadButtonPressMode.TOGGLE_HOLD)
+            val prev = map[nodeId] ?: GamepadButtonBehavior()
+            map[nodeId] = prev.copy(pressMode = GamepadButtonPressMode.TOGGLE_HOLD)
         }
         if (analogSwipeTriggers != null) {
             val ltPrev = map["btn_lt"] ?: GamepadButtonBehavior()
-            map["btn_lt"] = ltPrev.copy(analogSwipe = analogSwipeTriggers)
+            if (ltPrev.analogSwipe == null) {
+                map["btn_lt"] = ltPrev.copy(analogSwipe = analogSwipeTriggers)
+            }
             val rtPrev = map["btn_rt"] ?: GamepadButtonBehavior()
-            map["btn_rt"] = rtPrev.copy(analogSwipe = analogSwipeTriggers)
+            if (rtPrev.analogSwipe == null) {
+                map["btn_rt"] = rtPrev.copy(analogSwipe = analogSwipeTriggers)
+            }
         }
         return map
     }
 
-    fun toPerGameSeed(): PerGameGamepadLayout {
+    fun toPerGameSeed(forPortrait: Boolean = false): PerGameGamepadLayout {
+        val chosenOffsets = if (forPortrait && portraitOffsets.isNotEmpty()) portraitOffsets else offsets
         return PerGameGamepadLayout(
-            offsets = "",
+            offsets = serializeControlRatioOffsets(chosenOffsets),
             scales = serializeButtonScales(scales),
-            opacities = "",
+            opacities = serializeButtonOpacities(opacities),
             haptics = "",
             behaviors = serializeButtonBehaviors(buildBehaviorsMap()),
             customButtons = serializeCustomButtons(customButtons),
             hiddenButtons = serializeHiddenButtons(hiddenButtons),
             abxySplit = abxySplit,
-            dpadSplit = dpadSplit
+            dpadSplit = dpadSplit,
+            userEdited = false
         )
     }
 }
 
 /**
- * Kho hồ sơ tay cầm ảo tự động theo game & thể loại:
- * - Tải & lưu đệm danh sách tối ưu từng game từ kho `muitenvn/sever-ravno` (`docs/gamepad-layouts.json`)
- *   (nguồn cộng đồng Better xCloud MIT + tối ưu trong khung an toàn).
- * - Kiểm duyệt chặt mọi giá trị trước khi áp dụng (giới hạn tỉ lệ nút 0.75..1.40, không ẩn nút hệ thống thiết yếu).
- * - Nếu game chưa có hồ sơ riêng trên máy chủ, tự phân tích thể loại từ danh mục Xbox & từ khóa để chọn bố cục tối ưu.
+ * Kho hồ sơ tay cầm ảo tự động theo game & thể loại (schemaVersion 2, tương thích ngược v1):
+ * - Tải & lưu đệm danh sách tối ưu từng game từ kho `muitenvn/sever-ravno` (`docs/gamepad-layouts.json`).
+ * - Hỗ trợ đầy đủ vị trí theo tỉ lệ màn hình (`offsets` / `portraitOffsets`), kích thước (`scales`),
+ *   độ mờ (`opacities`), ẩn nút phụ (`hiddenButtons`), nút phím tắt (`customButtons`), hành vi bấm
+ *   (`behaviors`), tách cụm `abxySplit` / `dpadSplit`.
+ * - Rào chắn an toàn chặt chẽ:
+ *   + Scale giới hạn 0.50..1.80, độ mờ 0.25..1.00, tỉ lệ vị trí nằm trong khung màn hình & tránh chồng đè.
+ *   + Không bao giờ ẩn nút hệ thống thiết yếu (`btn_menu`, `btn_view`, `btn_xbox`).
+ *   + Giới hạn tối đa 4 nút tùy chỉnh & 25 mục nút cấu hình mỗi hồ sơ; tối đa 1.5MB JSON.
+ *   + Hồ sơ lỗi/sai cấu trúc bị bỏ qua an toàn và rơi về mặc định thể loại.
  */
 object SmartGamepadLayoutCatalog {
 
@@ -100,8 +122,18 @@ object SmartGamepadLayoutCatalog {
     private const val KEY_SYNCED_AT_MS = "remote_gamepad_layouts_synced_at_v1"
     private const val SYNC_INTERVAL_MS = 12L * 60L * 60L * 1000L // 12 giờ
     private const val MAX_JSON_BYTES = 1_500_000
+    private const val MAX_CUSTOM_BUTTONS = 4
+    private const val MAX_HIDDEN_BUTTONS = 6
+    private const val MAX_NODES_PER_PROFILE = 25
 
-    private val ALLOWED_NODE_IDS = setOf(
+    private const val MIN_SCALE = 0.50f
+    private const val MAX_SCALE = 1.80f
+    private const val MIN_OPACITY = 0.25f
+    private const val MAX_OPACITY = 1.00f
+    private const val MAX_OFFSET_RATIO = 0.42f
+    private const val MIN_MAJOR_NODE_DISTANCE = 0.065f
+
+    private val STANDARD_NODE_IDS = setOf(
         "btn_lt", "btn_lb", "btn_l3", "btn_r3", "btn_rb", "btn_rt",
         "btn_view", "btn_xbox", "btn_menu",
         "left_stick", "right_stick", "dpad",
@@ -109,13 +141,68 @@ object SmartGamepadLayoutCatalog {
         "abxy", "btn_a", "btn_b", "btn_x", "btn_y"
     )
 
-    private val PROTECTED_ESSENTIAL_NODES = setOf(
-        "btn_menu", "btn_view", "btn_xbox", "left_stick", "abxy"
+    private val CUSTOM_NODE_IDS = setOf(
+        "custom_1", "custom_2", "custom_3", "custom_4"
+    )
+
+    private val ALLOWED_NODE_IDS = STANDARD_NODE_IDS + CUSTOM_NODE_IDS
+
+    // Tuyệt đối không cho phép hồ sơ tự động ẩn các nút hệ thống thiết yếu
+    private val SYSTEM_PROTECTED_NODES = setOf(
+        "btn_menu", "btn_view", "btn_xbox"
+    )
+
+    // Các nút điều khiển cốt lõi cũng không tự ẩn (riêng abxy chỉ ẩn khi tách cụm)
+    private val CORE_PLAY_PROTECTED_NODES = setOf(
+        "left_stick", "abxy"
     )
 
     private val TOGGLE_ELIGIBLE_NODES = setOf(
         "btn_lt", "btn_lb", "btn_l3", "btn_r3", "btn_rb", "btn_rt",
-        "btn_a", "btn_b", "btn_x", "btn_y"
+        "btn_a", "btn_b", "btn_x", "btn_y",
+        "custom_1", "custom_2", "custom_3", "custom_4"
+    )
+
+    private val MAJOR_OVERLAP_CHECK_NODES = setOf(
+        "btn_lt", "btn_rt", "left_stick", "right_stick", "dpad", "abxy", "custom_1", "custom_2"
+    )
+
+    // Mỏ neo tương đối chuẩn (0..1) của từng nút trên màn hình ngang
+    private val DEFAULT_NODE_ANCHORS: Map<String, Pair<Float, Float>> = mapOf(
+        "btn_lt" to (0.08f to 0.09f),
+        "btn_lb" to (0.17f to 0.09f),
+        "btn_l3" to (0.25f to 0.09f),
+        "btn_r3" to (0.75f to 0.09f),
+        "btn_rb" to (0.83f to 0.09f),
+        "btn_rt" to (0.92f to 0.09f),
+        "btn_view" to (0.39f to 0.06f),
+        "btn_xbox" to (0.48f to 0.06f),
+        "btn_menu" to (0.57f to 0.06f),
+        "left_stick" to (0.11f to 0.78f),
+        "dpad" to (0.26f to 0.80f),
+        "dpad_up" to (0.26f to 0.72f),
+        "dpad_down" to (0.26f to 0.88f),
+        "dpad_left" to (0.21f to 0.80f),
+        "dpad_right" to (0.31f to 0.80f),
+        "right_stick" to (0.74f to 0.80f),
+        "abxy" to (0.89f to 0.78f),
+        "btn_y" to (0.89f to 0.70f),
+        "btn_a" to (0.89f to 0.86f),
+        "btn_x" to (0.84f to 0.78f),
+        "btn_b" to (0.94f to 0.78f),
+        "custom_1" to (0.50f to 0.50f),
+        "custom_2" to (0.50f to 0.50f),
+        "custom_3" to (0.50f to 0.50f),
+        "custom_4" to (0.50f to 0.50f)
+    )
+
+    // Dấu vân tay của các bản gieo tự động v1 cũ (chưa từng chỉnh tay) để tự nâng cấp lên v2
+    private val LEGACY_V1_GENRE_SCALE_MAPS: List<Map<String, Float>> = listOf(
+        mapOf("btn_lt" to 1.15f, "btn_rt" to 1.18f, "btn_l3" to 1.10f, "btn_r3" to 1.10f),
+        mapOf("btn_lt" to 1.22f, "btn_rt" to 1.25f, "left_stick" to 1.14f, "right_stick" to 0.85f, "dpad" to 0.90f),
+        mapOf("dpad" to 1.22f, "abxy" to 1.18f, "right_stick" to 0.82f, "btn_l3" to 0.86f, "btn_r3" to 0.86f),
+        mapOf("left_stick" to 1.14f, "abxy" to 1.12f, "btn_rt" to 1.14f, "right_stick" to 0.88f),
+        mapOf("btn_l3" to 0.90f, "btn_r3" to 0.90f)
     )
 
     @Volatile
@@ -129,6 +216,37 @@ object SmartGamepadLayoutCatalog {
 
     private val _catalogVersion = MutableStateFlow(0)
     val catalogVersion: StateFlow<Int> = _catalogVersion.asStateFlow()
+
+    /**
+     * Nhận diện bản lưu PerGameGamepadLayout cũ là bản gieo tự động v1 (người dùng chưa chỉnh tay)
+     * để tự nâng cấp sang v2 mà không bao giờ ghi đè chỉnh tay thật sự của người dùng.
+     */
+    fun isUntouchedV1AutoSeed(layout: PerGameGamepadLayout): Boolean {
+        if (!layout.userEdited) return true
+        if (layout.offsets.isNotBlank() ||
+            layout.opacities.isNotBlank() ||
+            layout.haptics.isNotBlank() ||
+            layout.customButtons.isNotBlank() ||
+            layout.hiddenButtons.isNotBlank() ||
+            layout.abxySplit ||
+            layout.dpadSplit
+        ) {
+            return false
+        }
+        val behaviorOk = layout.behaviors.isBlank() ||
+            layout.behaviors == "btn_lt:NORMAL|10|1||1.0|1.0|0|1|-1,-1,-1,-1;btn_rt:NORMAL|10|1||1.0|1.0|0|1|-1,-1,-1,-1" ||
+            layout.behaviors == "btn_rt:NORMAL|10|1||1.0|1.0|0|1|-1,-1,-1,-1;btn_lt:NORMAL|10|1||1.0|1.0|0|1|-1,-1,-1,-1"
+        if (!behaviorOk) return false
+        val parsedScales = parseButtonScales(layout.scales)
+        if (parsedScales.isEmpty()) return true
+        return LEGACY_V1_GENRE_SCALE_MAPS.any { v1Map ->
+            v1Map.size == parsedScales.size &&
+                v1Map.all { (k, v) ->
+                    val actual = parsedScales[k] ?: return@all false
+                    abs(actual - v) <= 0.02f
+                }
+        }
+    }
 
     fun ensureLoadedFromCache(context: Context) {
         if (cacheLoaded) return
@@ -260,6 +378,11 @@ object SmartGamepadLayoutCatalog {
         return DetectedGameGenre.STANDARD
     }
 
+    /**
+     * Bố cục mặc định v2 thật sự khác biệt cho từng thể loại:
+     * mỗi thể loại (trừ STANDARD) đều khác về vị trí (tỉ lệ màn hình), kích thước, độ mờ,
+     * hành vi bấm, tách cụm hoặc nút phím tắt.
+     */
     fun buildDefaultGenreProfile(
         genre: DetectedGameGenre,
         title: String = ""
@@ -270,82 +393,261 @@ object SmartGamepadLayoutCatalog {
                 genre = DetectedGameGenre.FPS,
                 basePreset = GamepadLayoutPreset.FPS_PRO,
                 matchedTitle = title,
+                schemaVersion = 2,
+                offsets = mapOf(
+                    "btn_lt" to (-0.01f to 0.24f),
+                    "btn_rt" to (0.01f to 0.24f),
+                    "btn_lb" to (-0.02f to 0.04f),
+                    "btn_rb" to (0.02f to 0.04f),
+                    "right_stick" to (-0.04f to -0.06f),
+                    "dpad" to (0.02f to -0.04f),
+                    "custom_1" to (0.26f to 0.02f)
+                ),
+                portraitOffsets = mapOf(
+                    "btn_lt" to (0.00f to 0.14f),
+                    "btn_rt" to (0.00f to 0.14f),
+                    "right_stick" to (-0.02f to -0.03f),
+                    "custom_1" to (0.22f to 0.08f)
+                ),
                 scales = mapOf(
-                    "btn_lt" to 1.15f,
-                    "btn_rt" to 1.18f,
-                    "btn_l3" to 1.10f,
-                    "btn_r3" to 1.10f
+                    "btn_lt" to 1.32f,
+                    "btn_rt" to 1.36f,
+                    "right_stick" to 1.22f,
+                    "left_stick" to 1.06f,
+                    "dpad" to 0.82f,
+                    "abxy" to 0.94f,
+                    "btn_l3" to 1.08f,
+                    "btn_r3" to 1.12f,
+                    "custom_1" to 0.92f
+                ),
+                opacities = mapOf(
+                    "dpad" to 0.68f,
+                    "btn_view" to 0.72f,
+                    "btn_menu" to 0.72f
+                ),
+                behaviors = mapOf(
+                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.18f, heightScale = 1.12f),
+                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.22f, heightScale = 1.16f),
+                    "btn_l3" to GamepadButtonBehavior(pressMode = GamepadButtonPressMode.TOGGLE_HOLD)
+                ),
+                toggleButtons = setOf("btn_l3"),
+                customButtons = listOf(
+                    CustomGamepadButtonDef(
+                        id = "custom_1",
+                        isRound = false,
+                        targetButtons = setOf(4, 5) // LB + RB kỹ năng / chiến thuật nhanh
+                    )
                 )
             )
+
             DetectedGameGenre.RACING -> ResolvedAutoGamepadProfile(
                 source = AutoLayoutSource.GENRE_AUTO,
                 genre = DetectedGameGenre.RACING,
                 basePreset = GamepadLayoutPreset.RACING,
                 matchedTitle = title,
+                schemaVersion = 2,
+                offsets = mapOf(
+                    "btn_lt" to (0.03f to 0.26f),
+                    "btn_rt" to (-0.03f to 0.26f),
+                    "left_stick" to (0.02f to -0.02f),
+                    "abxy" to (0.00f to -0.04f),
+                    // Giữ cần phải để xoay camera nhưng thu nhỏ và dời gọn vào trong
+                    "right_stick" to (-0.06f to 0.03f),
+                    "dpad" to (0.03f to 0.02f)
+                ),
+                portraitOffsets = mapOf(
+                    "btn_lt" to (0.02f to 0.16f),
+                    "btn_rt" to (-0.02f to 0.16f),
+                    "right_stick" to (-0.04f to 0.02f)
+                ),
                 scales = mapOf(
-                    "btn_lt" to 1.22f,
-                    "btn_rt" to 1.25f,
-                    "left_stick" to 1.14f,
-                    "right_stick" to 0.85f,
-                    "dpad" to 0.90f
+                    "btn_lt" to 1.42f,
+                    "btn_rt" to 1.48f,
+                    "left_stick" to 1.22f,
+                    "right_stick" to 0.72f,
+                    "abxy" to 0.84f,
+                    "dpad" to 0.80f,
+                    "btn_lb" to 0.90f,
+                    "btn_rb" to 0.90f
+                ),
+                opacities = mapOf(
+                    "right_stick" to 0.62f,
+                    "dpad" to 0.65f
+                ),
+                hiddenButtons = setOf("btn_l3", "btn_r3"),
+                behaviors = mapOf(
+                    "btn_lt" to GamepadButtonBehavior(
+                        analogSwipe = true,
+                        widthScale = 1.15f,
+                        heightScale = 1.38f
+                    ),
+                    "btn_rt" to GamepadButtonBehavior(
+                        analogSwipe = true,
+                        widthScale = 1.15f,
+                        heightScale = 1.42f
+                    )
                 ),
                 analogSwipeTriggers = true
             )
+
             DetectedGameGenre.FIGHTING -> ResolvedAutoGamepadProfile(
                 source = AutoLayoutSource.GENRE_AUTO,
                 genre = DetectedGameGenre.FIGHTING,
                 basePreset = GamepadLayoutPreset.FIGHTING,
                 matchedTitle = title,
+                schemaVersion = 2,
+                offsets = mapOf(
+                    "dpad" to (-0.05f to -0.06f),
+                    "left_stick" to (-0.02f to 0.04f),
+                    "right_stick" to (-0.06f to 0.04f),
+                    "btn_x" to (-0.02f to -0.07f),
+                    "btn_y" to (0.03f to -0.01f),
+                    "btn_a" to (-0.05f to 0.01f),
+                    "btn_b" to (0.01f to 0.04f),
+                    "btn_lb" to (-0.02f to 0.14f),
+                    "btn_rb" to (0.02f to 0.14f),
+                    "custom_1" to (0.26f to -0.02f)
+                ),
+                portraitOffsets = mapOf(
+                    "dpad" to (-0.02f to -0.03f),
+                    "right_stick" to (-0.04f to 0.02f),
+                    "btn_lb" to (0.00f to 0.08f),
+                    "btn_rb" to (0.00f to 0.08f),
+                    "custom_1" to (0.22f to 0.06f)
+                ),
                 scales = mapOf(
-                    "dpad" to 1.22f,
-                    "abxy" to 1.18f,
-                    "right_stick" to 0.82f,
-                    "btn_l3" to 0.86f,
-                    "btn_r3" to 0.86f
+                    "dpad" to 1.32f,
+                    "btn_a" to 1.20f,
+                    "btn_b" to 1.20f,
+                    "btn_x" to 1.22f,
+                    "btn_y" to 1.22f,
+                    "left_stick" to 0.76f,
+                    "right_stick" to 0.72f,
+                    "btn_lb" to 1.12f,
+                    "btn_rb" to 1.12f,
+                    "custom_1" to 1.04f
+                ),
+                opacities = mapOf(
+                    "left_stick" to 0.65f,
+                    "right_stick" to 0.60f
+                ),
+                hiddenButtons = setOf("btn_l3", "btn_r3"),
+                abxySplit = true,
+                customButtons = listOf(
+                    CustomGamepadButtonDef(
+                        id = "custom_1",
+                        isRound = false,
+                        targetButtons = setOf(2, 3) // X + Y tổ hợp đòn đặc biệt
+                    )
                 )
             )
+
             DetectedGameGenre.SPORTS -> ResolvedAutoGamepadProfile(
                 source = AutoLayoutSource.GENRE_AUTO,
                 genre = DetectedGameGenre.SPORTS,
                 basePreset = GamepadLayoutPreset.SPORTS,
                 matchedTitle = title,
+                schemaVersion = 2,
+                offsets = mapOf(
+                    "btn_rt" to (0.00f to 0.22f),
+                    "btn_rb" to (0.02f to 0.10f),
+                    "btn_lb" to (-0.02f to 0.10f),
+                    "btn_lt" to (0.00f to 0.18f),
+                    "left_stick" to (0.01f to -0.03f),
+                    "abxy" to (-0.01f to -0.04f)
+                ),
+                portraitOffsets = mapOf(
+                    "btn_rt" to (0.00f to 0.13f),
+                    "btn_lt" to (0.00f to 0.11f),
+                    "btn_rb" to (0.01f to 0.06f),
+                    "btn_lb" to (-0.01f to 0.06f)
+                ),
                 scales = mapOf(
-                    "left_stick" to 1.14f,
-                    "abxy" to 1.12f,
-                    "btn_rt" to 1.14f,
-                    "right_stick" to 0.88f
+                    "left_stick" to 1.18f,
+                    "abxy" to 1.16f,
+                    "btn_rt" to 1.24f,
+                    "btn_lt" to 1.14f,
+                    "btn_rb" to 1.12f,
+                    "btn_lb" to 1.12f,
+                    "dpad" to 0.86f,
+                    "right_stick" to 0.90f
+                ),
+                opacities = mapOf(
+                    "dpad" to 0.72f,
+                    "btn_l3" to 0.70f,
+                    "btn_r3" to 0.70f
+                ),
+                behaviors = mapOf(
+                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.20f, heightScale = 1.12f),
+                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.12f)
                 )
             )
+
             DetectedGameGenre.RPG_STRATEGY -> ResolvedAutoGamepadProfile(
                 source = AutoLayoutSource.GENRE_AUTO,
                 genre = DetectedGameGenre.RPG_STRATEGY,
                 basePreset = GamepadLayoutPreset.COMPACT,
                 matchedTitle = title,
+                schemaVersion = 2,
+                offsets = mapOf(
+                    "left_stick" to (-0.02f to 0.03f),
+                    "abxy" to (0.02f to 0.03f),
+                    "right_stick" to (0.03f to 0.04f),
+                    "dpad" to (-0.02f to -0.02f),
+                    "btn_view" to (-0.03f to 0.04f),
+                    "btn_menu" to (0.03f to 0.04f)
+                ),
+                portraitOffsets = mapOf(
+                    "btn_view" to (-0.02f to 0.03f),
+                    "btn_menu" to (0.02f to 0.03f)
+                ),
                 scales = mapOf(
-                    "btn_l3" to 0.90f,
-                    "btn_r3" to 0.90f
-                )
+                    "left_stick" to 0.90f,
+                    "right_stick" to 0.86f,
+                    "abxy" to 0.92f,
+                    "dpad" to 1.08f,
+                    "btn_lt" to 0.86f,
+                    "btn_rt" to 0.86f,
+                    "btn_lb" to 0.92f,
+                    "btn_rb" to 0.92f,
+                    "btn_view" to 1.10f,
+                    "btn_menu" to 1.10f
+                ),
+                opacities = mapOf(
+                    "btn_lt" to 0.72f,
+                    "btn_rt" to 0.72f,
+                    "right_stick" to 0.74f
+                ),
+                hiddenButtons = setOf("btn_r3"),
+                behaviors = mapOf(
+                    "btn_l3" to GamepadButtonBehavior(pressMode = GamepadButtonPressMode.TOGGLE_HOLD)
+                ),
+                toggleButtons = setOf("btn_l3")
             )
+
             DetectedGameGenre.STANDARD -> ResolvedAutoGamepadProfile(
                 source = AutoLayoutSource.GENRE_AUTO,
                 genre = DetectedGameGenre.STANDARD,
                 basePreset = GamepadLayoutPreset.STANDARD,
-                matchedTitle = title
+                matchedTitle = title,
+                schemaVersion = 2
             )
         }
     }
 
     internal fun parseCatalogJson(rawJson: String): Map<String, ResolvedAutoGamepadProfile> {
+        if (rawJson.isBlank() || rawJson.length > MAX_JSON_BYTES) return emptyMap()
         val result = mutableMapOf<String, ResolvedAutoGamepadProfile>()
         val root = try {
             JSONObject(rawJson)
         } catch (_: Exception) {
             return emptyMap()
         }
+        val schemaVersion = root.optInt("schemaVersion", 1).coerceIn(1, 2)
         val items = root.optJSONArray("games") ?: return emptyMap()
         for (i in 0 until items.length()) {
             val obj = items.optJSONObject(i) ?: continue
-            val profile = parseSingleProfile(obj) ?: continue
+            val profile = runCatching { parseSingleProfile(obj, schemaVersion) }.getOrNull() ?: continue
             val keysArray = obj.optJSONArray("keys") ?: JSONArray()
             for (kIdx in 0 until keysArray.length()) {
                 val rawKey = keysArray.optString(kIdx, "").trim().lowercase(Locale.ROOT)
@@ -361,7 +663,10 @@ object SmartGamepadLayoutCatalog {
         return result
     }
 
-    private fun parseSingleProfile(obj: JSONObject): ResolvedAutoGamepadProfile? {
+    private fun parseSingleProfile(
+        obj: JSONObject,
+        catalogSchemaVersion: Int
+    ): ResolvedAutoGamepadProfile? {
         val title = obj.optString("title", "").trim().take(80)
         val sourceRaw = obj.optString("source", "").trim().lowercase(Locale.ROOT)
         val source = when (sourceRaw) {
@@ -385,35 +690,116 @@ object SmartGamepadLayoutCatalog {
             presetForGenre(genre)
         }
 
-        val scales = mutableMapOf<String, Float>()
+        val abxySplit = obj.optBoolean("abxySplit", false)
+        val dpadSplit = obj.optBoolean("dpadSplit", false)
+
+        val customButtons = mutableListOf<CustomGamepadButtonDef>()
+        val customInlineOffsets = mutableMapOf<String, Pair<Float, Float>>()
+        val customInlineScales = mutableMapOf<String, Float>()
+        val seenCombos = mutableSetOf<Set<Int>>()
+        obj.optJSONArray("customButtons")?.let { cArr ->
+            for (idx in 0 until minOf(cArr.length(), MAX_CUSTOM_BUTTONS)) {
+                val cObj = cArr.optJSONObject(idx) ?: continue
+                val targets = mutableSetOf<Int>()
+                cObj.optJSONArray("buttons")?.let { bArr ->
+                    for (bIdx in 0 until bArr.length()) {
+                        val b = bArr.optInt(bIdx, -1)
+                        if (b in 0..16 && targets.size < 3) targets.add(b)
+                    }
+                }
+                if (targets.isNotEmpty() && seenCombos.add(targets.toSet())) {
+                    val customId = "custom_${customButtons.size + 1}"
+                    customButtons.add(
+                        CustomGamepadButtonDef(
+                            id = customId,
+                            isRound = cObj.optBoolean("isRound", true),
+                            targetButtons = targets
+                        )
+                    )
+                    parseOffsetEntry(cObj.opt("offset"))?.let { customInlineOffsets[customId] = it }
+                    val inlineScale = cObj.optDouble("scale", Double.NaN)
+                    if (!inlineScale.isNaN() && inlineScale.isFinite()) {
+                        customInlineScales[customId] = inlineScale.toFloat().coerceIn(MIN_SCALE, MAX_SCALE)
+                    }
+                }
+            }
+        }
+        val activeCustomIds = customButtons.map { it.id }.toSet()
+
+        val scales = LinkedHashMap<String, Float>()
+        customInlineScales.forEach { (k, v) -> scales[k] = v }
         obj.optJSONObject("scales")?.let { sObj ->
             val it = sObj.keys()
-            while (it.hasNext()) {
+            while (it.hasNext() && scales.size < MAX_NODES_PER_PROFILE) {
                 val nodeId = it.next()
-                if (nodeId in ALLOWED_NODE_IDS) {
+                if (isAllowedNodeId(nodeId, activeCustomIds)) {
                     val v = sObj.optDouble(nodeId, Double.NaN)
                     if (!v.isNaN() && v.isFinite()) {
-                        scales[nodeId] = v.toFloat().coerceIn(0.75f, 1.40f)
+                        scales[nodeId] = v.toFloat().coerceIn(MIN_SCALE, MAX_SCALE)
                     }
                 }
             }
         }
 
-        val hidden = mutableSetOf<String>()
+        val opacities = LinkedHashMap<String, Float>()
+        obj.optJSONObject("opacities")?.let { oObj ->
+            val it = oObj.keys()
+            while (it.hasNext() && opacities.size < MAX_NODES_PER_PROFILE) {
+                val nodeId = it.next()
+                if (isAllowedNodeId(nodeId, activeCustomIds)) {
+                    val v = oObj.optDouble(nodeId, Double.NaN)
+                    if (!v.isNaN() && v.isFinite()) {
+                        opacities[nodeId] = v.toFloat().coerceIn(MIN_OPACITY, MAX_OPACITY)
+                    }
+                }
+            }
+        }
+
+        val rawOffsets = LinkedHashMap<String, Pair<Float, Float>>()
+        customInlineOffsets.forEach { (k, v) -> rawOffsets[k] = v }
+        obj.optJSONObject("offsets")?.let { offObj ->
+            val it = offObj.keys()
+            while (it.hasNext() && rawOffsets.size < MAX_NODES_PER_PROFILE) {
+                val nodeId = it.next()
+                if (isAllowedNodeId(nodeId, activeCustomIds)) {
+                    parseOffsetEntry(offObj.opt(nodeId))?.let { rawOffsets[nodeId] = it }
+                }
+            }
+        }
+        val offsets = sanitizeAndValidateOffsets(rawOffsets)
+
+        val rawPortraitOffsets = LinkedHashMap<String, Pair<Float, Float>>()
+        obj.optJSONObject("portraitOffsets")?.let { pOffObj ->
+            val it = pOffObj.keys()
+            while (it.hasNext() && rawPortraitOffsets.size < MAX_NODES_PER_PROFILE) {
+                val nodeId = it.next()
+                if (isAllowedNodeId(nodeId, activeCustomIds)) {
+                    parseOffsetEntry(pOffObj.opt(nodeId))?.let { rawPortraitOffsets[nodeId] = it }
+                }
+            }
+        }
+        val portraitOffsets = sanitizeAndValidateOffsets(rawPortraitOffsets)
+
+        val hidden = LinkedHashSet<String>()
         obj.optJSONArray("hiddenButtons")?.let { hArr ->
             for (idx in 0 until hArr.length()) {
                 val nodeId = hArr.optString(idx, "").trim()
-                if (nodeId in ALLOWED_NODE_IDS && nodeId !in PROTECTED_ESSENTIAL_NODES && hidden.size < 6) {
+                val protectedCore = nodeId in CORE_PLAY_PROTECTED_NODES && !(nodeId == "abxy" && abxySplit)
+                if (nodeId in STANDARD_NODE_IDS &&
+                    nodeId !in SYSTEM_PROTECTED_NODES &&
+                    !protectedCore &&
+                    hidden.size < MAX_HIDDEN_BUTTONS
+                ) {
                     hidden.add(nodeId)
                 }
             }
         }
 
-        val toggles = mutableSetOf<String>()
+        val toggles = LinkedHashSet<String>()
         obj.optJSONArray("toggleButtons")?.let { tArr ->
             for (idx in 0 until tArr.length()) {
                 val nodeId = tArr.optString(idx, "").trim()
-                if (nodeId in TOGGLE_ELIGIBLE_NODES) {
+                if (nodeId in TOGGLE_ELIGIBLE_NODES && isAllowedNodeId(nodeId, activeCustomIds)) {
                     toggles.add(nodeId)
                 }
             }
@@ -423,43 +809,183 @@ object SmartGamepadLayoutCatalog {
             obj.optBoolean("analogSwipeTriggers")
         } else null
 
-        val customButtons = mutableListOf<CustomGamepadButtonDef>()
-        obj.optJSONArray("customButtons")?.let { cArr ->
-            for (idx in 0 until minOf(cArr.length(), 4)) {
-                val cObj = cArr.optJSONObject(idx) ?: continue
-                val targets = mutableSetOf<Int>()
-                cObj.optJSONArray("buttons")?.let { bArr ->
-                    for (bIdx in 0 until bArr.length()) {
-                        val b = bArr.optInt(bIdx, -1)
-                        if (b in 0..16) targets.add(b)
-                    }
-                }
-                if (targets.isNotEmpty()) {
-                    customButtons.add(
-                        CustomGamepadButtonDef(
-                            id = "custom_${idx + 1}",
-                            isRound = cObj.optBoolean("isRound", true),
-                            targetButtons = targets
-                        )
-                    )
+        val behaviors = LinkedHashMap<String, GamepadButtonBehavior>()
+        obj.optJSONObject("behaviors")?.let { bObj ->
+            val it = bObj.keys()
+            while (it.hasNext() && behaviors.size < MAX_NODES_PER_PROFILE) {
+                val nodeId = it.next()
+                if (!isAllowedNodeId(nodeId, activeCustomIds)) continue
+                val entry = bObj.optJSONObject(nodeId) ?: continue
+                parseBehaviorEntry(entry)?.let { b ->
+                    if (!b.isDefault()) behaviors[nodeId] = b
                 }
             }
         }
 
-        return ResolvedAutoGamepadProfile(
+        val profileSchemaVersion = obj.optInt("schemaVersion", catalogSchemaVersion).coerceIn(1, 2)
+        val hasV2RichData = offsets.isNotEmpty() ||
+            portraitOffsets.isNotEmpty() ||
+            opacities.isNotEmpty() ||
+            behaviors.isNotEmpty() ||
+            abxySplit ||
+            dpadSplit
+
+        // Tương thích ngược v1 -> v2: nếu hồ sơ từ tệp v1 cũ chưa có vị trí/hành vi v2,
+        // tự ghép nền thể loại v2 ở dưới và giữ nguyên các tinh chỉnh riêng của hồ sơ đó ở trên.
+        val parsed = ResolvedAutoGamepadProfile(
             source = source,
             genre = genre,
             basePreset = basePreset,
             matchedTitle = title,
             author = obj.optString("author", "").trim().take(48),
+            schemaVersion = profileSchemaVersion,
+            offsets = offsets,
+            portraitOffsets = portraitOffsets,
             scales = scales,
+            opacities = opacities,
             hiddenButtons = hidden,
+            behaviors = behaviors,
             toggleButtons = toggles,
             analogSwipeTriggers = analogSwipeTriggers,
-            abxySplit = obj.optBoolean("abxySplit", false),
-            dpadSplit = obj.optBoolean("dpadSplit", false),
+            abxySplit = abxySplit,
+            dpadSplit = dpadSplit,
             customButtons = customButtons
         )
+
+        return if (!hasV2RichData && genre != DetectedGameGenre.STANDARD) {
+            mergeWithV2GenreBaseline(parsed)
+        } else {
+            parsed
+        }
+    }
+
+    private fun mergeWithV2GenreBaseline(profile: ResolvedAutoGamepadProfile): ResolvedAutoGamepadProfile {
+        val base = buildDefaultGenreProfile(profile.genre, profile.matchedTitle)
+        val mergedScales = LinkedHashMap<String, Float>(base.scales).apply {
+            putAll(profile.scales)
+        }
+        val mergedHidden = LinkedHashSet<String>(base.hiddenButtons).apply {
+            addAll(profile.hiddenButtons)
+            removeAll(SYSTEM_PROTECTED_NODES)
+        }.take(MAX_HIDDEN_BUTTONS).toSet()
+        val mergedBehaviors = LinkedHashMap<String, GamepadButtonBehavior>(base.behaviors).apply {
+            putAll(profile.behaviors)
+        }
+        val mergedToggles = LinkedHashSet<String>(base.toggleButtons).apply {
+            addAll(profile.toggleButtons)
+        }
+        val mergedCustoms = if (profile.customButtons.isNotEmpty()) profile.customButtons else base.customButtons
+        val mergedOffsets = LinkedHashMap<String, Pair<Float, Float>>(base.offsets).apply {
+            putAll(profile.offsets)
+            val activeCustomIds = mergedCustoms.map { it.id }.toSet()
+            keys.retainAll { isAllowedNodeId(it, activeCustomIds) }
+        }
+        val mergedPortraitOffsets = LinkedHashMap<String, Pair<Float, Float>>(base.portraitOffsets).apply {
+            putAll(profile.portraitOffsets)
+            val activeCustomIds = mergedCustoms.map { it.id }.toSet()
+            keys.retainAll { isAllowedNodeId(it, activeCustomIds) }
+        }
+        return profile.copy(
+            schemaVersion = 2,
+            offsets = sanitizeAndValidateOffsets(mergedOffsets),
+            portraitOffsets = sanitizeAndValidateOffsets(mergedPortraitOffsets),
+            scales = mergedScales,
+            opacities = if (profile.opacities.isNotEmpty()) profile.opacities else base.opacities,
+            hiddenButtons = mergedHidden,
+            behaviors = mergedBehaviors,
+            toggleButtons = mergedToggles,
+            analogSwipeTriggers = profile.analogSwipeTriggers ?: base.analogSwipeTriggers,
+            abxySplit = profile.abxySplit || base.abxySplit,
+            dpadSplit = profile.dpadSplit || base.dpadSplit,
+            customButtons = mergedCustoms
+        )
+    }
+
+    private fun isAllowedNodeId(nodeId: String, activeCustomIds: Set<String>): Boolean {
+        return nodeId in STANDARD_NODE_IDS || nodeId in activeCustomIds
+    }
+
+    private fun parseOffsetEntry(raw: Any?): Pair<Float, Float>? {
+        val (dx, dy) = when (raw) {
+            is JSONArray -> {
+                if (raw.length() < 2) return null
+                raw.optDouble(0, Double.NaN) to raw.optDouble(1, Double.NaN)
+            }
+            is JSONObject -> {
+                raw.optDouble("x", Double.NaN) to raw.optDouble("y", Double.NaN)
+            }
+            else -> return null
+        }
+        if (dx.isNaN() || dy.isNaN() || !dx.isFinite() || !dy.isFinite()) return null
+        val cx = dx.toFloat().coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+        val cy = dy.toFloat().coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+        return cx to cy
+    }
+
+    private fun parseBehaviorEntry(entry: JSONObject): GamepadButtonBehavior? {
+        val rawMode = (entry.optString("pressMode", "").ifBlank { entry.optString("mode", "") })
+            .trim()
+            .uppercase(Locale.ROOT)
+        val pressMode = when (rawMode) {
+            "TOGGLE", "TOGGLE_HOLD", "HOLD" -> GamepadButtonPressMode.TOGGLE_HOLD
+            "TURBO" -> GamepadButtonPressMode.TURBO
+            "", "NORMAL" -> GamepadButtonPressMode.NORMAL
+            else -> GamepadButtonPressMode.NORMAL
+        }
+        val turboHz = entry.optInt("turboHz", 10).coerceIn(5, 20)
+        val analogSwipe: Boolean? = if (entry.has("analogSwipe") && !entry.isNull("analogSwipe")) {
+            entry.optBoolean("analogSwipe")
+        } else null
+        val wRaw = entry.optDouble("widthScale", 1.0)
+        val hRaw = entry.optDouble("heightScale", 1.0)
+        val wScale = if (wRaw.isFinite()) wRaw.toFloat().coerceIn(0.60f, 1.80f) else 1.0f
+        val hScale = if (hRaw.isFinite()) hRaw.toFloat().coerceIn(0.60f, 1.80f) else 1.0f
+        return GamepadButtonBehavior(
+            pressMode = pressMode,
+            turboHz = turboHz,
+            analogSwipe = analogSwipe,
+            widthScale = wScale,
+            heightScale = hScale
+        )
+    }
+
+    /**
+     * Bảo đảm mọi vị trí theo tỉ lệ nằm gọn trong khung màn hình [0.04..0.96]
+     * và không để 2 cụm điều khiển lớn chồng đè khít lên nhau.
+     */
+    internal fun sanitizeAndValidateOffsets(
+        rawOffsets: Map<String, Pair<Float, Float>>
+    ): Map<String, Pair<Float, Float>> {
+        if (rawOffsets.isEmpty()) return emptyMap()
+        val safe = LinkedHashMap<String, Pair<Float, Float>>()
+        val placedMajorPositions = mutableListOf<Pair<String, Pair<Float, Float>>>()
+
+        for ((nodeId, pair) in rawOffsets) {
+            val anchor = DEFAULT_NODE_ANCHORS[nodeId] ?: continue
+            var dx = pair.first.coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+            var dy = pair.second.coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+
+            // Ràng buộc tâm nút luôn nằm trong màn hình [0.04..0.96]
+            val targetX = (anchor.first + dx).coerceIn(0.04f, 0.96f)
+            val targetY = (anchor.second + dy).coerceIn(0.04f, 0.96f)
+            dx = targetX - anchor.first
+            dy = targetY - anchor.second
+
+            if (nodeId in MAJOR_OVERLAP_CHECK_NODES) {
+                val collides = placedMajorPositions.any { (_, pos) ->
+                    hypot((targetX - pos.first).toDouble(), (targetY - pos.second).toDouble()) < MIN_MAJOR_NODE_DISTANCE
+                }
+                if (collides) {
+                    continue
+                }
+                placedMajorPositions.add(nodeId to (targetX to targetY))
+            }
+
+            if (abs(dx) >= 0.004f || abs(dy) >= 0.004f) {
+                safe[nodeId] = dx to dy
+            }
+        }
+        return safe
     }
 
     private fun presetForGenre(genre: DetectedGameGenre): GamepadLayoutPreset = when (genre) {
@@ -487,7 +1013,7 @@ object SmartGamepadLayoutCatalog {
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("User-Agent", "Ravno-Android/1.0")
+                setRequestProperty("User-Agent", "Ravno-Android/2.0")
             }
             if (conn.responseCode != 200) return null
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->

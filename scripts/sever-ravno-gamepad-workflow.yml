@@ -87,19 +87,28 @@ jobs:
         if: ${{ github.event.inputs.dry_run != 'true' }}
         run: |
           python3 -c '
-          import json
-          with open("docs/gamepad-layouts.json", "r", encoding="utf-8") as f:
+          import json, os
+          path = "docs/gamepad-layouts.json"
+          assert os.path.getsize(path) <= 1_500_000, "Output JSON exceeds 1.5MB"
+          with open(path, "r", encoding="utf-8") as f:
               data = json.load(f)
-          assert data.get("schemaVersion") == 1, "Invalid schemaVersion"
+          sv = data.get("schemaVersion")
+          assert sv == 2, f"Invalid schemaVersion: {sv}"
           games = data.get("games", [])
           assert isinstance(games, list) and len(games) > 0, "Empty games list"
-          essential = {"btn_menu", "btn_view", "btn_xbox", "left_stick", "abxy"}
+          essential = {"btn_menu", "btn_view", "btn_xbox"}
           for g in games:
               for h in g.get("hiddenButtons", []):
                   assert h not in essential, f"Essential button hidden: {h}"
               for k, v in g.get("scales", {}).items():
-                  assert 0.75 <= float(v) <= 1.40, f"Scale out of range: {k}={v}"
-          print(f"Validated docs/gamepad-layouts.json cleanly: {len(games)} profiles.")
+                  assert 0.50 <= float(v) <= 1.80, f"Scale out of range: {k}={v}"
+              for k, v in g.get("opacities", {}).items():
+                  assert 0.25 <= float(v) <= 1.00, f"Opacity out of range: {k}={v}"
+              for k, pair in g.get("offsets", {}).items():
+                  assert isinstance(pair, list) and len(pair) == 2, f"Bad offset: {k}={pair}"
+                  assert -0.45 <= float(pair[0]) <= 0.45 and -0.45 <= float(pair[1]) <= 0.45, f"Offset out of range: {k}={pair}"
+              assert len(g.get("customButtons", [])) <= 4, "Too many customButtons"
+          print(f"Validated docs/gamepad-layouts.json (schema v2) cleanly: {len(games)} profiles.")
           '
 
       - name: Commit & Push Updated Gamepad Layouts

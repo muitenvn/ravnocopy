@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppConfig
 import com.example.data.AutoLayoutSource
+import com.example.data.DetectedGameGenre
 import com.example.data.GamepadButtonPressMode
 import com.example.data.GamepadHapticLevel
 import com.example.data.GamepadLayoutMode
@@ -62,6 +63,16 @@ private fun localizedPresetShortLabel(preset: GamepadLayoutPreset): String = whe
     GamepadLayoutPreset.FIGHTING -> stringResource(R.string.gamepad_preset_fighting)
     GamepadLayoutPreset.SPORTS -> stringResource(R.string.gamepad_preset_sports)
     GamepadLayoutPreset.COMPACT -> stringResource(R.string.gamepad_preset_compact)
+}
+
+@Composable
+private fun localizedGenreShortLabel(genre: DetectedGameGenre): String = when (genre) {
+    DetectedGameGenre.FPS -> stringResource(R.string.gamepad_preset_fps)
+    DetectedGameGenre.RACING -> stringResource(R.string.gamepad_preset_racing)
+    DetectedGameGenre.FIGHTING -> stringResource(R.string.gamepad_preset_fighting)
+    DetectedGameGenre.SPORTS -> stringResource(R.string.gamepad_preset_sports)
+    DetectedGameGenre.RPG_STRATEGY -> stringResource(R.string.gamepad_genre_rpg_strategy)
+    DetectedGameGenre.STANDARD -> stringResource(R.string.gamepad_preset_standard)
 }
 
 /**
@@ -108,6 +119,7 @@ internal fun GamepadNodePopover(
     modifier: Modifier = Modifier
 ) {
     var showResetAllConfirm by remember { mutableStateOf(false) }
+    var showResetToAutoConfirm by remember { mutableStateOf(false) }
     var showDeleteCustomConfirm by remember(nodeId) { mutableStateOf(false) }
     var showMoreOptions by remember(nodeId) { mutableStateOf(false) }
 
@@ -124,6 +136,24 @@ internal fun GamepadNodePopover(
             onDismiss = { showResetAllConfirm = false },
             confirmButtonTestTag = "tuner_confirm_reset_positions_btn",
             dismissButtonTestTag = "tuner_cancel_reset_positions_btn",
+            confirmVariant = PopupButtonVariant.DANGER,
+            defaultFocusOnDismiss = true
+        )
+    }
+
+    if (showResetToAutoConfirm) {
+        AdaptiveConfirmPopupDialog(
+            title = stringResource(R.string.confirm_reset_to_auto_title),
+            message = stringResource(R.string.confirm_reset_to_auto_msg),
+            confirmText = stringResource(R.string.gamepad_auto_reset_to_auto_btn),
+            dismissText = stringResource(R.string.btn_cancel),
+            onConfirm = {
+                showResetToAutoConfirm = false
+                onUseGlobalLayout()
+            },
+            onDismiss = { showResetToAutoConfirm = false },
+            confirmButtonTestTag = "tuner_confirm_reset_to_auto_btn",
+            dismissButtonTestTag = "tuner_cancel_reset_to_auto_btn",
             confirmVariant = PopupButtonVariant.DANGER,
             defaultFocusOnDismiss = true
         )
@@ -219,6 +249,7 @@ internal fun GamepadNodePopover(
                         showMoreOptions = showMoreOptions,
                         onEnterEditMode = onEnterEditMode,
                         onUseGlobalLayout = onUseGlobalLayout,
+                        onRequestResetToAuto = { showResetToAutoConfirm = true },
                         onShowAll = onShowAll,
                         onRequestResetAll = { showResetAllConfirm = true }
                     )
@@ -335,6 +366,7 @@ private fun GlobalPopoverBody(
     showMoreOptions: Boolean,
     onEnterEditMode: () -> Unit,
     onUseGlobalLayout: () -> Unit,
+    onRequestResetToAuto: () -> Unit,
     onShowAll: () -> Unit,
     onRequestResetAll: () -> Unit
 ) {
@@ -367,12 +399,21 @@ private fun GlobalPopoverBody(
     when (config.gamepadLayoutMode) {
         GamepadLayoutMode.AUTO_BY_GAME -> {
             if (hasActiveGameKey || activeAutoProfile != null) {
-                val presetName = activeAutoProfile?.let { localizedPresetShortLabel(it.basePreset) }
+                val genreName = activeAutoProfile?.let { localizedGenreShortLabel(it.genre) }
                     ?: localizedPresetShortLabel(config.gamepadLayoutPreset)
                 val badgeText = when (activeAutoProfile?.source) {
-                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> stringResource(R.string.gamepad_auto_badge_community)
-                    AutoLayoutSource.AI_GITHUB -> stringResource(R.string.gamepad_auto_badge_ai)
-                    AutoLayoutSource.GENRE_AUTO, null -> stringResource(R.string.gamepad_auto_badge_genre, presetName)
+                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> stringResource(
+                        R.string.gamepad_auto_badge_community,
+                        activeAutoProfile.author.ifBlank { genreName }
+                    )
+                    AutoLayoutSource.AI_GITHUB -> stringResource(
+                        R.string.gamepad_auto_badge_ai,
+                        genreName
+                    )
+                    AutoLayoutSource.GENRE_AUTO, null -> stringResource(
+                        R.string.gamepad_auto_badge_genre,
+                        genreName
+                    )
                 }
                 val badgeColor = when (activeAutoProfile?.source) {
                     AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> PopupColors.Accent
@@ -393,7 +434,7 @@ private fun GlobalPopoverBody(
                         Text(
                             text = gameDisplayName?.takeIf { it.isNotBlank() }
                                 ?: activeAutoProfile?.matchedTitle?.takeIf { it.isNotBlank() }
-                                ?: config.tr("Game hiện tại", "Current game"),
+                                ?: stringResource(R.string.gamepad_current_game_fallback),
                             color = PopupColors.Text,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -406,31 +447,31 @@ private fun GlobalPopoverBody(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("tuner_auto_layout_source_label")
                         )
                         if (hasPerGameCustomLayout) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
                                     text = stringResource(R.string.gamepad_auto_customized_note),
                                     color = PopupColors.Muted,
                                     fontSize = 10.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 HudButton(
                                     text = stringResource(R.string.gamepad_auto_reset_to_auto_btn),
-                                    onClick = onUseGlobalLayout,
-                                    minHeight = 26.dp,
-                                    fontSize = 10.sp,
+                                    onClick = onRequestResetToAuto,
+                                    minHeight = 30.dp,
+                                    fontSize = 10.5.sp,
                                     containerOverride = PopupColors.Surface,
                                     contentOverride = PopupColors.Cyan,
-                                    modifier = Modifier.testTag("tuner_reset_to_auto_layout_btn")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("tuner_reset_to_auto_layout_btn")
                                 )
                             }
                         }
