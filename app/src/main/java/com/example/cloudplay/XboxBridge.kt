@@ -264,11 +264,13 @@ class XboxBridge(
             gpuLoadReduction: Boolean = true,
             isCellular: Boolean = false,
             targetAzureEndpoint: String = "",
-            bypassEnabled: Boolean = true
+            bypassEnabled: Boolean = true,
+            autoExitPreviewAllowed: Boolean = true
         ): String {
             val currentConfig = com.example.data.SettingsRepository.config.value
             val isEnglishUi = currentConfig.isEnglishUI()
-            val autoExitPreviewEnabled = currentConfig.autoExitPreviewHandlerEnabled &&
+            val autoExitPreviewEnabled = autoExitPreviewAllowed &&
+                currentConfig.autoExitPreviewHandlerEnabled &&
                 currentConfig.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC
             val nativeGyroAllowed = currentConfig.gyroEnabled &&
                 currentConfig.gyroMode == com.example.data.GyroControlMode.GAME_NATIVE
@@ -2254,7 +2256,7 @@ class XboxBridge(
                     }
 
                     function commitExitPreviewNow() {
-                        if (!window.__autoExitPreviewEnabled) return;
+                        if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) return;
                         if (window.__cpExitPreviewStage === 'COMMITTED') return;
                         window.__cpExitPreviewStage = 'COMMITTED';
                         if (exitPreviewWatcherId) {
@@ -2268,7 +2270,7 @@ class XboxBridge(
                     }
 
                     function startExitPreviewOptOutPhase() {
-                        if (!window.__autoExitPreviewEnabled) return;
+                        if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) return;
                         if (window.__cpExitPreviewStage === 'OPTING_OUT' || window.__cpExitPreviewStage === 'COMMITTED') return;
                         window.__cpExitPreviewStage = 'OPTING_OUT';
                         window.__cpExitPreviewOptOutStartedAt = Date.now();
@@ -2280,7 +2282,7 @@ class XboxBridge(
                     }
 
                     function armExitPreviewModalWatcher() {
-                        if (!window.__autoExitPreviewEnabled) return;
+                        if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) return;
                         if (window.__cpExitPreviewStage === 'OPTING_OUT' || window.__cpExitPreviewStage === 'COMMITTED') return;
                         window.__cpExitPreviewStage = 'MODAL_OPENING';
                         window.__cpExitPreviewArmedAt = Date.now();
@@ -2296,7 +2298,7 @@ class XboxBridge(
                         let autoClickedCancel = false;
                         exitPreviewWatcherId = setInterval(function() {
                             try {
-                                if (!window.__autoExitPreviewEnabled) {
+                                if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) {
                                     window.__cpExitPreviewStage = 'IDLE';
                                     clearInterval(exitPreviewWatcherId);
                                     exitPreviewWatcherId = null;
@@ -2420,6 +2422,7 @@ class XboxBridge(
                     }, 350);
 
                     window.__prepareSwitchToClassicUi = function(targetClassicUrl) {
+                        if (isGameplayStreamActiveNow()) return;
                         try {
                             const applyClassicStorageFlags = function(store) {
                                 if (!store) return;

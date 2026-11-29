@@ -491,7 +491,7 @@ fun DashboardScreen(
                                                     SettingsRepository.formatXboxUrlWithLocale(
                                                         it,
                                                         config.getEffectiveLocale(),
-                                                        com.example.data.XboxWebUiMode.CLASSIC
+                                                        config.xboxWebUiMode
                                                     )
                                                 )
                                             },
@@ -518,7 +518,7 @@ fun DashboardScreen(
                                                     SettingsRepository.formatXboxUrlWithLocale(
                                                         it,
                                                         config.getEffectiveLocale(),
-                                                        com.example.data.XboxWebUiMode.CLASSIC
+                                                        config.xboxWebUiMode
                                                     )
                                                 )
                                             },

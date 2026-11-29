@@ -303,7 +303,7 @@ fun TvDashboardScreen(
                                             SettingsRepository.formatXboxUrlWithLocale(
                                                 rawUrl,
                                                 config.getEffectiveLocale(),
-                                                com.example.data.XboxWebUiMode.CLASSIC
+                                                config.xboxWebUiMode
                                             )
                                         )
                                     },
@@ -334,7 +334,7 @@ fun TvDashboardScreen(
                                             SettingsRepository.formatXboxUrlWithLocale(
                                                 rawUrl,
                                                 config.getEffectiveLocale(),
-                                                com.example.data.XboxWebUiMode.CLASSIC
+                                                config.xboxWebUiMode
                                             )
                                         )
                                     }

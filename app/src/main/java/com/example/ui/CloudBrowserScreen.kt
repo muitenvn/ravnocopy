@@ -176,6 +176,9 @@ fun CloudBrowserScreen(
     var dismissedAtWebMarket by remember { mutableStateOf("") }
     var isAwaitingOrOnClassicSurface by remember { mutableStateOf(false) }
     var lastClassicSwitchElapsedMs by remember { mutableStateOf(0L) }
+    var classicSwitchAwaitingClassicStart by remember { mutableStateOf(false) }
+    var classicSwitchInitiatedElapsedMs by remember { mutableStateOf(0L) }
+    var lastLoggedClassicDecisionKey by remember { mutableStateOf("") }
 
     val extractXboxUrlMarketLocale: (String) -> String = { rawUrl ->
         try {
@@ -398,7 +401,33 @@ fun CloudBrowserScreen(
     val effectiveTranslate = config.isEffectiveTranslateEnabled()
     var lastAppliedUiMode by remember { mutableStateOf(config.xboxWebUiMode) }
 
-    val resolveTargetGameClassicUrl: () -> String = {
+    val isStreamActiveNow: (String) -> Boolean = { urlHint ->
+        val st = streamController.uiState.value
+        val activeUrl = urlHint.ifBlank { webViewInstance?.url ?: currentMainFrameUrl }
+        st.isStreamConnected ||
+            st.isGameActive ||
+            activeUrl.contains("/play/launch/", ignoreCase = true) ||
+            activeUrl.contains("/launch/", ignoreCase = true)
+    }
+
+    val computeEffectiveAutoExitJsAllowed: (String) -> Boolean = { urlHint ->
+        val liveCfg = SettingsRepository.config.value
+        liveCfg.autoExitPreviewHandlerEnabled &&
+            liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
+            !classicBounceLoopStopped &&
+            !isStreamActiveNow(urlHint)
+    }
+
+    val syncAutoExitJsFlag: (WebView?, String) -> Unit = { targetView, urlHint ->
+        val allowed = computeEffectiveAutoExitJsAllowed(urlHint)
+        targetView?.evaluateJavascript(
+            "if (window.__setAutoExitPreviewEnabled) window.__setAutoExitPreviewEnabled($allowed);",
+            null
+        )
+    }
+
+    val resolveActiveSessionGameClassicUrl: () -> String? = {
+        val liveLocale = SettingsRepository.config.value.getEffectiveLocale()
         val curUrl = webViewInstance?.url ?: currentMainFrameUrl
         val liveStreamUrl = streamController.uiState.value.currentUrl
         val bestTitleHint = exitPreviewSavedGameTitle
@@ -416,10 +445,15 @@ fun CloudBrowserScreen(
         var resolvedGameClassicUrl: String? = null
         for (candidate in candidateUrls) {
             if (candidate.isBlank()) continue
+            val isSpecificGameCandidate = candidate.contains("/play/games/", ignoreCase = true) ||
+                candidate.contains("/products/", ignoreCase = true) ||
+                candidate.contains("/games/", ignoreCase = true) ||
+                candidate.contains("/launch/", ignoreCase = true)
+            if (!isSpecificGameCandidate) continue
             val directResolved = com.example.data.GameLibraryRepository.resolveClassicGameUrl(
                 rawUrl = candidate,
                 fallbackTitle = bestTitleHint,
-                locale = effectiveLocale
+                locale = liveLocale
             )
             if (directResolved != null && directResolved.contains("/play/games/", ignoreCase = true)) {
                 resolvedGameClassicUrl = directResolved
@@ -427,7 +461,7 @@ fun CloudBrowserScreen(
             }
             val formatted = SettingsRepository.formatXboxUrlWithLocale(
                 candidate,
-                effectiveLocale,
+                liveLocale,
                 com.example.data.XboxWebUiMode.CLASSIC
             )
             if (formatted.contains("/play/games/", ignoreCase = true)) {
@@ -435,32 +469,12 @@ fun CloudBrowserScreen(
                 break
             }
         }
-        if (resolvedGameClassicUrl == null && bestTitleHint.isNotBlank()) {
-            resolvedGameClassicUrl = com.example.data.GameLibraryRepository.resolveClassicGameUrl(
-                rawUrl = "",
-                fallbackTitle = bestTitleHint,
-                locale = effectiveLocale
-            )
-        }
-        if (resolvedGameClassicUrl == null) {
-            val lastPlayedId = com.example.data.GameLibraryRepository.lastPlayedId.value
-            val lastPlayedBookmark = if (!lastPlayedId.isNullOrBlank()) {
-                com.example.data.GameLibraryRepository.games.value.firstOrNull {
-                    it.id.equals(lastPlayedId, ignoreCase = true)
-                }
-            } else null
-            if (lastPlayedBookmark != null) {
-                val formattedLastPlayed = SettingsRepository.formatXboxUrlWithLocale(
-                    lastPlayedBookmark.playUrl,
-                    effectiveLocale,
-                    com.example.data.XboxWebUiMode.CLASSIC
-                )
-                if (formattedLastPlayed.contains("/play/games/", ignoreCase = true)) {
-                    resolvedGameClassicUrl = formattedLastPlayed
-                }
-            }
-        }
-        resolvedGameClassicUrl ?: "https://www.xbox.com/$effectiveLocale/play/games/fortnite/BT5P2X999VH2"
+        resolvedGameClassicUrl
+    }
+
+    val resolveTargetGameClassicUrl: () -> String = {
+        val liveLocale = SettingsRepository.config.value.getEffectiveLocale()
+        resolveActiveSessionGameClassicUrl() ?: "https://www.xbox.com/$liveLocale/play"
     }
 
     val applyClassicPreviewOptOutCookies: () -> Unit = {
@@ -475,7 +489,130 @@ fun CloudBrowserScreen(
         } catch (_: Exception) {}
     }
 
+    val logClassicDecisionOnce: (String, String, Boolean) -> Unit = { decisionKey, message, isWarn ->
+        if (lastLoggedClassicDecisionKey != decisionKey) {
+            lastLoggedClassicDecisionKey = decisionKey
+            if (isWarn) {
+                com.example.data.AppLogger.warn("WEB-UI", message)
+            } else {
+                com.example.data.AppLogger.info("WEB-UI", message)
+            }
+        }
+    }
+
+    val evaluateAutoSwitchToClassic: (String, String, Boolean) -> Unit = eval@{ targetUrl, source, fromPushback ->
+        val liveCfg = SettingsRepository.config.value
+        val safePath = com.example.data.AppLogger.safeUrlHostPath(targetUrl)
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        val gameKey = resolveBounceGameIdentity(
+            listOf(targetUrl, lastVisitedGameUrl, exitPreviewSavedGameUrl, initialUrl)
+        )
+
+        if (liveCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
+            logClassicDecisionOnce(
+                "skip:mode|$safePath",
+                "Auto-switch Classic: SKIP (mode=${liveCfg.xboxWebUiMode.name}, src=$source, url=$safePath)",
+                false
+            )
+            return@eval
+        }
+
+        if (isStreamActiveNow(targetUrl)) {
+            logClassicDecisionOnce(
+                "skip:stream|$safePath",
+                "Auto-switch Classic: SKIP (stream-active, src=$source, url=$safePath)",
+                false
+            )
+            return@eval
+        }
+
+        if (classicSwitchAwaitingClassicStart && (nowElapsed - classicSwitchInitiatedElapsedMs) <= 5_000L) {
+            logClassicDecisionOnce(
+                "skip:inflight|$safePath",
+                "Auto-switch Classic: WAIT (switch-in-flight, src=$source, url=$safePath)",
+                false
+            )
+            return@eval
+        }
+        if (classicSwitchAwaitingClassicStart) {
+            classicSwitchAwaitingClassicStart = false
+        }
+
+        if (!liveCfg.autoExitPreviewHandlerEnabled) {
+            syncAutoExitJsFlag(webViewInstance, targetUrl)
+            if (fromPushback) {
+                classicBounceLoopStopped = true
+            }
+            logClassicDecisionOnce(
+                "skip:toggle|$fromPushback|$safePath",
+                "Auto-switch Classic: SKIP (toggle=OFF, pushback=$fromPushback, src=$source, url=$safePath)",
+                false
+            )
+            return@eval
+        }
+
+        if (classicAutoRetryUsedThisSession || classicBounceLoopStopped) {
+            classicBounceLoopStopped = true
+            isClassicBounceBannerDismissed = false
+            dismissedAtWebMarket = lastSeenWebMarketLocale
+            exitPreviewArmedAtMs = 0L
+            exitPreviewOptOutStartedAtMs = 0L
+            syncAutoExitJsFlag(webViewInstance, targetUrl)
+            logClassicDecisionOnce(
+                "skip:budget|$gameKey|$safePath",
+                "Auto-switch Classic: SKIP (budget-exhausted 1/1, pushback=$fromPushback, game=$gameKey, src=$source) -> stop & show banner",
+                true
+            )
+            return@eval
+        }
+
+        // Thực hiện tự chuyển sang Giao diện cũ TỐI ĐA 1 lần duy nhất trong phiên
+        classicAutoRetryUsedThisSession = true
+        bounceTrackedGameKey = gameKey
+        consecutiveClassicBounceCount = maxOf(consecutiveClassicBounceCount, 1)
+        applyClassicPreviewOptOutCookies()
+        val retryClassicUrl = resolveTargetGameClassicUrl()
+        isAwaitingOrOnClassicSurface = true
+        classicSwitchAwaitingClassicStart = true
+        classicSwitchInitiatedElapsedMs = nowElapsed
+        lastClassicSwitchElapsedMs = nowElapsed
+        pendingAppNavReason = "auto-classic-1of1(game=$gameKey)"
+        lastXboxUrl = retryClassicUrl
+        lastLoggedClassicDecisionKey = ""
+        com.example.data.AppLogger.info(
+            "WEB-UI",
+            "Auto-switch Classic: SWITCH (1/1, pushback=$fromPushback, game=$gameKey, src=$source) -> ${com.example.data.AppLogger.safeUrlHostPath(retryClassicUrl)}"
+        )
+        val wv = webViewInstance
+        wv?.post {
+            val latestCfg = SettingsRepository.config.value
+            if (!latestCfg.autoExitPreviewHandlerEnabled ||
+                latestCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC ||
+                classicBounceLoopStopped ||
+                isStreamActiveNow(retryClassicUrl)
+            ) {
+                classicSwitchAwaitingClassicStart = false
+                com.example.data.AppLogger.info(
+                    "WEB-UI",
+                    "Auto-switch Classic: ABORT_POST (toggle=${latestCfg.autoExitPreviewHandlerEnabled} mode=${latestCfg.xboxWebUiMode.name} stopped=$classicBounceLoopStopped)"
+                )
+                return@post
+            }
+            val safeTargetJs = org.json.JSONObject.quote(retryClassicUrl)
+            wv.evaluateJavascript(
+                "if (window.__prepareSwitchToClassicUi) { window.__prepareSwitchToClassicUi($safeTargetJs); 'JS_OK'; } else { 'FALLBACK'; }"
+            ) { res ->
+                if (res == null || !res.contains("JS_OK")) {
+                    if (!classicBounceLoopStopped && !isStreamActiveNow(retryClassicUrl)) {
+                        wv.loadUrl(retryClassicUrl)
+                    }
+                }
+            }
+        }
+    }
+
     val handleMainFrameNavigation: (String, String) -> Unit = nav@{ targetUrl, callbackSource ->
+        val liveCfg = SettingsRepository.config.value
         val oldUrl = currentMainFrameUrl
         val oldSafePath = com.example.data.AppLogger.safeUrlHostPath(oldUrl)
         val newSafePath = com.example.data.AppLogger.safeUrlHostPath(targetUrl)
@@ -490,20 +627,20 @@ fun CloudBrowserScreen(
                 "www.xbox.com", "xbox.com" -> "CLASSIC (www.xbox.com)"
                 else -> "OTHER (${newHost ?: "unknown"})"
             }
-            val uaMode = if (config.forceDesktopUserAgent) "desktop" else "mobile"
+            val uaMode = if (liveCfg.forceDesktopUserAgent) "desktop" else "mobile"
             val appReason = pendingAppNavReason
             val decisionSource = when {
                 oldHost in listOf("www.xbox.com", "xbox.com") && newHost == "play.xbox.com" &&
-                    config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC -> {
+                    liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC -> {
                     "xbox-redirect($callbackSource)"
                 }
                 oldHost == "play.xbox.com" && newHost in listOf("www.xbox.com", "xbox.com") -> {
-                    val isExplicitSwitchToClassic = appReason != null ||
+                    val isExplicitSwitchToClassic = (appReason != null && appReason.contains("classic", ignoreCase = true)) ||
                         exitPreviewArmedAtMs > 0L ||
                         exitPreviewOptOutStartedAtMs > 0L
-                    if (isExplicitSwitchToClassic && config.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
+                    if (isExplicitSwitchToClassic && liveCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
                         SettingsRepository.updateXboxWebUiMode(com.example.data.XboxWebUiMode.CLASSIC)
-                    } else if (!isExplicitSwitchToClassic && config.xboxWebUiMode == com.example.data.XboxWebUiMode.NEW_UI) {
+                    } else if (!isExplicitSwitchToClassic && liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.NEW_UI) {
                         com.example.data.AppLogger.info(
                             "WEB-UI",
                             "Ignore transient play->www redirect while cfg=NEW_UI (keep NEW_UI)"
@@ -521,7 +658,7 @@ fun CloudBrowserScreen(
             pendingAppNavReason = null
             com.example.data.AppLogger.info(
                 "WEB-UI",
-                "Nav: ${oldSafePath.ifBlank { "(init)" }} -> $newSafePath | cfg=${config.xboxWebUiMode.name} ua=$uaMode actual=$actualSurface src=$decisionSource"
+                "Nav: ${oldSafePath.ifBlank { "(init)" }} -> $newSafePath | cfg=${liveCfg.xboxWebUiMode.name} autoExit=${liveCfg.autoExitPreviewHandlerEnabled} ua=$uaMode actual=$actualSurface src=$decisionSource"
             )
         }
 
@@ -551,22 +688,32 @@ fun CloudBrowserScreen(
             }
 
             if (newHost == "www.xbox.com" || newHost == "xbox.com") {
+                classicSwitchAwaitingClassicStart = false
                 isAwaitingOrOnClassicSurface = true
                 if (targetUrl.contains("/launch/", ignoreCase = true)) {
                     consecutiveClassicBounceCount = 0
                     classicBounceLoopStopped = false
                     isClassicBounceBannerDismissed = false
                 }
+            } else if (newHost == "play.xbox.com" &&
+                classicSwitchAwaitingClassicStart &&
+                (callbackSource == "shouldOverride(redirect=true)" ||
+                    (callbackSource == "onPageStarted" &&
+                        android.os.SystemClock.elapsedRealtime() - classicSwitchInitiatedElapsedMs >= 150L))
+            ) {
+                // Máy chủ Xbox vừa đẩy yêu cầu Classic ngược về play.xbox.com
+                classicSwitchAwaitingClassicStart = false
+                isAwaitingOrOnClassicSurface = true
             }
 
             val prevLastSafe = com.example.data.AppLogger.safeUrlHostPath(lastXboxUrl)
             val isUnwantedPreviewRedirect = newHost == "play.xbox.com" &&
-                config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                !targetUrl.contains("/launch/")
+                liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
+                !targetUrl.contains("/launch/", ignoreCase = true)
             if (!isUnwantedPreviewRedirect) {
                 lastXboxUrl = targetUrl
             } else if (prevLastSafe != newSafePath) {
-                val uaMode = if (config.forceDesktopUserAgent) "desktop" else "mobile"
+                val uaMode = if (liveCfg.forceDesktopUserAgent) "desktop" else "mobile"
                 com.example.data.AppLogger.info(
                     "WEB-UI",
                     "Keep CLASSIC lastXboxUrl ($prevLastSafe), ignore preview redirect: $newSafePath (ua=$uaMode)"
@@ -586,62 +733,14 @@ fun CloudBrowserScreen(
                 )
             }
 
-            val isPushbackToNewUi = newHost == "play.xbox.com" &&
-                config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                !isLaunchUrl &&
-                (oldHost == "www.xbox.com" || oldHost == "xbox.com" || isAwaitingOrOnClassicSurface)
-            if (isPushbackToNewUi) {
-                isAwaitingOrOnClassicSurface = false
-                val nowElapsed = android.os.SystemClock.elapsedRealtime()
-                val gameKey = resolveBounceGameIdentity(
-                    listOf(oldUrl, targetUrl, lastVisitedGameUrl, exitPreviewSavedGameUrl, initialUrl)
-                )
-                if (gameKey == bounceTrackedGameKey) {
-                    consecutiveClassicBounceCount += 1
-                } else {
-                    bounceTrackedGameKey = gameKey
-                    consecutiveClassicBounceCount = 1
-                    classicBounceLoopStopped = false
+            // Đánh giá tự chuyển sang Giao diện cũ duy nhất tại onPageFinished của play.xbox.com
+            // để tránh race với shouldOverrideUrlLoading/onPageStarted và không cắt ngang chuyển hướng đăng nhập
+            if (newHost == "play.xbox.com" && callbackSource == "onPageFinished") {
+                val wasPushback = oldHost == "www.xbox.com" || oldHost == "xbox.com" || isAwaitingOrOnClassicSurface
+                if (wasPushback) {
+                    isAwaitingOrOnClassicSurface = false
                 }
-                if (consecutiveClassicBounceCount >= 2 || classicAutoRetryUsedThisSession) {
-                    classicBounceLoopStopped = true
-                    isClassicBounceBannerDismissed = false
-                    dismissedAtWebMarket = lastSeenWebMarketLocale
-                    exitPreviewArmedAtMs = 0L
-                    exitPreviewOptOutStartedAtMs = 0L
-                    webViewInstance?.evaluateJavascript(
-                        "if (window.__setAutoExitPreviewEnabled) window.__setAutoExitPreviewEnabled(false);",
-                        null
-                    )
-                    com.example.data.AppLogger.warn(
-                        "WEB-UI",
-                        "Bounce to play.xbox.com #$consecutiveClassicBounceCount (game=$gameKey sessionRetryUsed=$classicAutoRetryUsedThisSession) -> stop retry, show banner"
-                    )
-                } else if (config.autoExitPreviewHandlerEnabled &&
-                    !classicBounceLoopStopped &&
-                    !classicAutoRetryUsedThisSession &&
-                    lastClassicSwitchElapsedMs > 0L &&
-                    (nowElapsed - lastClassicSwitchElapsedMs) <= 6_000L
-                ) {
-                    classicAutoRetryUsedThisSession = true
-                    applyClassicPreviewOptOutCookies()
-                    val retryClassicUrl = resolveTargetGameClassicUrl()
-                    isAwaitingOrOnClassicSurface = true
-                    lastClassicSwitchElapsedMs = nowElapsed
-                    pendingAppNavReason = "retry-classic-1of1(game=$gameKey)"
-                    lastXboxUrl = retryClassicUrl
-                    currentMainFrameUrl = retryClassicUrl
-                    com.example.data.AppLogger.info(
-                        "WEB-UI",
-                        "Bounce to play.xbox.com #1 (game=$gameKey) -> auto-retry Classic once (1/1): ${com.example.data.AppLogger.safeUrlHostPath(retryClassicUrl)}"
-                    )
-                    webViewInstance?.post {
-                        if (!classicBounceLoopStopped) {
-                            webViewInstance?.loadUrl(retryClassicUrl)
-                        }
-                    }
-                    return@nav
-                }
+                evaluateAutoSwitchToClassic(targetUrl, callbackSource, wasPushback)
             }
         }
 
@@ -649,7 +748,7 @@ fun CloudBrowserScreen(
             showReturnButton = false
             VpnManager.restoreProxyForGaming()
             // Khi người dùng thoát về trang danh mục Xbox (ngoài /launch/), nối lại bộ dịch nếu đang bật tiếng Việt và không bật Chế độ máy yếu
-            if (XboxBridge.isXboxHost(targetUrl) && !targetUrl.contains("/launch/") && !config.lowEndDeviceMode && config.isEffectiveTranslateEnabled()) {
+            if (XboxBridge.isXboxHost(targetUrl) && !targetUrl.contains("/launch/") && !liveCfg.lowEndDeviceMode && liveCfg.isEffectiveTranslateEnabled()) {
                 webViewInstance?.evaluateJavascript(
                     "if (window.__resumeTranslator) window.__resumeTranslator();",
                     null
@@ -663,8 +762,13 @@ fun CloudBrowserScreen(
         currentMainFrameUrl = targetUrl
     }
 
-    val switchWebViewToClassicUi: (String) -> Unit = { reason ->
-        if (config.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
+    val switchWebViewToClassicUi: (String) -> Unit = switchClassic@{ reason ->
+        if (isStreamActiveNow("")) {
+            com.example.data.AppLogger.info("WEB-UI", "Manual switch Classic: SKIP (stream-active, reason=$reason)")
+            return@switchClassic
+        }
+        val liveCfg = SettingsRepository.config.value
+        if (liveCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC) {
             lastAppliedUiMode = com.example.data.XboxWebUiMode.CLASSIC
             SettingsRepository.updateXboxWebUiMode(com.example.data.XboxWebUiMode.CLASSIC)
         }
@@ -679,15 +783,18 @@ fun CloudBrowserScreen(
             classicBounceLoopStopped = false
             isClassicBounceBannerDismissed = false
         }
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
         isAwaitingOrOnClassicSurface = true
-        lastClassicSwitchElapsedMs = android.os.SystemClock.elapsedRealtime()
+        classicSwitchAwaitingClassicStart = true
+        classicSwitchInitiatedElapsedMs = nowElapsed
+        lastClassicSwitchElapsedMs = nowElapsed
         exitPreviewArmedAtMs = 0L
         exitPreviewOptOutStartedAtMs = 0L
         exitPreviewSavedGameUrl = ""
         exitPreviewSavedGameTitle = ""
         pendingAppNavReason = reason
         lastXboxUrl = targetClassicUrl
-        currentMainFrameUrl = targetClassicUrl
+        lastLoggedClassicDecisionKey = ""
         com.example.data.AppLogger.info(
             "WEB-UI",
             "Switch New -> Classic ($reason): ${com.example.data.AppLogger.safeUrlHostPath(targetClassicUrl)}"
@@ -706,12 +813,18 @@ fun CloudBrowserScreen(
     }
 
     val commitExitPreviewToClassicUi: (String) -> Unit = commit@{ triggerReason ->
-        if (!config.autoExitPreviewHandlerEnabled ||
-            config.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC ||
-            classicBounceLoopStopped
+        val liveCfg = SettingsRepository.config.value
+        if (!liveCfg.autoExitPreviewHandlerEnabled ||
+            liveCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC ||
+            classicBounceLoopStopped ||
+            isStreamActiveNow("")
         ) {
             exitPreviewArmedAtMs = 0L
             exitPreviewOptOutStartedAtMs = 0L
+            com.example.data.AppLogger.info(
+                "WEB-UI",
+                "Commit exit-preview: SKIP (autoExit=${liveCfg.autoExitPreviewHandlerEnabled} mode=${liveCfg.xboxWebUiMode.name} stopped=$classicBounceLoopStopped stream=${isStreamActiveNow("")} src=$triggerReason)"
+            )
             return@commit
         }
         if (exitPreviewArmedAtMs == 0L && exitPreviewOptOutStartedAtMs == 0L) return@commit
@@ -731,14 +844,19 @@ fun CloudBrowserScreen(
             classicBounceLoopStopped = false
             isClassicBounceBannerDismissed = false
         }
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        classicAutoRetryUsedThisSession = true
         isAwaitingOrOnClassicSurface = true
-        lastClassicSwitchElapsedMs = android.os.SystemClock.elapsedRealtime()
+        classicSwitchAwaitingClassicStart = true
+        classicSwitchInitiatedElapsedMs = nowElapsed
+        lastClassicSwitchElapsedMs = nowElapsed
         exitPreviewSavedGameUrl = ""
         exitPreviewSavedGameTitle = ""
+        lastLoggedClassicDecisionKey = ""
 
         com.example.data.AppLogger.info(
             "WEB-UI",
-            "Commit exit-preview -> Classic: ${com.example.data.AppLogger.safeUrlHostPath(targetClassicUrl)} (src=$triggerReason autoExit=${config.autoExitPreviewHandlerEnabled})"
+            "Commit exit-preview -> Classic: ${com.example.data.AppLogger.safeUrlHostPath(targetClassicUrl)} (src=$triggerReason autoExit=${liveCfg.autoExitPreviewHandlerEnabled})"
         )
 
         try {
@@ -767,13 +885,14 @@ fun CloudBrowserScreen(
         val wv = webViewInstance ?: return@LaunchedEffect
         val curUrl = wv.url ?: currentMainFrameUrl
         val uaMode = if (config.forceDesktopUserAgent) "desktop" else "mobile"
-        if (!streamUiState.isStreamConnected && !curUrl.contains("/launch/") && XboxBridge.isXboxHost(curUrl)) {
+        if (!isStreamActiveNow(curUrl) && XboxBridge.isXboxHost(curUrl)) {
             if (config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC) {
-                switchWebViewToClassicUi("LaunchedEffect đổi cài đặt giao diện (${prevMode.name} -> CLASSIC)")
+                switchWebViewToClassicUi("mode-change(${prevMode.name}->CLASSIC)")
             } else {
+                val liveLocale = SettingsRepository.config.value.getEffectiveLocale()
                 val adapted = SettingsRepository.formatXboxUrlWithLocale(
                     curUrl,
-                    effectiveLocale,
+                    liveLocale,
                     config.xboxWebUiMode
                 )
                 com.example.data.AppLogger.info(
@@ -864,7 +983,8 @@ fun CloudBrowserScreen(
         config.shortcutToggleVirtualPadButton,
         config.shortcutToggleRecordingButton,
         config.autoExitPreviewHandlerEnabled,
-        config.xboxWebUiMode
+        config.xboxWebUiMode,
+        classicBounceLoopStopped
     ) {
         XboxBridge.getInjectionScript(
             clarityBoost = config.clarityBoostEnabled,
@@ -887,7 +1007,8 @@ fun CloudBrowserScreen(
             gpuLoadReduction = config.gpuLoadReductionEnabled,
             isCellular = isCellular,
             targetAzureEndpoint = currentServer.azureEndpoint,
-            bypassEnabled = isBypassModeActive
+            bypassEnabled = isBypassModeActive,
+            autoExitPreviewAllowed = !classicBounceLoopStopped
         )
     }
 
@@ -1167,10 +1288,15 @@ fun CloudBrowserScreen(
     }
 
     // Đồng bộ tức thì trạng thái Bộ xử lý tự động thoát Giao diện mới (Exit preview) với WebView đang chạy
-    LaunchedEffect(config.autoExitPreviewHandlerEnabled, config.xboxWebUiMode, classicBounceLoopStopped, webViewInstance) {
-        val effectiveAutoExit = config.autoExitPreviewHandlerEnabled &&
-            config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-            !classicBounceLoopStopped
+    LaunchedEffect(
+        config.autoExitPreviewHandlerEnabled,
+        config.xboxWebUiMode,
+        classicBounceLoopStopped,
+        streamUiState.isStreamConnected,
+        streamUiState.isGameActive,
+        webViewInstance
+    ) {
+        val effectiveAutoExit = computeEffectiveAutoExitJsAllowed("")
         if (!effectiveAutoExit) {
             exitPreviewArmedAtMs = 0L
             exitPreviewOptOutStartedAtMs = 0L
@@ -1393,10 +1519,15 @@ fun CloudBrowserScreen(
                         val curCfg = SettingsRepository.config.value
                         if (!curCfg.autoExitPreviewHandlerEnabled ||
                             curCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC ||
-                            classicBounceLoopStopped
+                            classicBounceLoopStopped ||
+                            isStreamActiveNow(curWebUrl)
                         ) {
                             exitPreviewArmedAtMs = 0L
                             exitPreviewOptOutStartedAtMs = 0L
+                            com.example.data.AppLogger.info(
+                                "WEB-UI",
+                                "Bridge exit-preview ($sig): SKIP (autoExit=${curCfg.autoExitPreviewHandlerEnabled} mode=${curCfg.xboxWebUiMode.name} stopped=$classicBounceLoopStopped stream=${isStreamActiveNow(curWebUrl)})"
+                            )
                             return@setExitPreviewSignalListener
                         }
 
@@ -1465,11 +1596,13 @@ fun CloudBrowserScreen(
 
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            val liveCfg = SettingsRepository.config.value
                             if (url != null &&
                                 exitPreviewOptOutStartedAtMs > 0L &&
-                                config.autoExitPreviewHandlerEnabled &&
-                                config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                                !classicBounceLoopStopped
+                                liveCfg.autoExitPreviewHandlerEnabled &&
+                                liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
+                                !classicBounceLoopStopped &&
+                                !isStreamActiveNow(url)
                             ) {
                                 val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
                                 val isMigrateStep = url.contains("/migrate", ignoreCase = true)
@@ -1487,10 +1620,11 @@ fun CloudBrowserScreen(
                                 streamController.onUrlChanged(it)
                                 handleMainFrameNavigation(it, "onPageStarted")
                             }
-                            // Luôn đồng bộ cấu hình vùng/máy chủ mới nhất (currentInjectionScript tự chống chạy trùng nhờ window.__cloudPlayInjected)
+                            // Luôn đồng bộ cấu hình vùng/máy chủ mới nhất và ghi đè lại cờ __autoExitPreviewEnabled từ live state (tránh DOCUMENT_START cũ bật lại)
                             if (XboxBridge.isTrustedHost(url)) {
                                 injectedForCurrentPage = true
                                 view?.evaluateJavascript(currentInjectionScript, null)
+                                syncAutoExitJsFlag(view, url.orEmpty())
                                 val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
                                 if (safeHp != lastLoggedScriptInjectedHostPath) {
                                     lastLoggedScriptInjectedHostPath = safeHp
@@ -1503,14 +1637,17 @@ fun CloudBrowserScreen(
                             if (suppressLoadingOverlayAfterExitPreview) {
                                 isPageLoading = false
                             }
-                            if (!injectedForCurrentPage && XboxBridge.isTrustedHost(url)) {
-                                injectedForCurrentPage = true
-                                view?.evaluateJavascript(currentInjectionScript, null)
-                                val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
-                                if (safeHp != lastLoggedScriptInjectedHostPath) {
-                                    lastLoggedScriptInjectedHostPath = safeHp
-                                    com.example.data.AppLogger.info("WEBVIEW", "Inject script (commit): $safeHp")
+                            if (XboxBridge.isTrustedHost(url)) {
+                                if (!injectedForCurrentPage) {
+                                    injectedForCurrentPage = true
+                                    view?.evaluateJavascript(currentInjectionScript, null)
+                                    val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
+                                    if (safeHp != lastLoggedScriptInjectedHostPath) {
+                                        lastLoggedScriptInjectedHostPath = safeHp
+                                        com.example.data.AppLogger.info("WEBVIEW", "Inject script (commit): $safeHp")
+                                    }
                                 }
+                                syncAutoExitJsFlag(view, url.orEmpty())
                             }
                         }
 
@@ -1518,18 +1655,21 @@ fun CloudBrowserScreen(
                             isPageLoading = false
                             suppressLoadingOverlayAfterExitPreview = false
                             bridge.updateCurrentUrl(url)
+                            if (XboxBridge.isTrustedHost(url)) {
+                                if (!injectedForCurrentPage) {
+                                    // Ensure hooks are active on finished page if not already injected at document start
+                                    injectedForCurrentPage = true
+                                    view?.evaluateJavascript(currentInjectionScript, null)
+                                    val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
+                                    if (safeHp != lastLoggedScriptInjectedHostPath) {
+                                        lastLoggedScriptInjectedHostPath = safeHp
+                                        com.example.data.AppLogger.info("WEBVIEW", "Inject script (finish): $safeHp")
+                                    }
+                                }
+                                syncAutoExitJsFlag(view, url.orEmpty())
+                            }
                             url?.let {
                                 handleMainFrameNavigation(it, "onPageFinished")
-                            }
-                            if (!injectedForCurrentPage && XboxBridge.isTrustedHost(url)) {
-                                // Ensure hooks are active on finished page if not already injected at document start
-                                injectedForCurrentPage = true
-                                view?.evaluateJavascript(currentInjectionScript, null)
-                                val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
-                                if (safeHp != lastLoggedScriptInjectedHostPath) {
-                                    lastLoggedScriptInjectedHostPath = safeHp
-                                    com.example.data.AppLogger.info("WEBVIEW", "Inject script (finish): $safeHp")
-                                }
                             }
                         }
 
@@ -1537,9 +1677,11 @@ fun CloudBrowserScreen(
                             val isMainFrame = request?.isForMainFrame == true
                             val targetUrl = request?.url?.toString()
                             if (isMainFrame && targetUrl != null) {
-                                val isClassicAutoExitActive = config.autoExitPreviewHandlerEnabled &&
-                                    config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                                    !classicBounceLoopStopped
+                                val liveCfg = SettingsRepository.config.value
+                                val isClassicAutoExitActive = liveCfg.autoExitPreviewHandlerEnabled &&
+                                    liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
+                                    !classicBounceLoopStopped &&
+                                    !isStreamActiveNow(targetUrl)
                                 if (exitPreviewOptOutStartedAtMs > 0L && isClassicAutoExitActive) {
                                     val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
                                     val isMigrateStep = targetUrl.contains("/migrate", ignoreCase = true)
@@ -1555,9 +1697,11 @@ fun CloudBrowserScreen(
                                     val nextPath = nextUri?.path?.trimEnd('/') ?: ""
                                     val isBareClassicRoot = (nextHost == "www.xbox.com" || nextHost == "xbox.com") &&
                                         (nextPath.equals("/play", ignoreCase = true) || Regex("^/[a-zA-Z]{2}-[a-zA-Z]{2}/play$", RegexOption.IGNORE_CASE).matches(nextPath))
-                                    if (prevHost == "play.xbox.com" && isBareClassicRoot) {
+                                    val directClassicGameUrl = if (prevHost == "play.xbox.com" && isBareClassicRoot) {
+                                        resolveActiveSessionGameClassicUrl()
+                                    } else null
+                                    if (directClassicGameUrl != null) {
                                         applyClassicPreviewOptOutCookies()
-                                        val directClassicGameUrl = resolveTargetGameClassicUrl()
                                         val gameKey = resolveBounceGameIdentity(
                                             listOf(directClassicGameUrl, exitPreviewSavedGameUrl, lastVisitedGameUrl, currentMainFrameUrl, initialUrl)
                                         )
@@ -1567,15 +1711,21 @@ fun CloudBrowserScreen(
                                             classicBounceLoopStopped = false
                                             isClassicBounceBannerDismissed = false
                                         }
+                                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
                                         isAwaitingOrOnClassicSurface = true
-                                        lastClassicSwitchElapsedMs = android.os.SystemClock.elapsedRealtime()
+                                        classicSwitchAwaitingClassicStart = true
+                                        classicSwitchInitiatedElapsedMs = nowElapsed
+                                        lastClassicSwitchElapsedMs = nowElapsed
                                         exitPreviewArmedAtMs = 0L
                                         exitPreviewOptOutStartedAtMs = 0L
                                         exitPreviewSavedGameUrl = ""
                                         exitPreviewSavedGameTitle = ""
                                         pendingAppNavReason = "redirect-game-classic"
                                         lastXboxUrl = directClassicGameUrl
-                                        currentMainFrameUrl = directClassicGameUrl
+                                        com.example.data.AppLogger.info(
+                                            "WEB-UI",
+                                            "Redirect bare Classic /play -> active game: ${com.example.data.AppLogger.safeUrlHostPath(directClassicGameUrl)}"
+                                        )
                                         view?.loadUrl(directClassicGameUrl)
                                         return true
                                     }
@@ -1594,11 +1744,13 @@ fun CloudBrowserScreen(
 
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
+                            val liveCfg = SettingsRepository.config.value
                             if (url != null &&
                                 exitPreviewOptOutStartedAtMs > 0L &&
-                                config.autoExitPreviewHandlerEnabled &&
-                                config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                                !classicBounceLoopStopped
+                                liveCfg.autoExitPreviewHandlerEnabled &&
+                                liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
+                                !classicBounceLoopStopped &&
+                                !isStreamActiveNow(url)
                             ) {
                                 val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
                                 val isMigrateStep = url.contains("/migrate", ignoreCase = true)
@@ -1739,21 +1891,34 @@ fun CloudBrowserScreen(
                         }
                     }
 
-                    if (config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC) {
+                    val initCfg = SettingsRepository.config.value
+                    val initLocale = initCfg.getEffectiveLocale()
+                    if (initCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC && initCfg.autoExitPreviewHandlerEnabled) {
                         applyClassicPreviewOptOutCookies()
                     }
-                    val formattedInitialUrl = SettingsRepository.formatXboxUrlWithLocale(activeSessionInitialUrl, effectiveLocale)
+                    val formattedInitialUrl = SettingsRepository.formatXboxUrlWithLocale(
+                        activeSessionInitialUrl,
+                        initLocale,
+                        initCfg.xboxWebUiMode
+                    )
+                    val initHost = try { android.net.Uri.parse(formattedInitialUrl).host?.lowercase() } catch (_: Exception) { null }
+                    if (initCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
+                        (initHost == "www.xbox.com" || initHost == "xbox.com")
+                    ) {
+                        isAwaitingOrOnClassicSurface = true
+                        lastClassicSwitchElapsedMs = android.os.SystemClock.elapsedRealtime()
+                    }
                     val customHeaders = mapOf(
-                        "Accept-Language" to "$effectiveLocale,en;q=0.9",
+                        "Accept-Language" to "$initLocale,en;q=0.9",
                         "X-Edge-Shopping-Flag" to "0"
                     )
-                    val initUaMode = if (config.forceDesktopUserAgent) "desktop" else "mobile"
+                    val initUaMode = if (initCfg.forceDesktopUserAgent) "desktop" else "mobile"
                     if (pendingAppNavReason == null) {
-                        pendingAppNavReason = "init(${com.example.data.AppLogger.safeUrlHostPath(activeSessionInitialUrl)} mode=${config.xboxWebUiMode.name} ua=$initUaMode)"
+                        pendingAppNavReason = "init(${com.example.data.AppLogger.safeUrlHostPath(activeSessionInitialUrl)} mode=${initCfg.xboxWebUiMode.name} ua=$initUaMode)"
                     }
                     com.example.data.AppLogger.info(
                         "WEB-UI",
-                        "Init WebView (#$webViewSessionKey): ${com.example.data.AppLogger.safeUrlHostPath(formattedInitialUrl)} mode=${config.xboxWebUiMode.name} ua=$initUaMode mkt=$effectiveLocale"
+                        "Init WebView (#$webViewSessionKey): ${com.example.data.AppLogger.safeUrlHostPath(formattedInitialUrl)} mode=${initCfg.xboxWebUiMode.name} autoExit=${initCfg.autoExitPreviewHandlerEnabled} ua=$initUaMode mkt=$initLocale"
                     )
                     VpnManager.ensureWebViewProxyCleanIfNotProxyEngine()
                     loadUrl(formattedInitialUrl, customHeaders)
@@ -1887,8 +2052,9 @@ fun CloudBrowserScreen(
             onRetryClassic = {
                 isClassicBounceBannerDismissed = true
                 classicBounceLoopStopped = false
+                classicAutoRetryUsedThisSession = true
                 consecutiveClassicBounceCount = 1
-                com.example.data.AppLogger.info("WEB-UI", "Banner: manual retry Classic")
+                com.example.data.AppLogger.info("WEB-UI", "Auto-switch Classic: MANUAL_RETRY (src=banner-retry)")
                 switchWebViewToClassicUi("banner-retry")
             },
             onContinueNewUi = {

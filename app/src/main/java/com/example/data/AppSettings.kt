@@ -1357,18 +1357,7 @@ object SettingsRepository {
     ): String {
         if (!url.contains("xbox.com", ignoreCase = true)) return url
 
-        val isSpecificGameOrLaunchUrl = url.contains("/play/games/", ignoreCase = true) ||
-            url.contains("/play/launch/", ignoreCase = true) ||
-            url.contains("/products/", ignoreCase = true) ||
-            url.contains("/games/", ignoreCase = true) ||
-            url.contains("/launch/", ignoreCase = true)
-
-        // Luôn ưu tiên Giao diện cũ cho mọi đường dẫn vào từng game để không bị văng ngược sang play.xbox.com
-        val effectiveUiMode = if (isSpecificGameOrLaunchUrl) {
-            XboxWebUiMode.CLASSIC
-        } else {
-            uiMode
-        }
+        val effectiveUiMode = uiMode
 
         // Nếu đang ở chế độ Giao diện cũ (CLASSIC) mà URL là play.xbox.com, chuyển về www.xbox.com/<locale>/play...
         val playSubdomainPattern = Regex("""https?://play\.xbox\.com(?:/([a-zA-Z]{2}-[a-zA-Z]{2}))?(/.*)?""", RegexOption.IGNORE_CASE)
