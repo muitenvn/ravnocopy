@@ -101,6 +101,7 @@ internal fun GamepadNodePopover(
     customButtonDef: CustomGamepadButtonDef?,
     abxySplitMode: Boolean,
     dpadSplitMode: Boolean,
+    onSelectPreset: (GamepadLayoutPreset) -> Unit = { SettingsRepository.updateGamepadLayoutPreset(it) },
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onHapticChange: (GamepadHapticLevel) -> Unit,
@@ -247,6 +248,7 @@ internal fun GamepadNodePopover(
                         gameDisplayName = gameDisplayName,
                         activeAutoProfile = activeAutoProfile,
                         showMoreOptions = showMoreOptions,
+                        onSelectPreset = onSelectPreset,
                         onEnterEditMode = onEnterEditMode,
                         onUseGlobalLayout = onUseGlobalLayout,
                         onRequestResetToAuto = { showResetToAutoConfirm = true },
@@ -364,6 +366,7 @@ private fun GlobalPopoverBody(
     gameDisplayName: String?,
     activeAutoProfile: ResolvedAutoGamepadProfile?,
     showMoreOptions: Boolean,
+    onSelectPreset: (GamepadLayoutPreset) -> Unit,
     onEnterEditMode: () -> Unit,
     onUseGlobalLayout: () -> Unit,
     onRequestResetToAuto: () -> Unit,
@@ -578,7 +581,7 @@ private fun GlobalPopoverBody(
             options = row1Presets.map { localizedPresetShortLabel(it) },
             selectedIndex = row1Presets.indexOf(config.gamepadLayoutPreset),
             onSelect = { idx ->
-                row1Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
+                row1Presets.getOrNull(idx)?.let { onSelectPreset(it) }
             },
             bgColor = PopupColors.Surface2,
             minButtonHeight = 28.dp,
@@ -588,7 +591,7 @@ private fun GlobalPopoverBody(
             options = row2Presets.map { localizedPresetShortLabel(it) },
             selectedIndex = row2Presets.indexOf(config.gamepadLayoutPreset),
             onSelect = { idx ->
-                row2Presets.getOrNull(idx)?.let { SettingsRepository.updateGamepadLayoutPreset(it) }
+                row2Presets.getOrNull(idx)?.let { onSelectPreset(it) }
             },
             bgColor = PopupColors.Surface2,
             minButtonHeight = 28.dp,

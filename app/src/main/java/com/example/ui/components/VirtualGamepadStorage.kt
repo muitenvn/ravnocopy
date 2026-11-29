@@ -189,8 +189,8 @@ internal fun serializeControlOffsetValues(map: Map<String, ControlOffsetValue>):
 internal fun serializeControlRatioOffsets(map: Map<String, Pair<Float, Float>>): String {
     val converted = map.mapValues { (_, pair) ->
         ControlOffsetValue(
-            x = pair.first.coerceIn(-0.45f, 0.45f),
-            y = pair.second.coerceIn(-0.45f, 0.45f),
+            x = pair.first.coerceIn(-0.80f, 0.80f),
+            y = pair.second.coerceIn(-0.80f, 0.80f),
             isRatio = true
         )
     }

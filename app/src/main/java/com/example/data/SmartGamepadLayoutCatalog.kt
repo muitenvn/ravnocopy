@@ -130,7 +130,7 @@ object SmartGamepadLayoutCatalog {
     private const val MAX_SCALE = 1.80f
     private const val MIN_OPACITY = 0.25f
     private const val MAX_OPACITY = 1.00f
-    private const val MAX_OFFSET_RATIO = 0.42f
+    private const val MAX_OFFSET_RATIO = 0.80f
     private const val MIN_MAJOR_NODE_DISTANCE = 0.065f
 
     private val STANDARD_NODE_IDS = setOf(
@@ -186,10 +186,10 @@ object SmartGamepadLayoutCatalog {
         "dpad_right" to (0.31f to 0.80f),
         "right_stick" to (0.74f to 0.80f),
         "abxy" to (0.89f to 0.78f),
-        "btn_y" to (0.89f to 0.70f),
-        "btn_a" to (0.89f to 0.86f),
-        "btn_x" to (0.84f to 0.78f),
-        "btn_b" to (0.94f to 0.78f),
+        "btn_y" to (0.89f to 0.66f),
+        "btn_a" to (0.89f to 0.90f),
+        "btn_x" to (0.83f to 0.78f),
+        "btn_b" to (0.95f to 0.78f),
         "custom_1" to (0.50f to 0.50f),
         "custom_2" to (0.50f to 0.50f),
         "custom_3" to (0.50f to 0.50f),
@@ -378,10 +378,26 @@ object SmartGamepadLayoutCatalog {
         return DetectedGameGenre.STANDARD
     }
 
+    fun buildProfileForPreset(
+        preset: GamepadLayoutPreset,
+        title: String = ""
+    ): ResolvedAutoGamepadProfile {
+        val genre = when (preset) {
+            GamepadLayoutPreset.FPS_PRO -> DetectedGameGenre.FPS
+            GamepadLayoutPreset.RACING -> DetectedGameGenre.RACING
+            GamepadLayoutPreset.FIGHTING -> DetectedGameGenre.FIGHTING
+            GamepadLayoutPreset.SPORTS -> DetectedGameGenre.SPORTS
+            GamepadLayoutPreset.COMPACT -> DetectedGameGenre.RPG_STRATEGY
+            GamepadLayoutPreset.STANDARD -> DetectedGameGenre.STANDARD
+        }
+        return buildDefaultGenreProfile(genre, title)
+    }
+
     /**
-     * Bố cục mặc định v2 thật sự khác biệt cho từng thể loại:
-     * mỗi thể loại (trừ STANDARD) đều khác về vị trí (tỉ lệ màn hình), kích thước, độ mờ,
-     * hành vi bấm, tách cụm hoặc nút phím tắt.
+     * Bố cục công thái học chuẩn Xbox Cloud Gaming TAK & game di động cho từng thể loại:
+     * - Tách cụm A/B/X/Y theo vòng cung ngón cái hoặc lưới 6 nút Arcade để giữa màn hình trống thoáng.
+     * - Dời vị trí thật (tỉ lệ màn hình 0..1) của Ga/Phanh/Bắn/Ngắm/D-Pad/Cần phụ.
+     * - Ẩn nút phụ ít dùng (không bao giờ ẩn Menu/View/Guide/Cần trái).
      */
     fun buildDefaultGenreProfile(
         genre: DetectedGameGenre,
@@ -395,47 +411,63 @@ object SmartGamepadLayoutCatalog {
                 matchedTitle = title,
                 schemaVersion = 2,
                 offsets = mapOf(
-                    "btn_lt" to (-0.01f to 0.24f),
-                    "btn_rt" to (0.01f to 0.24f),
-                    "btn_lb" to (-0.02f to 0.04f),
-                    "btn_rb" to (0.02f to 0.04f),
-                    "right_stick" to (-0.04f to -0.06f),
-                    "dpad" to (0.02f to -0.04f),
-                    "custom_1" to (0.26f to 0.02f)
+                    // Hai cò Ngắm (LT) & Bắn (RT) thuận ngón trỏ (claw 3-4 ngón)
+                    "btn_lt" to (0.01f to 0.15f),
+                    "btn_rt" to (-0.01f to 0.15f),
+                    "btn_lb" to (0.03f to 0.06f),
+                    "btn_rb" to (-0.04f to 0.06f),
+                    // Mở rộng vùng xoay tâm ngắm (R) thoáng không bị đè
+                    "right_stick" to (-0.02f to -0.05f),
+                    "dpad" to (-0.02f to 0.04f),
+                    // Tách A/B/X/Y thành vòng cung dọc mép phải quanh Cần ngắm
+                    "btn_a" to (0.03f to -0.05f),
+                    "btn_b" to (-0.02f to -0.10f),
+                    "btn_x" to (0.06f to -0.26f),
+                    "btn_y" to (-0.08f to -0.22f),
+                    // Nút tổ hợp Ngắm+Bắn gọn ngay trên Cần phải cho người chơi 2 ngón
+                    "custom_1" to (0.22f to 0.02f)
                 ),
                 portraitOffsets = mapOf(
-                    "btn_lt" to (0.00f to 0.14f),
-                    "btn_rt" to (0.00f to 0.14f),
-                    "right_stick" to (-0.02f to -0.03f),
-                    "custom_1" to (0.22f to 0.08f)
+                    "btn_lt" to (0.01f to 0.10f),
+                    "btn_rt" to (-0.01f to 0.10f),
+                    "right_stick" to (-0.03f to -0.04f),
+                    "btn_a" to (0.02f to -0.03f),
+                    "btn_b" to (-0.02f to -0.08f),
+                    "btn_x" to (0.04f to -0.16f),
+                    "btn_y" to (-0.06f to -0.14f),
+                    "custom_1" to (0.20f to 0.06f)
                 ),
                 scales = mapOf(
-                    "btn_lt" to 1.32f,
-                    "btn_rt" to 1.36f,
-                    "right_stick" to 1.22f,
-                    "left_stick" to 1.06f,
-                    "dpad" to 0.82f,
-                    "abxy" to 0.94f,
-                    "btn_l3" to 1.08f,
-                    "btn_r3" to 1.12f,
-                    "custom_1" to 0.92f
+                    "btn_lt" to 1.28f,
+                    "btn_rt" to 1.34f,
+                    "right_stick" to 1.18f,
+                    "left_stick" to 1.12f,
+                    "dpad" to 0.78f,
+                    "btn_a" to 1.10f,
+                    "btn_b" to 1.04f,
+                    "btn_x" to 1.00f,
+                    "btn_y" to 0.94f,
+                    "btn_lb" to 0.94f,
+                    "btn_rb" to 0.94f,
+                    "btn_r3" to 1.08f,
+                    "custom_1" to 0.96f
                 ),
                 opacities = mapOf(
-                    "dpad" to 0.68f,
+                    "dpad" to 0.62f,
                     "btn_view" to 0.72f,
                     "btn_menu" to 0.72f
                 ),
+                hiddenButtons = setOf("btn_l3"),
+                abxySplit = true,
                 behaviors = mapOf(
-                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.18f, heightScale = 1.12f),
-                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.22f, heightScale = 1.16f),
-                    "btn_l3" to GamepadButtonBehavior(pressMode = GamepadButtonPressMode.TOGGLE_HOLD)
+                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.18f, heightScale = 1.16f),
+                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.20f, heightScale = 1.20f)
                 ),
-                toggleButtons = setOf("btn_l3"),
                 customButtons = listOf(
                     CustomGamepadButtonDef(
                         id = "custom_1",
                         isRound = false,
-                        targetButtons = setOf(4, 5) // LB + RB kỹ năng / chiến thuật nhanh
+                        targetButtons = setOf(6, 7) // LT + RT Ngắm & Bắn nhanh
                     )
                 )
             )
@@ -447,44 +479,63 @@ object SmartGamepadLayoutCatalog {
                 matchedTitle = title,
                 schemaVersion = 2,
                 offsets = mapOf(
-                    "btn_lt" to (0.03f to 0.26f),
-                    "btn_rt" to (-0.03f to 0.26f),
-                    "left_stick" to (0.02f to -0.02f),
-                    "abxy" to (0.00f to -0.04f),
-                    // Giữ cần phải để xoay camera nhưng thu nhỏ và dời gọn vào trong
-                    "right_stick" to (-0.06f to 0.03f),
-                    "dpad" to (0.03f to 0.02f)
+                    // Trái: Cần lái to ở dưới-trái, Phanh (LT) dạng bàn đạp ngay phía trên mép trái
+                    "btn_lt" to (0.01f to 0.34f),
+                    "btn_lb" to (-0.09f to 0.00f),
+                    "dpad" to (-0.07f to -0.60f),
+                    // Phải: Ga (RT) bàn đạp dọc lớn tại góc dưới-phải đúng điểm nghỉ ngón cái
+                    "btn_rt" to (0.00f to 0.69f),
+                    "btn_rb" to (0.09f to 0.00f),
+                    // Tách A/B/X/Y hình quạt ôm quanh chân ga (Nitro, Phanh tay, Sang số, Góc nhìn)
+                    "btn_a" to (-0.12f to -0.06f),
+                    "btn_b" to (-0.14f to -0.14f),
+                    "btn_x" to (0.03f to -0.32f),
+                    "btn_y" to (0.04f to -0.36f),
+                    // Giữ cần phải xoay camera nhưng thu nhỏ và dời gọn lên góc trên-phải
+                    "right_stick" to (-0.02f to -0.58f)
                 ),
                 portraitOffsets = mapOf(
-                    "btn_lt" to (0.02f to 0.16f),
-                    "btn_rt" to (-0.02f to 0.16f),
-                    "right_stick" to (-0.04f to 0.02f)
+                    "btn_lt" to (0.01f to 0.24f),
+                    "btn_rt" to (0.00f to 0.56f),
+                    "btn_a" to (-0.14f to -0.04f),
+                    "btn_b" to (-0.16f to -0.11f),
+                    "btn_x" to (0.02f to -0.22f),
+                    "btn_y" to (0.02f to -0.24f),
+                    "dpad" to (-0.06f to -0.38f),
+                    "right_stick" to (-0.03f to -0.38f)
                 ),
                 scales = mapOf(
-                    "btn_lt" to 1.42f,
-                    "btn_rt" to 1.48f,
+                    "btn_lt" to 1.28f,
+                    "btn_rt" to 1.38f,
                     "left_stick" to 1.22f,
-                    "right_stick" to 0.72f,
-                    "abxy" to 0.84f,
-                    "dpad" to 0.80f,
-                    "btn_lb" to 0.90f,
-                    "btn_rb" to 0.90f
+                    "right_stick" to 0.66f,
+                    "btn_a" to 1.16f,
+                    "btn_b" to 1.10f,
+                    "btn_x" to 0.98f,
+                    "btn_y" to 0.90f,
+                    "dpad" to 0.72f,
+                    "btn_lb" to 0.84f,
+                    "btn_rb" to 0.84f
                 ),
                 opacities = mapOf(
-                    "right_stick" to 0.62f,
-                    "dpad" to 0.65f
+                    "right_stick" to 0.55f,
+                    "dpad" to 0.55f,
+                    "btn_lb" to 0.68f,
+                    "btn_rb" to 0.68f,
+                    "btn_y" to 0.78f
                 ),
                 hiddenButtons = setOf("btn_l3", "btn_r3"),
+                abxySplit = true,
                 behaviors = mapOf(
                     "btn_lt" to GamepadButtonBehavior(
                         analogSwipe = true,
-                        widthScale = 1.15f,
+                        widthScale = 1.12f,
                         heightScale = 1.38f
                     ),
                     "btn_rt" to GamepadButtonBehavior(
                         analogSwipe = true,
                         widthScale = 1.15f,
-                        heightScale = 1.42f
+                        heightScale = 1.48f
                     )
                 ),
                 analogSwipeTriggers = true
@@ -497,42 +548,54 @@ object SmartGamepadLayoutCatalog {
                 matchedTitle = title,
                 schemaVersion = 2,
                 offsets = mapOf(
-                    "dpad" to (-0.05f to -0.06f),
-                    "left_stick" to (-0.02f to 0.04f),
-                    "right_stick" to (-0.06f to 0.04f),
-                    "btn_x" to (-0.02f to -0.07f),
-                    "btn_y" to (0.03f to -0.01f),
-                    "btn_a" to (-0.05f to 0.01f),
-                    "btn_b" to (0.01f to 0.04f),
-                    "btn_lb" to (-0.02f to 0.14f),
-                    "btn_rb" to (0.02f to 0.14f),
-                    "custom_1" to (0.26f to -0.02f)
+                    // Trái: D-Pad phóng to dời ra góc dưới-trái làm điều hướng chính; Cần trái thu gọn dời lên trên
+                    "dpad" to (-0.14f to -0.04f),
+                    "left_stick" to (0.02f to -0.50f),
+                    // Phải: Lưới 6 nút máy thùng Arcade (Hàng trên: X-Y-RB, Hàng dưới: A-B-RT)
+                    "btn_x" to (-0.11f to -0.14f),
+                    "btn_y" to (-0.07f to -0.02f),
+                    "btn_rb" to (0.09f to 0.55f),
+                    "btn_a" to (-0.17f to -0.06f),
+                    "btn_b" to (-0.13f to 0.06f),
+                    "btn_rt" to (0.00f to 0.75f),
+                    // 1 nút tổ hợp Tuyệt chiêu / Vật (X+Y) gọn ngay trên lưới 6 nút
+                    "custom_1" to (0.37f to -0.06f)
                 ),
                 portraitOffsets = mapOf(
-                    "dpad" to (-0.02f to -0.03f),
-                    "right_stick" to (-0.04f to 0.02f),
-                    "btn_lb" to (0.00f to 0.08f),
-                    "btn_rb" to (0.00f to 0.08f),
-                    "custom_1" to (0.22f to 0.06f)
+                    "dpad" to (-0.12f to -0.02f),
+                    "left_stick" to (0.02f to -0.34f),
+                    "btn_x" to (-0.12f to -0.10f),
+                    "btn_y" to (-0.06f to -0.02f),
+                    "btn_rb" to (0.08f to 0.44f),
+                    "btn_a" to (-0.16f to -0.04f),
+                    "btn_b" to (-0.12f to 0.04f),
+                    "btn_rt" to (0.00f to 0.62f),
+                    "custom_1" to (0.32f to -0.02f)
                 ),
                 scales = mapOf(
-                    "dpad" to 1.32f,
-                    "btn_a" to 1.20f,
-                    "btn_b" to 1.20f,
-                    "btn_x" to 1.22f,
-                    "btn_y" to 1.22f,
-                    "left_stick" to 0.76f,
-                    "right_stick" to 0.72f,
-                    "btn_lb" to 1.12f,
-                    "btn_rb" to 1.12f,
-                    "custom_1" to 1.04f
+                    "dpad" to 1.34f,
+                    "btn_x" to 1.16f,
+                    "btn_y" to 1.16f,
+                    "btn_a" to 1.16f,
+                    "btn_b" to 1.16f,
+                    "btn_rb" to 1.14f,
+                    "btn_rt" to 1.14f,
+                    "left_stick" to 0.68f,
+                    "btn_lt" to 0.86f,
+                    "btn_lb" to 0.86f,
+                    "custom_1" to 1.00f
                 ),
                 opacities = mapOf(
-                    "left_stick" to 0.65f,
-                    "right_stick" to 0.60f
+                    "left_stick" to 0.52f,
+                    "btn_lt" to 0.68f,
+                    "btn_lb" to 0.68f
                 ),
-                hiddenButtons = setOf("btn_l3", "btn_r3"),
+                hiddenButtons = setOf("btn_l3", "btn_r3", "right_stick"),
                 abxySplit = true,
+                behaviors = mapOf(
+                    "btn_rb" to GamepadButtonBehavior(widthScale = 0.92f, heightScale = 1.15f),
+                    "btn_rt" to GamepadButtonBehavior(widthScale = 0.92f, heightScale = 1.15f)
+                ),
                 customButtons = listOf(
                     CustomGamepadButtonDef(
                         id = "custom_1",
@@ -549,37 +612,51 @@ object SmartGamepadLayoutCatalog {
                 matchedTitle = title,
                 schemaVersion = 2,
                 offsets = mapOf(
-                    "btn_rt" to (0.00f to 0.22f),
-                    "btn_rb" to (0.02f to 0.10f),
-                    "btn_lb" to (-0.02f to 0.10f),
-                    "btn_lt" to (0.00f to 0.18f),
-                    "left_stick" to (0.01f to -0.03f),
-                    "abxy" to (-0.01f to -0.04f)
+                    // Trái: Cần trái mượt rê bóng, LT che chắn bên trên, D-Pad chiến thuật dời gọn lên góc trên
+                    "btn_lt" to (0.01f to 0.20f),
+                    "btn_lb" to (-0.09f to 0.00f),
+                    "dpad" to (-0.07f to -0.60f),
+                    // Phải: Chạy nước rút (RT) góc dưới-phải + cụm chuyền/sút A/B/X/Y tách hình quạt EA FC Mobile
+                    "btn_rt" to (0.00f to 0.69f),
+                    "btn_rb" to (0.09f to 0.00f),
+                    "btn_a" to (-0.11f to -0.04f),
+                    "btn_b" to (-0.14f to -0.14f),
+                    "btn_x" to (0.05f to -0.32f),
+                    "btn_y" to (0.04f to -0.38f),
+                    "right_stick" to (-0.06f to -0.14f)
                 ),
                 portraitOffsets = mapOf(
-                    "btn_rt" to (0.00f to 0.13f),
-                    "btn_lt" to (0.00f to 0.11f),
-                    "btn_rb" to (0.01f to 0.06f),
-                    "btn_lb" to (-0.01f to 0.06f)
+                    "btn_lt" to (0.01f to 0.14f),
+                    "btn_rt" to (0.00f to 0.56f),
+                    "btn_a" to (-0.13f to -0.03f),
+                    "btn_b" to (-0.15f to -0.10f),
+                    "btn_x" to (0.04f to -0.20f),
+                    "btn_y" to (0.03f to -0.24f),
+                    "dpad" to (-0.06f to -0.38f),
+                    "right_stick" to (-0.05f to -0.10f)
                 ),
                 scales = mapOf(
                     "left_stick" to 1.18f,
-                    "abxy" to 1.16f,
-                    "btn_rt" to 1.24f,
-                    "btn_lt" to 1.14f,
-                    "btn_rb" to 1.12f,
-                    "btn_lb" to 1.12f,
-                    "dpad" to 0.86f,
-                    "right_stick" to 0.90f
+                    "btn_rt" to 1.28f,
+                    "btn_lt" to 1.12f,
+                    "btn_a" to 1.16f,
+                    "btn_b" to 1.16f,
+                    "btn_x" to 1.04f,
+                    "btn_y" to 1.00f,
+                    "btn_rb" to 0.94f,
+                    "btn_lb" to 0.94f,
+                    "dpad" to 0.74f,
+                    "right_stick" to 0.82f
                 ),
                 opacities = mapOf(
-                    "dpad" to 0.72f,
-                    "btn_l3" to 0.70f,
-                    "btn_r3" to 0.70f
+                    "dpad" to 0.56f,
+                    "right_stick" to 0.72f
                 ),
+                hiddenButtons = setOf("btn_l3", "btn_r3"),
+                abxySplit = true,
                 behaviors = mapOf(
-                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.20f, heightScale = 1.12f),
-                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.12f)
+                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.08f, heightScale = 1.32f),
+                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.10f)
                 )
             )
 
@@ -590,39 +667,38 @@ object SmartGamepadLayoutCatalog {
                 matchedTitle = title,
                 schemaVersion = 2,
                 offsets = mapOf(
-                    "left_stick" to (-0.02f to 0.03f),
-                    "abxy" to (0.02f to 0.03f),
+                    "left_stick" to (-0.03f to 0.05f),
+                    "abxy" to (0.03f to 0.05f),
                     "right_stick" to (0.03f to 0.04f),
-                    "dpad" to (-0.02f to -0.02f),
-                    "btn_view" to (-0.03f to 0.04f),
-                    "btn_menu" to (0.03f to 0.04f)
+                    "dpad" to (-0.03f to 0.04f),
+                    "btn_view" to (-0.03f to 0.02f),
+                    "btn_menu" to (0.03f to 0.02f)
                 ),
                 portraitOffsets = mapOf(
-                    "btn_view" to (-0.02f to 0.03f),
-                    "btn_menu" to (0.02f to 0.03f)
+                    "left_stick" to (-0.02f to 0.03f),
+                    "abxy" to (0.02f to 0.03f),
+                    "btn_view" to (-0.02f to 0.02f),
+                    "btn_menu" to (0.02f to 0.02f)
                 ),
                 scales = mapOf(
-                    "left_stick" to 0.90f,
-                    "right_stick" to 0.86f,
-                    "abxy" to 0.92f,
-                    "dpad" to 1.08f,
-                    "btn_lt" to 0.86f,
-                    "btn_rt" to 0.86f,
-                    "btn_lb" to 0.92f,
-                    "btn_rb" to 0.92f,
-                    "btn_view" to 1.10f,
-                    "btn_menu" to 1.10f
+                    "left_stick" to 0.86f,
+                    "right_stick" to 0.82f,
+                    "abxy" to 0.88f,
+                    "dpad" to 0.92f,
+                    "btn_lt" to 0.84f,
+                    "btn_rt" to 0.84f,
+                    "btn_lb" to 0.88f,
+                    "btn_rb" to 0.88f,
+                    "btn_view" to 1.04f,
+                    "btn_menu" to 1.04f
                 ),
                 opacities = mapOf(
-                    "btn_lt" to 0.72f,
-                    "btn_rt" to 0.72f,
-                    "right_stick" to 0.74f
+                    "btn_lt" to 0.68f,
+                    "btn_rt" to 0.68f,
+                    "right_stick" to 0.70f,
+                    "dpad" to 0.74f
                 ),
-                hiddenButtons = setOf("btn_r3"),
-                behaviors = mapOf(
-                    "btn_l3" to GamepadButtonBehavior(pressMode = GamepadButtonPressMode.TOGGLE_HOLD)
-                ),
-                toggleButtons = setOf("btn_l3")
+                hiddenButtons = setOf("btn_l3", "btn_r3")
             )
 
             DetectedGameGenre.STANDARD -> ResolvedAutoGamepadProfile(
@@ -853,7 +929,11 @@ object SmartGamepadLayoutCatalog {
         )
 
         return if (!hasV2RichData && genre != DetectedGameGenre.STANDARD) {
-            mergeWithV2GenreBaseline(parsed)
+            if (source == AutoLayoutSource.GENRE_AUTO) {
+                buildDefaultGenreProfile(genre, title)
+            } else {
+                mergeWithV2GenreBaseline(parsed)
+            }
         } else {
             parsed
         }

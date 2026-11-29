@@ -187,7 +187,30 @@ fun VirtualGamepadOverlay(
             activeAutoProfile?.toPerGameSeed(forPortrait = usingPortraitAutoSeed)
         } else null
     }
-    val activeLayer = perGameLayout ?: autoSeed
+    val legacyPresetSeed = remember(
+        config.gamepadLayoutMode,
+        config.gamepadLayoutPreset,
+        config.gamepadCustomOffsets,
+        config.gamepadButtonScales,
+        config.gamepadHiddenButtons,
+        config.gamepadAbxySplitMode,
+        perGameLayout,
+        isPortraitViewport
+    ) {
+        val noCustomGlobal = config.gamepadCustomOffsets.isBlank() &&
+            config.gamepadButtonScales.isBlank() &&
+            config.gamepadHiddenButtons.isBlank() &&
+            !config.gamepadAbxySplitMode
+        if (config.gamepadLayoutMode != GamepadLayoutMode.AUTO_BY_GAME &&
+            perGameLayout == null &&
+            config.gamepadLayoutPreset != GamepadLayoutPreset.STANDARD &&
+            noCustomGlobal
+        ) {
+            SmartGamepadLayoutCatalog.buildProfileForPreset(config.gamepadLayoutPreset)
+                .toPerGameSeed(forPortrait = isPortraitViewport)
+        } else null
+    }
+    val activeLayer = perGameLayout ?: autoSeed ?: legacyPresetSeed
 
     val effectiveOffsetsRaw = activeLayer?.offsets ?: config.gamepadCustomOffsets
     val effectiveScalesRaw = activeLayer?.scales ?: config.gamepadButtonScales
@@ -609,10 +632,10 @@ fun VirtualGamepadOverlay(
         val h = rootSizePx.height
         if (rawVal.isRatio) {
             if (w <= 0 || h <= 0) return 0f to 0f
-            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.58f else 1.0f
-            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.70f else 1.0f
-            val pxX = (rawVal.x * dampenX * w.toFloat()).coerceIn(-w * 0.45f, w * 0.45f)
-            val pxY = (rawVal.y * dampenY * h.toFloat()).coerceIn(-h * 0.45f, h * 0.45f)
+            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.72f else 1.0f
+            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.80f else 1.0f
+            val pxX = (rawVal.x * dampenX * w.toFloat()).coerceIn(-w * 0.85f, w * 0.85f)
+            val pxY = (rawVal.y * dampenY * h.toFloat()).coerceIn(-h * 0.85f, h * 0.85f)
             return pxX to pxY
         }
         return if (w > 0 && h > 0) {
@@ -627,8 +650,8 @@ fun VirtualGamepadOverlay(
         val w = rootSizePx.width
         val h = rootSizePx.height
         if (cur != null && cur.isRatio && w > 0 && h > 0) {
-            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.58f else 1.0f
-            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.70f else 1.0f
+            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.72f else 1.0f
+            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.80f else 1.0f
             val nextX = (cur.x + dxPx / (w.toFloat() * dampenX)).coerceIn(-0.80f, 0.80f)
             val nextY = (cur.y + dyPx / (h.toFloat() * dampenY)).coerceIn(-0.80f, 0.80f)
             customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true)
@@ -1537,6 +1560,14 @@ fun VirtualGamepadOverlay(
                         customButtonDef = activeCustomDef,
                         abxySplitMode = abxySplitMode,
                         dpadSplitMode = dpadSplitMode,
+                        onSelectPreset = { preset ->
+                            vibrate()
+                            SettingsRepository.updateGamepadLayoutPreset(
+                                preset = preset,
+                                gameKey = normGameKey.ifEmpty { null },
+                                forPortrait = isPortraitViewport
+                            )
+                        },
                         onScaleChange = { setButtonScale(popNodeId, it) },
                         onOpacityChange = { setButtonOpacity(popNodeId, it) },
                         onHapticChange = {

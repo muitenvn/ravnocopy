@@ -62,13 +62,14 @@ PRIORITY_COUNTRY_WEIGHTS: Dict[str, int] = {
 }
 
 COUNTRY_QUOTAS: Dict[str, int] = {
-    "JP": 24,
-    "KR": 16,
-    "US": 14,
+    "JP": 36,
+    "KR": 24,
+    "US": 24,
 }
-OTHER_COUNTRIES_QUOTA = 10
+OTHER_COUNTRIES_QUOTA = 28
 MAX_PER_SUBNET_24 = 3
-MAX_TOTAL_SERVERS = 64
+MAX_TOTAL_SERVERS = 112
+MIN_QUALIFYING_SCORE = 44.0
 
 AZURE_ENDPOINT_BY_COUNTRY: Dict[str, str] = {
     "JP": "japaneast.cloudapp.azure.com",
@@ -470,6 +471,46 @@ def parse_geonode_json(raw_text: str) -> List[Candidate]:
     return out
 
 
+def parse_vakhov_json(raw_text: str) -> List[Candidate]:
+    """Parse vakhov/fresh-proxy-list JSON feed (contains country_code, city, isp)."""
+    out: List[Candidate] = []
+    try:
+        items = json.loads(raw_text)
+    except Exception:
+        return out
+    if not isinstance(items, list):
+        return out
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        ip = str(item.get("ip", "")).strip()
+        try:
+            port = int(item.get("port", 0))
+        except (TypeError, ValueError):
+            continue
+        cc = str(item.get("country_code") or item.get("country") or "").strip().upper()
+        if cc == "UK":
+            cc = "GB"
+        if cc not in SUPPORTED_COUNTRIES:
+            continue
+        if not is_valid_public_endpoint(ip, port):
+            continue
+        city = str(item.get("city") or "").strip()
+        isp = str(item.get("isp") or item.get("org") or "").strip()
+        desc = f"{city} • {isp}".strip(" •") if (city or isp) else "Fresh Regional Relay"
+        out.append(
+            Candidate(
+                ip=ip,
+                port=port,
+                claimed_country=cc,
+                source="vakhov_fresh",
+                description_hint=desc[:72],
+                reputation_bonus=6,
+            )
+        )
+    return out
+
+
 def tcp_probe_multi(ip: str, port: int, attempts: int = 3, timeout: float = 1.6) -> Tuple[int, int, int]:
     """Return (ok_count, median_rtt_ms, jitter_ms). Returns (0, -1, 0) if unreachable."""
     rtts: List[int] = []
@@ -634,6 +675,8 @@ def select_diverse_top_nodes(nodes: Sequence[VerifiedNode]) -> List[VerifiedNode
     for node in ranked:
         if len(selected) >= MAX_TOTAL_SERVERS:
             break
+        if node.score < MIN_QUALIFYING_SCORE and len(selected) >= 20:
+            continue
         if node.ip in seen_ips:
             continue
         sub = subnet_24(node.ip)
@@ -659,7 +702,11 @@ def select_diverse_top_nodes(nodes: Sequence[VerifiedNode]) -> List[VerifiedNode
     return selected
 
 
-def build_catalog_payload(nodes: Sequence[VerifiedNode], now_iso: str) -> Dict[str, object]:
+def build_catalog_payload(
+    nodes: Sequence[VerifiedNode],
+    now_iso: str,
+    hunt_stats: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
     country_seq: Dict[str, int] = {}
     bypass_entries: List[Dict[str, object]] = []
 
@@ -708,13 +755,16 @@ def build_catalog_payload(nodes: Sequence[VerifiedNode], now_iso: str) -> Dict[s
             }
         )
 
-    return {
+    payload: Dict[str, object] = {
         "schemaVersion": 1,
         "updatedAt": now_iso,
         "bypassServers": bypass_entries,
         "proxyServers": [],
         "proxySources": [],
     }
+    if hunt_stats:
+        payload["huntStats"] = hunt_stats
+    return payload
 
 
 def harvest_wave_candidates(wave_num: int, existing_path: str) -> Tuple[List[Candidate], Dict[str, int]]:
@@ -744,7 +794,21 @@ def harvest_wave_candidates(wave_num: int, existing_path: str) -> Tuple[List[Can
         stats["proxyscrape_v4"] = len(ps)
         all_cands.extend(ps)
 
-    # 3. Proxifly JSON (first wave + every 3rd wave)
+    # 2b. ProxyScrape v4 SOCKS5 JSON (broadens IP diversity across waves)
+    if wave_num == 1 or wave_num % 2 == 0:
+        ps5_url = (
+            "https://api.proxyscrape.com/v4/free-proxy-list/get?"
+            "request=display_proxies&protocol=socks5&proxy_format=ipport&format=json&timeout=3500"
+        )
+        ps5_text = http_get_text(ps5_url, timeout=12.0, max_bytes=6 * 1024 * 1024)
+        if ps5_text:
+            ps5 = parse_proxyscrape_v4_json(ps5_text)
+            for cand in ps5:
+                cand.source = "proxyscrape_v4_socks5"
+            stats["proxyscrape_v4_socks5"] = len(ps5)
+            all_cands.extend(ps5)
+
+    # 3. Proxifly JSON (HTTP + HTTPS/SOCKS5 rotating across waves)
     if wave_num == 1 or wave_num % 3 == 0:
         pf_text = http_get_text(
             "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.json",
@@ -753,11 +817,35 @@ def harvest_wave_candidates(wave_num: int, existing_path: str) -> Tuple[List[Can
         )
         if pf_text:
             pf = parse_proxifly_json(pf_text)
-            stats["proxifly"] = len(pf)
+            stats["proxifly_http"] = len(pf)
             all_cands.extend(pf)
+    if wave_num == 1 or wave_num % 2 == 1:
+        pf_s_text = http_get_text(
+            "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/https/data.json",
+            timeout=12.0,
+            max_bytes=6 * 1024 * 1024,
+        )
+        if pf_s_text:
+            pf_s = parse_proxifly_json(pf_s_text)
+            for cand in pf_s:
+                cand.source = "proxifly_https"
+            stats["proxifly_https"] = len(pf_s)
+            all_cands.extend(pf_s)
+    if wave_num == 2 or wave_num % 3 == 2:
+        pf_5_text = http_get_text(
+            "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/socks5/data.json",
+            timeout=12.0,
+            max_bytes=6 * 1024 * 1024,
+        )
+        if pf_5_text:
+            pf_5 = parse_proxifly_json(pf_5_text)
+            for cand in pf_5:
+                cand.source = "proxifly_socks5"
+            stats["proxifly_socks5"] = len(pf_5)
+            all_cands.extend(pf_5)
 
     # 4. GeoNode JSON (rotates pages across waves to keep discovering fresh IPs)
-    gn_page = ((wave_num - 1) % 6) + 1
+    gn_page = ((wave_num - 1) % 8) + 1
     gn_url = (
         f"https://proxylist.geonode.com/api/proxy-list?"
         f"limit=150&page={gn_page}&sort_by=lastChecked&sort_type=desc"
@@ -767,6 +855,18 @@ def harvest_wave_candidates(wave_num: int, existing_path: str) -> Tuple[List[Can
         gn = parse_geonode_json(gn_text)
         stats[f"geonode_p{gn_page}"] = len(gn)
         all_cands.extend(gn)
+
+    # 5. Vakhov fresh-proxy-list JSON (community-maintained with GeoIP metadata)
+    if wave_num == 1 or wave_num % 2 == 0:
+        vk_text = http_get_text(
+            "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/proxylist.json",
+            timeout=12.0,
+            max_bytes=6 * 1024 * 1024,
+        )
+        if vk_text:
+            vk = parse_vakhov_json(vk_text)
+            stats["vakhov_fresh"] = len(vk)
+            all_cands.extend(vk)
 
     # Prioritize JP/KR/US and higher-reputation candidates first
     all_cands.sort(
@@ -974,6 +1074,24 @@ def run_hunt(
         country_breakdown[n.country] = country_breakdown.get(n.country, 0) + 1
         unique_subnets.add(subnet_24(n.ip))
 
+    previous_endpoints: Set[Tuple[str, int]] = {
+        (c.ip, c.port) for c in parse_existing_catalog(output_path)
+    }
+    new_endpoints: Set[Tuple[str, int]] = {(n.ip, n.port) for n in final_nodes}
+    added_count = len(new_endpoints - previous_endpoints)
+    removed_count = len(previous_endpoints - new_endpoints)
+    kept_count = len(new_endpoints & previous_endpoints)
+
+    hunt_stats: Dict[str, object] = {
+        "previousCount": len(previous_endpoints),
+        "totalCount": len(final_nodes),
+        "addedCount": added_count,
+        "removedCount": removed_count,
+        "keptCount": kept_count,
+        "probedCount": total_probed,
+        "wavesCompleted": waves_completed,
+    }
+
     saved = False
     skip_reason = ""
     if len(final_nodes) < min_servers:
@@ -983,21 +1101,25 @@ def run_hunt(
         skip_reason = "Dry-run mode enabled; skipped writing file."
         print(f"[DRY-RUN] Would write {len(final_nodes)} verified Bypass servers to {output_path}", flush=True)
     else:
-        payload = build_catalog_payload(final_nodes, now_iso)
+        payload = build_catalog_payload(final_nodes, now_iso, hunt_stats=hunt_stats)
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
             f.write("\n")
         saved = True
-        print(f"[SAVED] Wrote {len(final_nodes)} verified Bypass servers to {output_path}", flush=True)
+        print(
+            f"[SAVED] Wrote {len(final_nodes)} verified Bypass servers to {output_path} "
+            f"(+{added_count} new, -{removed_count} removed, {kept_count} kept)",
+            flush=True,
+        )
 
     summary_lines = [
-        "## Ravno Bypass Server Hunter (Experimental)",
+        "## Ravno Bypass Server Hunter",
         "",
         f"- **Updated At (UTC):** `{now_iso}`",
         f"- **Duration:** `{elapsed_sec}s` ({waves_completed} hunting waves)",
         f"- **Candidates Probed:** `{total_probed}` | **Unique Verified Pool:** `{len(verified_by_ip)}`",
-        f"- **Final Ranked Servers:** `{len(final_nodes)}` across `{len(unique_subnets)}` distinct `/24` subnets",
+        f"- **Final Ranked Servers:** `{len(final_nodes)}` across `{len(unique_subnets)}` distinct `/24` subnets (`+{added_count}` new / `-{removed_count}` removed / `{kept_count}` kept)",
         f"- **GeoIP Consensus Rejected:** `{total_rejected_geo}`",
         f"- **Country Distribution:** `{country_breakdown}`",
         f"- **Catalog Write Status:** `{'SAVED to ' + output_path if saved else 'SKIPPED (' + skip_reason + ')'}`",
@@ -1076,7 +1198,14 @@ def run_self_test() -> int:
     }))
     assert len(gn_cands) == 1 and gn_cands[0].claimed_country == "GB"
 
-    # 4. /24 subnet diversity cap (max 3 per /24)
+    vk_cands = parse_vakhov_json(json.dumps([
+        {"ip": "203.104.20.11", "port": 8080, "country_code": "JP", "city": "Tokyo", "isp": "NTT"},
+        {"ip": "192.168.1.9", "port": 8080, "country_code": "JP"},
+    ]))
+    assert len(vk_cands) == 1 and vk_cands[0].claimed_country == "JP"
+
+    # 4. /24 subnet diversity cap (max 3 per /24) + flexible ceiling > 64
+    assert MAX_TOTAL_SERVERS > 64
     same_subnet_nodes = [
         VerifiedNode(
             ip=f"219.100.37.{10 + i}",
@@ -1100,17 +1229,22 @@ def run_self_test() -> int:
     diverse = select_diverse_top_nodes(same_subnet_nodes)
     assert len(diverse) == MAX_PER_SUBNET_24, f"Expected {MAX_PER_SUBNET_24}, got {len(diverse)}"
 
-    # 5. Output schema compatibility with RemoteServerCatalog.kt
-    payload = build_catalog_payload(diverse, "2026-11-26T00:00:00Z")
+    # 5. Output schema compatibility with RemoteServerCatalog.kt + huntStats
+    payload = build_catalog_payload(
+        diverse,
+        "2026-11-26T00:00:00Z",
+        hunt_stats={"previousCount": 2, "totalCount": 3, "addedCount": 1, "removedCount": 0, "keptCount": 2},
+    )
     assert payload["schemaVersion"] == 1
     assert payload["proxyServers"] == []
     assert payload["proxySources"] == []
+    assert payload["huntStats"]["addedCount"] == 1
     assert len(payload["bypassServers"]) == MAX_PER_SUBNET_24
     first_srv = payload["bypassServers"][0]
     for req_key in ("id", "name", "flag", "ip", "port", "azureEndpoint", "description", "countryCode"):
         assert req_key in first_srv and first_srv[req_key], f"Missing {req_key}"
 
-    print("SELF-TEST PASSED: all safety filters, parsers, /24 diversity, and schema checks OK.")
+    print("SELF-TEST PASSED: all safety filters, parsers, /24 diversity, dynamic ceiling, and schema checks OK.")
     return 0
 
 

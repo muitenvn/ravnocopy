@@ -390,38 +390,38 @@ enum class GamepadLayoutPreset(
     STANDARD(
         "Chuẩn Xbox (Standard)",
         "Xbox Standard",
-        "Bố cục nút bấm mặc định cho các thể loại game",
-        "Default button layout for general games"
+        "Bố cục tay cầm tiêu chuẩn mặc định cho mọi game",
+        "Default standard controller layout for general games"
     ),
     FPS_PRO(
         "Bắn Súng (FPS)",
         "FPS / Shooter",
-        "Cần ngắm phải R lớn hơn (+18%), ưu tiên cò LT/RT & L3/R3",
-        "Larger Right Stick (+18%), prioritized LT/RT triggers & L3/R3"
+        "Tách A/B/X/Y vòng cung, đưa cò Bắn/Ngắm lên góc trên, mở thoáng vùng xoay tâm",
+        "Split ABXY arc, claw-ready Fire/Aim triggers, wide aiming zone"
     ),
     RACING(
         "Đua Xe (Racing)",
         "Racing / Driving",
-        "Ưu tiên cò ga/phanh LT/RT và cần lái bên trái L",
-        "Prioritized LT/RT throttle/brake triggers & Left Stick"
+        "Bàn đạp Ga góc dưới-phải, Phanh góc trái, tách A/B/X/Y hình quạt, thu gọn Cần phải & ẩn L3/R3",
+        "Bottom-right Gas pedal, left Brake, fan-split ABXY, tucked Right Stick & hidden L3/R3"
     ),
     FIGHTING(
         "Đối Kháng (Fighting)",
         "Fighting / Combo",
-        "Phóng to D-Pad và cụm ABXY để ra đòn nhanh",
-        "Larger D-Pad and ABXY cluster for combos"
+        "D-Pad to góc trái, lưới 6 nút máy thùng Arcade (X-Y-RB / A-B-RT) & ẩn Cần phải",
+        "Large left D-Pad, 6-button Arcade grid (X-Y-RB / A-B-RT) & hidden Right Stick"
     ),
     SPORTS(
         "Thể Thao (Sports)",
         "Sports",
-        "Phóng to cần trái L, cụm ABXY và cò chạy nhanh RT",
-        "Larger Left Stick, ABXY, and RT sprint trigger"
+        "Cần rê bóng lớn, tách cụm chuyền/sút hình quạt, cò chạy nhanh RT góc dưới-phải & ẩn L3/R3",
+        "Large dribble stick, fan-split pass/shoot buttons, bottom-right RT sprint & hidden L3/R3"
     ),
     COMPACT(
         "Gọn Nhẹ (Compact)",
         "Compact / RPG",
-        "Thu nhỏ cụm nút để đỡ che màn hình",
-        "Smaller button clusters to leave more screen visible"
+        "Kéo gọn sát 2 mép dưới và ẩn L3/R3 để mở rộng tối đa tầm nhìn",
+        "Compact edge layout with hidden L3/R3 for maximum screen visibility"
     );
 
     fun localizedTitle(isEn: Boolean): String = if (isEn) titleEn else titleVi
@@ -1853,9 +1853,34 @@ object SettingsRepository {
         logSettingChange("rightStickCurve", old.name, curve.name)
     }
 
-    fun updateGamepadLayoutPreset(preset: GamepadLayoutPreset) {
+    fun updateGamepadLayoutPreset(
+        preset: GamepadLayoutPreset,
+        gameKey: String? = null,
+        forPortrait: Boolean = false
+    ) {
         val old = _config.value.gamepadLayoutPreset
-        _config.update { it.copy(gamepadLayoutPreset = preset) }
+        val seed = SmartGamepadLayoutCatalog.buildProfileForPreset(preset)
+            .toPerGameSeed(forPortrait = forPortrait)
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+            _config.update { it.copy(gamepadLayoutPreset = preset) }
+            savePerGameLayout(normKey, seed.copy(userEdited = preset != GamepadLayoutPreset.STANDARD))
+            logSettingChange("virtualPadPreset($normKey)", old.name, preset.name)
+            return
+        }
+        _config.update {
+            it.copy(
+                gamepadLayoutPreset = preset,
+                gamepadCustomOffsets = seed.offsets,
+                gamepadButtonScales = seed.scales,
+                gamepadButtonOpacities = seed.opacities,
+                gamepadButtonBehaviors = seed.behaviors,
+                gamepadCustomButtons = seed.customButtons,
+                gamepadHiddenButtons = seed.hiddenButtons,
+                gamepadAbxySplitMode = seed.abxySplit,
+                gamepadDpadSplitMode = seed.dpadSplit
+            )
+        }
         persist(_config.value)
         logSettingChange("virtualPadPreset", old.name, preset.name)
     }
@@ -2041,6 +2066,7 @@ object SettingsRepository {
         }
         _config.update {
             it.copy(
+                gamepadLayoutPreset = GamepadLayoutPreset.STANDARD,
                 gamepadCustomOffsets = "",
                 gamepadButtonScales = "",
                 gamepadButtonOpacities = "",

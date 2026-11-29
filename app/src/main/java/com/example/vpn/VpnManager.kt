@@ -484,7 +484,8 @@ object VpnManager {
         _state.value = _state.value.copy(isSyncingRemoteCatalog = true)
         remoteCatalogSyncJob = scope.launch(Dispatchers.IO) {
             try {
-                var result = RemoteServerCatalog.fetchFromGitHubDetailed()
+                val bustCache = force || userInitiated
+                var result = RemoteServerCatalog.fetchFromGitHubDetailed(bustCache = bustCache)
                 if (result is CatalogFetchResult.Failure && !isInGameStreamActive) {
                     if (hasActiveInternetConnection(ctx)) {
                         com.example.data.AppLogger.warn(
@@ -493,7 +494,7 @@ object VpnManager {
                         )
                         delay(3_500L)
                         if (!isInGameStreamActive && hasActiveInternetConnection(ctx)) {
-                            result = RemoteServerCatalog.fetchFromGitHubDetailed()
+                            result = RemoteServerCatalog.fetchFromGitHubDetailed(bustCache = true)
                         } else if (!hasActiveInternetConnection(ctx)) {
                             result = CatalogFetchResult.Failure(CatalogFetchFailureReason.NO_NETWORK)
                         }
@@ -506,45 +507,112 @@ object VpnManager {
                     is CatalogFetchResult.Success -> {
                         val rawJson = finalRes.rawJson
                         val catalog = finalRes.catalog
-                        val currentUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(_state.value.remoteCatalogUpdatedAt)
+                        val prevState = _state.value
+                        val currentUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(prevState.remoteCatalogUpdatedAt)
                         val fetchedUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(catalog.updatedAt)
                         val shouldKeepExistingNewer = currentUpdatedMs > 0L &&
                             fetchedUpdatedMs > 0L &&
                             fetchedUpdatedMs < currentUpdatedMs &&
-                            _state.value.remoteBypassServers.isNotEmpty()
+                            prevState.remoteBypassServers.isNotEmpty()
+
+                        val syncedAtNow = System.currentTimeMillis()
+                        val computedDiff: ServerCatalogSyncDiff
 
                         if (shouldKeepExistingNewer) {
-                            _state.value = _state.value.copy(
-                                lastRemoteCatalogSyncMs = System.currentTimeMillis(),
+                            val totalBypass = prevState.remoteBypassServers.size.takeIf { it > 0 } ?: getBypassServers().size
+                            computedDiff = ServerCatalogSyncDiff(
+                                totalCount = totalBypass,
+                                addedCount = 0,
+                                changedCount = 0,
+                                removedCount = 0,
+                                syncedAtMs = syncedAtNow,
+                                sourceLabel = prevState.remoteCatalogSourceLabel.orEmpty()
+                            )
+                            _state.value = prevState.copy(
+                                lastRemoteCatalogSyncMs = syncedAtNow,
+                                lastCatalogSyncDiff = computedDiff,
                                 isSyncingRemoteCatalog = false
                             )
                             com.example.data.AppLogger.info(
                                 "VPN_CATALOG",
-                                "Kept newer local catalog (${_state.value.remoteCatalogUpdatedAt}) over older remote (${catalog.updatedAt})"
+                                "Kept newer local catalog (${prevState.remoteCatalogUpdatedAt}) over older remote (${catalog.updatedAt})"
                             )
                         } else {
+                            val prevList = prevState.remoteBypassServers.ifEmpty { getBypassServers() }
+                            val prevByKey = prevList.associateBy { it.addressPortKey.lowercase(java.util.Locale.ROOT) }
+                            val newByKey = catalog.bypassServers.associateBy { it.addressPortKey.lowercase(java.util.Locale.ROOT) }
+
+                            var added = 0
+                            var changed = 0
+                            for ((key, nextSrv) in newByKey) {
+                                val oldSrv = prevByKey[key]
+                                if (oldSrv == null) {
+                                    added++
+                                } else if (oldSrv.name != nextSrv.name ||
+                                    oldSrv.description != nextSrv.description ||
+                                    oldSrv.countryCode != nextSrv.countryCode ||
+                                    oldSrv.azureEndpoint != nextSrv.azureEndpoint
+                                ) {
+                                    changed++
+                                }
+                            }
+                            var removed = 0
+                            for (oldKey in prevByKey.keys) {
+                                if (oldKey !in newByKey) removed++
+                            }
+
+                            val totalBypass = catalog.bypassServers.size.takeIf { it > 0 } ?: getBypassServers().size
+                            computedDiff = ServerCatalogSyncDiff(
+                                totalCount = totalBypass,
+                                addedCount = added,
+                                changedCount = changed,
+                                removedCount = removed,
+                                syncedAtMs = syncedAtNow,
+                                sourceLabel = catalog.sourceLabel
+                            )
+
                             cachedRemoteProxySources = catalog.proxySources.ifEmpty { RemoteServerCatalog.DEFAULT_PROXY_SOURCES }
                             if (ctx != null) {
                                 RemoteServerCatalog.saveCachedCatalog(ctx, rawJson, catalog.sourceLabel)
                             }
-                            _state.value = _state.value.copy(
+                            _state.value = prevState.copy(
                                 remoteBypassServers = catalog.bypassServers,
                                 remoteProxySeeds = catalog.proxyServers,
                                 remoteCatalogSourceLabel = catalog.sourceLabel,
-                                remoteCatalogUpdatedAt = catalog.updatedAt.takeIf { it.isNotBlank() } ?: _state.value.remoteCatalogUpdatedAt,
-                                lastRemoteCatalogSyncMs = System.currentTimeMillis(),
+                                remoteCatalogUpdatedAt = catalog.updatedAt.takeIf { it.isNotBlank() } ?: prevState.remoteCatalogUpdatedAt,
+                                lastRemoteCatalogSyncMs = syncedAtNow,
+                                lastCatalogSyncDiff = computedDiff,
                                 isSyncingRemoteCatalog = false
                             )
                             com.example.data.AppLogger.success(
                                 "VPN_CATALOG",
-                                "GitHub sync (${catalog.sourceLabel}): bypass=${catalog.bypassServers.size} proxySeed=${catalog.proxyServers.size} updatedAt=${catalog.updatedAt.ifBlank { "-" }}"
+                                "GitHub sync (${catalog.sourceLabel}): total=$totalBypass (+$added, ~$changed, -$removed) proxySeed=${catalog.proxyServers.size} updatedAt=${catalog.updatedAt.ifBlank { "-" }}"
                             )
                         }
                         if (userInitiated && ctx != null) {
-                            val totalBypass = _state.value.remoteBypassServers.size.takeIf { it > 0 } ?: getBypassServers().size
-                            com.example.ui.components.NoticeCenter.success(
-                                ctx.getString(com.example.R.string.notice_catalog_sync_success, totalBypass)
-                            )
+                            if (computedDiff.hasChanges) {
+                                com.example.ui.components.NoticeCenter.success(
+                                    ctx.getString(
+                                        com.example.R.string.notice_catalog_sync_diff,
+                                        computedDiff.addedCount,
+                                        computedDiff.changedCount,
+                                        computedDiff.removedCount,
+                                        computedDiff.totalCount
+                                    )
+                                )
+                            } else {
+                                val stamp = RemoteServerCatalog.formatUpdatedAtForDisplay(
+                                    _state.value.remoteCatalogUpdatedAt,
+                                    _state.value.lastRemoteCatalogSyncMs
+                                ) ?: ctx.getString(com.example.R.string.server_catalog_default_list)
+                                com.example.ui.components.NoticeCenter.info(
+                                    ctx.getString(
+                                        com.example.R.string.notice_catalog_sync_up_to_date,
+                                        computedDiff.totalCount,
+                                        stamp
+                                    )
+                                )
+                            }
                         }
                     }
                     is CatalogFetchResult.Failure -> {

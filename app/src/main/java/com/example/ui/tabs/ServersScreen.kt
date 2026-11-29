@@ -1160,13 +1160,30 @@ fun ServersScreen(
                     vpnState.lastRemoteCatalogSyncMs
                 )
             }
+            val catalogAgeMinutes = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+                com.example.vpn.RemoteServerCatalog.getCatalogAgeMinutes(
+                    vpnState.remoteCatalogUpdatedAt,
+                    vpnState.lastRemoteCatalogSyncMs
+                )
+            }
             val isStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
                 com.example.vpn.RemoteServerCatalog.isCatalogStale(
                     vpnState.remoteCatalogUpdatedAt,
                     vpnState.lastRemoteCatalogSyncMs
                 )
             }
-            val displayStamp = formattedUpdatedAt ?: stringResource(R.string.server_catalog_default_list)
+            val ageText = when {
+                catalogAgeMinutes < 0L -> null
+                catalogAgeMinutes < 1L -> stringResource(R.string.server_catalog_age_just_now)
+                catalogAgeMinutes < 60L -> stringResource(R.string.server_catalog_age_minutes, catalogAgeMinutes.toInt())
+                else -> stringResource(R.string.server_catalog_age_hours, (catalogAgeMinutes / 60L).toInt())
+            }
+            val displayStamp = when {
+                formattedUpdatedAt == null -> stringResource(R.string.server_catalog_default_list)
+                ageText != null -> "$formattedUpdatedAt • $ageText"
+                else -> formattedUpdatedAt
+            }
+            val syncDiff = vpnState.lastCatalogSyncDiff
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1176,13 +1193,34 @@ fun ServersScreen(
             ) {
                 Text(
                     text = stringResource(R.string.server_catalog_last_updated, displayStamp),
-                    color = TextSecondary,
+                    color = if (isStaleCatalog) Color(0xFFE3B341) else TextSecondary,
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (syncDiff != null) {
+                    val diffLine = if (syncDiff.hasChanges) {
+                        stringResource(
+                            R.string.server_catalog_diff_summary,
+                            syncDiff.addedCount,
+                            syncDiff.changedCount,
+                            syncDiff.removedCount
+                        )
+                    } else {
+                        stringResource(R.string.server_catalog_diff_unchanged)
+                    }
+                    Text(
+                        text = diffLine,
+                        color = if (syncDiff.hasChanges) XboxNeonGreen else TextSecondary,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (isStaleCatalog) {
                     Text(
                         text = stringResource(R.string.server_catalog_stale_hint),

@@ -291,9 +291,15 @@ internal fun TvServersScreen(
             }
         }
 
-        // 2b. Last updated timestamp + stale warning (>6h)
+        // 2b. Last updated timestamp + relative age + sync diff + stale warning (>4h)
         val tvFormattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
             com.example.vpn.RemoteServerCatalog.formatUpdatedAtForDisplay(
+                vpnState.remoteCatalogUpdatedAt,
+                vpnState.lastRemoteCatalogSyncMs
+            )
+        }
+        val tvCatalogAgeMinutes = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+            com.example.vpn.RemoteServerCatalog.getCatalogAgeMinutes(
                 vpnState.remoteCatalogUpdatedAt,
                 vpnState.lastRemoteCatalogSyncMs
             )
@@ -304,8 +310,18 @@ internal fun TvServersScreen(
                 vpnState.lastRemoteCatalogSyncMs
             )
         }
-        val tvDisplayStamp = tvFormattedUpdatedAt
-            ?: androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_default_list)
+        val tvAgeText = when {
+            tvCatalogAgeMinutes < 0L -> null
+            tvCatalogAgeMinutes < 1L -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_age_just_now)
+            tvCatalogAgeMinutes < 60L -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_age_minutes, tvCatalogAgeMinutes.toInt())
+            else -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_age_hours, (tvCatalogAgeMinutes / 60L).toInt())
+        }
+        val tvDisplayStamp = when {
+            tvFormattedUpdatedAt == null -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_default_list)
+            tvAgeText != null -> "$tvFormattedUpdatedAt • $tvAgeText"
+            else -> tvFormattedUpdatedAt
+        }
+        val tvSyncDiff = vpnState.lastCatalogSyncDiff
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -318,13 +334,34 @@ internal fun TvServersScreen(
                     com.example.R.string.server_catalog_last_updated,
                     tvDisplayStamp
                 ),
-                color = TvMuted,
+                color = if (tvIsStaleCatalog) TvWarn else TvMuted,
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (tvSyncDiff != null) {
+                val tvDiffLine = if (tvSyncDiff.hasChanges) {
+                    androidx.compose.ui.res.stringResource(
+                        com.example.R.string.server_catalog_diff_summary,
+                        tvSyncDiff.addedCount,
+                        tvSyncDiff.changedCount,
+                        tvSyncDiff.removedCount
+                    )
+                } else {
+                    androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_diff_unchanged)
+                }
+                Text(
+                    text = "• $tvDiffLine",
+                    color = if (tvSyncDiff.hasChanges) TvAccent else TvMuted,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (tvIsStaleCatalog) {
                 Text(
                     text = "• ${androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_stale_hint)}",

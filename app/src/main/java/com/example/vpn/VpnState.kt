@@ -382,8 +382,21 @@ data class VpnConnectionState(
     val remoteCatalogSourceLabel: String? = null,
     val remoteCatalogUpdatedAt: String? = null,
     val lastRemoteCatalogSyncMs: Long = 0L,
+    val lastCatalogSyncDiff: ServerCatalogSyncDiff? = null,
     val isExternalSystemVpnDetected: Boolean = false
 ) {
     val isVpnModeSelected: Boolean
         get() = engine != VpnEngine.SMART_BYPASS
+}
+
+data class ServerCatalogSyncDiff(
+    val totalCount: Int,
+    val addedCount: Int,
+    val changedCount: Int,
+    val removedCount: Int,
+    val syncedAtMs: Long,
+    val sourceLabel: String = ""
+) {
+    val hasChanges: Boolean
+        get() = addedCount > 0 || changedCount > 0 || removedCount > 0
 }

@@ -68,8 +68,8 @@ object RemoteServerCatalog {
     private const val KEY_REMOTE_CATALOG_SYNCED_AT = "remote_server_catalog_synced_at_v1"
 
     const val AUTO_SYNC_CATALOG_INTERVAL_MS = 2L * 60L * 60L * 1000L // 2 giờ
-    const val STALE_CATALOG_AGE_MS = 6L * 60L * 60L * 1000L // 6 giờ
-    const val STALE_RETRY_COOLDOWN_MS = 15L * 60L * 1000L // 15 phút khi dữ liệu đang cũ >6h
+    const val STALE_CATALOG_AGE_MS = 4L * 60L * 60L * 1000L // 4 giờ
+    const val STALE_RETRY_COOLDOWN_MS = 15L * 60L * 1000L // 15 phút khi dữ liệu đang cũ >4h
 
     fun parseUpdatedAtEpochMs(rawIso: String?): Long {
         val text = rawIso?.trim().orEmpty()
@@ -109,6 +109,17 @@ object RemoteServerCatalog {
     ): Boolean {
         val effectiveMs = resolveEffectiveUpdatedAtMs(updatedAtIso, fallbackSyncMs)
         return effectiveMs > 0L && (nowMs - effectiveMs) > STALE_CATALOG_AGE_MS
+    }
+
+    fun getCatalogAgeMinutes(
+        updatedAtIso: String?,
+        fallbackSyncMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val effectiveMs = resolveEffectiveUpdatedAtMs(updatedAtIso, fallbackSyncMs)
+        if (effectiveMs <= 0L) return -1L
+        val diffMs = (nowMs - effectiveMs).coerceAtLeast(0L)
+        return diffMs / 60_000L
     }
 
     fun formatUpdatedAtForDisplay(updatedAtIso: String?, fallbackSyncMs: Long): String? {
@@ -170,14 +181,20 @@ object RemoteServerCatalog {
         val updatedAtMs: Long
     )
 
-    suspend fun fetchFromGitHub(timeoutMs: Int = 3500): Pair<String, RemoteServerCatalogData>? {
-        return when (val res = fetchFromGitHubDetailed(timeoutMs)) {
+    suspend fun fetchFromGitHub(
+        timeoutMs: Int = 4500,
+        bustCache: Boolean = false
+    ): Pair<String, RemoteServerCatalogData>? {
+        return when (val res = fetchFromGitHubDetailed(timeoutMs, bustCache = bustCache)) {
             is CatalogFetchResult.Success -> res.rawJson to res.catalog
             is CatalogFetchResult.Failure -> null
         }
     }
 
-    suspend fun fetchFromGitHubDetailed(timeoutMs: Int = 3500): CatalogFetchResult =
+    suspend fun fetchFromGitHubDetailed(
+        timeoutMs: Int = 4500,
+        bustCache: Boolean = false
+    ): CatalogFetchResult =
         withContext(Dispatchers.IO) {
             val urls = listOf(
                 "sever-ravno Raw" to SEVER_RAVNO_RAW_CATALOG_URL,
@@ -185,12 +202,14 @@ object RemoteServerCatalog {
                 "GitHub Pages" to GITHUB_PAGES_CATALOG_URL,
                 "GitHub Raw" to GITHUB_RAW_CATALOG_URL
             )
+            val cacheBustSuffix = if (bustCache) "?t=${System.currentTimeMillis() / 1000L}" else ""
             val anyDownloaded = java.util.concurrent.atomic.AtomicBoolean(false)
             val candidates = coroutineScope {
                 urls.mapIndexed { idx, (label, urlStr) ->
                     async {
                         try {
-                            val raw = downloadText(urlStr, timeoutMs) ?: return@async null
+                            val finalUrl = if (cacheBustSuffix.isNotEmpty()) "$urlStr$cacheBustSuffix" else urlStr
+                            val raw = downloadText(finalUrl, timeoutMs) ?: return@async null
                             anyDownloaded.set(true)
                             val parsed = parseCatalogJson(raw, sourceLabel = label) ?: return@async null
                             if (parsed.bypassServers.isNotEmpty() || parsed.proxyServers.isNotEmpty() || parsed.proxySources.isNotEmpty()) {
@@ -227,7 +246,7 @@ object RemoteServerCatalog {
 
             com.example.data.AppLogger.info(
                 "VPN_CATALOG",
-                "Picked newest catalog: ${best.catalog.sourceLabel} (updatedAt=${best.catalog.updatedAt.ifBlank { "none" }}, ok=${candidates.size}/${urls.size})"
+                "Picked newest catalog: ${best.catalog.sourceLabel} (updatedAt=${best.catalog.updatedAt.ifBlank { "none" }}, ok=${candidates.size}/${urls.size}, bust=$bustCache)"
             )
             CatalogFetchResult.Success(best.rawJson, best.catalog)
         }
@@ -238,10 +257,12 @@ object RemoteServerCatalog {
             val url = URL(urlStr)
             conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
-                readTimeout = (timeoutMs + 800).coerceAtMost(5000)
+                readTimeout = (timeoutMs + 1500).coerceAtMost(6500)
                 instanceFollowRedirects = true
+                useCaches = false
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("Pragma", "no-cache")
                 setRequestProperty("User-Agent", "Ravno-Android/1.0")
             }
             if (conn.responseCode != 200) return null
