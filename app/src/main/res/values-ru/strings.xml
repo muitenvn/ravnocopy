@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Добавить пустую свою кнопку</string>
     <string name="vpad_modal_custom_hint">Свои кнопки (%1$d) — нажмите для правки, ✕ для удаления:</string>
     <string name="vpad_modal_standard_hint">Стандартные кнопки — нажмите, чтобы показать (＋) или скрыть (✓):</string>
+    <string name="server_catalog_last_updated">Последнее обновление: %1$s</string>
+    <string name="server_catalog_default_list">Встроенный список</string>
+    <string name="server_catalog_stale_hint">Данные старше 6 ч — нажмите Обновить для проверки.</string>
+    <string name="notice_catalog_sync_no_network">Не удалось обновить серверы: нет подключения к интернету.</string>
+    <string name="notice_catalog_sync_failed">Не удалось загрузить список серверов. Сохранен текущий список.</string>
+    <string name="notice_catalog_sync_success">Обновлено серверов: %1$d.</string>
 </resources>

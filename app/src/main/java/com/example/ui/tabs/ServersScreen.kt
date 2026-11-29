@@ -1118,7 +1118,11 @@ fun ServersScreen(
                                 cornerRadius = 999.dp
                             ) {
                                 com.example.data.AppLogger.info("UI", "Servers: Sync GitHub catalog")
-                                VpnManager.syncRemoteCatalogIfNeeded(context = context, force = true)
+                                VpnManager.syncRemoteCatalogIfNeeded(
+                                    context = context,
+                                    force = true,
+                                    userInitiated = true
+                                )
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                             .testTag("manual_sync_public_proxies_chip"),
@@ -1145,6 +1149,50 @@ fun ServersScreen(
                             softWrap = false
                         )
                     }
+                }
+            }
+        }
+
+        item(key = "servers_catalog_updated_meta") {
+            val formattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+                com.example.vpn.RemoteServerCatalog.formatUpdatedAtForDisplay(
+                    vpnState.remoteCatalogUpdatedAt,
+                    vpnState.lastRemoteCatalogSyncMs
+                )
+            }
+            val isStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+                com.example.vpn.RemoteServerCatalog.isCatalogStale(
+                    vpnState.remoteCatalogUpdatedAt,
+                    vpnState.lastRemoteCatalogSyncMs
+                )
+            }
+            val displayStamp = formattedUpdatedAt ?: stringResource(R.string.server_catalog_default_list)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
+                    .testTag("servers_catalog_updated_meta"),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.server_catalog_last_updated, displayStamp),
+                    color = TextSecondary,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isStaleCatalog) {
+                    Text(
+                        text = stringResource(R.string.server_catalog_stale_hint),
+                        color = Color(0xFFE3B341),
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

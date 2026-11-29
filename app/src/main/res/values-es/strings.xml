@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Añadir botón vacío personalizado</string>
     <string name="vpad_modal_custom_hint">Botones personalizados (%1$d) — toca para editar, ✕ para eliminar:</string>
     <string name="vpad_modal_standard_hint">Botones estándar — toca para mostrar (＋) u ocultar (✓):</string>
+    <string name="server_catalog_last_updated">Última actualización: %1$s</string>
+    <string name="server_catalog_default_list">Lista integrada</string>
+    <string name="server_catalog_stale_hint">Datos de hace más de 6 h — toca Actualizar para comprobar.</string>
+    <string name="notice_catalog_sync_no_network">No se pueden actualizar servidores: sin conexión a internet.</string>
+    <string name="notice_catalog_sync_failed">No se pudo descargar la lista de servidores. Se mantiene la actual.</string>
+    <string name="notice_catalog_sync_success">Se actualizaron %1$d servidores.</string>
 </resources>

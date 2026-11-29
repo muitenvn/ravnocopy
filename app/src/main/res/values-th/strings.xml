@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ เพิ่มปุ่มกำหนดเองว่าง</string>
     <string name="vpad_modal_custom_hint">ปุ่มกำหนดเอง (%1$d) — แตะเพื่อแก้ไข, ✕ เพื่อลบ:</string>
     <string name="vpad_modal_standard_hint">ปุ่มมาตรฐาน — แตะเพื่อแสดง (＋) หรือซ่อน (✓):</string>
+    <string name="server_catalog_last_updated">อัปเดตล่าสุด: %1$s</string>
+    <string name="server_catalog_default_list">รายการเริ่มต้น</string>
+    <string name="server_catalog_stale_hint">ข้อมูลเก่ากว่า 6 ชม. — แตะอัปเดตเพื่อตรวจสอบอีกครั้ง</string>
+    <string name="notice_catalog_sync_no_network">อัปเดตเซิร์ฟเวอร์ไม่ได้: ไม่มีอินเทอร์เน็ต</string>
+    <string name="notice_catalog_sync_failed">ดาวน์โหลดรายการเซิร์ฟเวอร์ไม่สำเร็จ กำลังใช้รายการเดิม</string>
+    <string name="notice_catalog_sync_success">อัปเดตแล้ว %1$d เซิร์ฟเวอร์</string>
 </resources>

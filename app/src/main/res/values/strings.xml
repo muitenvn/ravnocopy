@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Add Blank Custom Button</string>
     <string name="vpad_modal_custom_hint">Custom buttons (%1$d) — tap to edit, ✕ to delete:</string>
     <string name="vpad_modal_standard_hint">Standard buttons — tap to show (＋) or hide (✓):</string>
+    <string name="server_catalog_last_updated">Last updated: %1$s</string>
+    <string name="server_catalog_default_list">Built-in list</string>
+    <string name="server_catalog_stale_hint">Data is over 6h old — tap Update to refresh.</string>
+    <string name="notice_catalog_sync_no_network">Cannot update servers: no internet connection.</string>
+    <string name="notice_catalog_sync_failed">Could not download server list. Keeping current list.</string>
+    <string name="notice_catalog_sync_success">Updated %1$d servers.</string>
 </resources>

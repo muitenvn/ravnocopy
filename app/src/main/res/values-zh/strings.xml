@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ 添加空白自定义按键</string>
     <string name="vpad_modal_custom_hint">自定义按键 (%1$d) — 点击编辑，✕ 删除：</string>
     <string name="vpad_modal_standard_hint">默认按键 — 点击显示 (＋) 或隐藏 (✓)：</string>
+    <string name="server_catalog_last_updated">最后更新：%1$s</string>
+    <string name="server_catalog_default_list">内置列表</string>
+    <string name="server_catalog_stale_hint">数据已超过 6 小时 — 点击更新以重新检查。</string>
+    <string name="notice_catalog_sync_no_network">无法更新服务器：无网络连接。</string>
+    <string name="notice_catalog_sync_failed">无法下载服务器列表，已保留当前列表。</string>
+    <string name="notice_catalog_sync_success">已更新 %1$d 台服务器。</string>
 </resources>

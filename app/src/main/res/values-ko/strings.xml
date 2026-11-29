@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ 빈 사용자 버튼 추가</string>
     <string name="vpad_modal_custom_hint">사용자 버튼 (%1$d) — 탭하여 편집, ✕로 삭제:</string>
     <string name="vpad_modal_standard_hint">기본 버튼 — 탭하여 표시 (＋) 또는 숨기기 (✓):</string>
+    <string name="server_catalog_last_updated">마지막 업데이트: %1$s</string>
+    <string name="server_catalog_default_list">기본 목록</string>
+    <string name="server_catalog_stale_hint">데이터가 6시간 이상 지났습니다 — 업데이트를 눌러 다시 확인하세요.</string>
+    <string name="notice_catalog_sync_no_network">서버를 업데이트할 수 없습니다: 인터넷 연결이 없습니다.</string>
+    <string name="notice_catalog_sync_failed">서버 목록을 불러오지 못했습니다. 기존 목록을 유지합니다.</string>
+    <string name="notice_catalog_sync_success">%1$d개 서버를 업데이트했습니다.</string>
 </resources>

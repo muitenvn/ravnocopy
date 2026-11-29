@@ -866,50 +866,72 @@ def run_hunt(
                 break
 
         if fresh_batch:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
+            pool = ThreadPoolExecutor(max_workers=workers)
+            hit_deadline = False
+            try:
                 future_map = {}
                 for cand in fresh_batch:
                     if time.monotonic() >= harvest_deadline:
+                        hit_deadline = True
                         break
                     tested_keys.add((cand.ip, cand.port))
                     future_map[pool.submit(verify_one, cand)] = cand
 
-                for fut in as_completed(future_map):
-                    total_probed += 1
+                if future_map and not hit_deadline:
+                    wait_budget = max(1.0, harvest_deadline - time.monotonic())
                     try:
-                        node = fut.result()
-                    except Exception:
-                        node = None
-                    if node is None:
-                        continue
-                    prev = verified_by_ip.get(node.ip)
-                    if prev is None or node.score > prev.score:
-                        verified_by_ip[node.ip] = node
-                    if time.monotonic() >= harvest_deadline:
-                        break
+                        for fut in as_completed(future_map, timeout=wait_budget):
+                            total_probed += 1
+                            try:
+                                node = fut.result()
+                            except Exception:
+                                node = None
+                            if node is None:
+                                continue
+                            prev = verified_by_ip.get(node.ip)
+                            if prev is None or node.score > prev.score:
+                                verified_by_ip[node.ip] = node
+                            if time.monotonic() >= harvest_deadline:
+                                hit_deadline = True
+                                break
+                    except TimeoutError:
+                        hit_deadline = True
+            finally:
+                pool.shutdown(wait=not hit_deadline, cancel_futures=True)
 
         # Stability re-probe on already-verified nodes across waves
         if wave >= 2 and verified_by_ip and time.monotonic() < harvest_deadline:
             top_to_recheck = sorted(verified_by_ip.values(), key=lambda n: -n.score)[:60]
-            with ThreadPoolExecutor(max_workers=min(workers, 16)) as pool:
+            re_pool = ThreadPoolExecutor(max_workers=min(workers, 16))
+            re_hit_deadline = False
+            try:
                 re_futs = {
-                    pool.submit(tcp_probe_multi, n.ip, n.port, 2, 1.5): n
+                    re_pool.submit(tcp_probe_multi, n.ip, n.port, 2, 1.5): n
                     for n in top_to_recheck
                 }
-                for fut in as_completed(re_futs):
-                    node = re_futs[fut]
-                    try:
-                        ok, rtt, jit = fut.result()
-                    except Exception:
-                        ok, rtt, jit = (0, -1, 0)
-                    if ok >= 1 and 0 < rtt <= 1600:
-                        node.waves_passed += 1
-                        node.median_rtt_ms = int(round((node.median_rtt_ms + rtt) / 2.0))
-                        node.jitter_ms = int(round((node.jitter_ms + jit) / 2.0))
-                        node.score = compute_node_score(node)
-                    else:
-                        # Penalize intermittent drops
-                        node.score = round(max(0.0, node.score - 12.0), 2)
+                re_budget = max(1.0, harvest_deadline - time.monotonic())
+                try:
+                    for fut in as_completed(re_futs, timeout=re_budget):
+                        node = re_futs[fut]
+                        try:
+                            ok, rtt, jit = fut.result()
+                        except Exception:
+                            ok, rtt, jit = (0, -1, 0)
+                        if ok >= 1 and 0 < rtt <= 1600:
+                            node.waves_passed += 1
+                            node.median_rtt_ms = int(round((node.median_rtt_ms + rtt) / 2.0))
+                            node.jitter_ms = int(round((node.jitter_ms + jit) / 2.0))
+                            node.score = compute_node_score(node)
+                        else:
+                            # Penalize intermittent drops
+                            node.score = round(max(0.0, node.score - 12.0), 2)
+                        if time.monotonic() >= harvest_deadline:
+                            re_hit_deadline = True
+                            break
+                except TimeoutError:
+                    re_hit_deadline = True
+            finally:
+                re_pool.shutdown(wait=not re_hit_deadline, cancel_futures=True)
 
         print(
             f"[Wave {wave}] Verified pool: {len(verified_by_ip)} unique IPs | Total probed: {total_probed}",

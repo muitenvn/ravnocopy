@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Leere eigene Taste hinzufügen</string>
     <string name="vpad_modal_custom_hint">Eigene Tasten (%1$d) — zum Bearbeiten tippen, ✕ zum Löschen:</string>
     <string name="vpad_modal_standard_hint">Standardtasten — tippen zum Einblenden (＋) oder Ausblenden (✓):</string>
+    <string name="server_catalog_last_updated">Zuletzt aktualisiert: %1$s</string>
+    <string name="server_catalog_default_list">Standardliste</string>
+    <string name="server_catalog_stale_hint">Daten älter als 6 Std. — zum Aktualisieren tippen.</string>
+    <string name="notice_catalog_sync_no_network">Aktualisierung fehlgeschlagen: keine Internetverbindung.</string>
+    <string name="notice_catalog_sync_failed">Serverliste konnte nicht geladen werden. Alte Liste bleibt erhalten.</string>
+    <string name="notice_catalog_sync_success">%1$d Server aktualisiert.</string>
 </resources>

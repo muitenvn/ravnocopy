@@ -421,56 +421,160 @@ object VpnManager {
         }
     }
 
+    private fun hasActiveInternetConnection(context: Context?): Boolean {
+        val netStatus = com.example.cloudplay.NetworkOptimizer.status.value
+        if (netStatus.isWifi || netStatus.isCellular || netStatus.physicalType == com.example.cloudplay.PhysicalNetworkType.ETHERNET) {
+            return true
+        }
+        val ctx = context ?: appContext ?: return true
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
+            val activeNet = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(activeNet) ?: return false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     /**
      * Tải danh sách máy chủ tách biệt (Bypass + Proxy seeds + nguồn quét Proxy) từ GitHub `docs/servers.json`
      * và lưu đệm vào máy để lần sau mở app dùng ngay.
+     * - Chọn nguồn mới nhất theo updatedAt (qua RemoteServerCatalog.fetchFromGitHubDetailed).
+     * - Khi lỗi: giữ nguyên danh sách đang có, thử lại tối đa 1 lần sau 3,5 giây; nếu do người dùng bấm thì báo NoticeCenter.
      */
     fun syncRemoteCatalogIfNeeded(
         context: Context? = null,
-        force: Boolean = false
+        force: Boolean = false,
+        userInitiated: Boolean = false
     ) {
         if (isInGameStreamActive) return
         val currentState = _state.value
         if (currentState.isSyncingRemoteCatalog) return
         val now = System.currentTimeMillis()
+        val isCachedStale = RemoteServerCatalog.isCatalogStale(
+            currentState.remoteCatalogUpdatedAt,
+            currentState.lastRemoteCatalogSyncMs,
+            now
+        )
+        val effectiveCooldownMs = if (isCachedStale) {
+            RemoteServerCatalog.STALE_RETRY_COOLDOWN_MS
+        } else {
+            RemoteServerCatalog.AUTO_SYNC_CATALOG_INTERVAL_MS
+        }
         if (!force &&
             currentState.lastRemoteCatalogSyncMs > 0L &&
-            (now - currentState.lastRemoteCatalogSyncMs) < RemoteServerCatalog.AUTO_SYNC_CATALOG_INTERVAL_MS &&
+            (now - currentState.lastRemoteCatalogSyncMs) < effectiveCooldownMs &&
             currentState.remoteBypassServers.isNotEmpty()
         ) {
             return
         }
         val ctx = context ?: appContext
+        if (!hasActiveInternetConnection(ctx)) {
+            com.example.data.AppLogger.warn("VPN_CATALOG", "Skip catalog sync: no active internet connection (manual=$userInitiated)")
+            if (userInitiated && ctx != null) {
+                com.example.ui.components.NoticeCenter.error(
+                    ctx.getString(com.example.R.string.notice_catalog_sync_no_network)
+                )
+            }
+            return
+        }
+
         remoteCatalogSyncJob?.cancel()
         _state.value = _state.value.copy(isSyncingRemoteCatalog = true)
         remoteCatalogSyncJob = scope.launch(Dispatchers.IO) {
             try {
-                val fetched = RemoteServerCatalog.fetchFromGitHub()
-                if (fetched != null) {
-                    val (rawJson, catalog) = fetched
-                    cachedRemoteProxySources = catalog.proxySources.ifEmpty { RemoteServerCatalog.DEFAULT_PROXY_SOURCES }
-                    if (ctx != null) {
-                        RemoteServerCatalog.saveCachedCatalog(ctx, rawJson, catalog.sourceLabel)
+                var result = RemoteServerCatalog.fetchFromGitHubDetailed()
+                if (result is CatalogFetchResult.Failure && !isInGameStreamActive) {
+                    if (hasActiveInternetConnection(ctx)) {
+                        com.example.data.AppLogger.warn(
+                            "VPN_CATALOG",
+                            "Catalog sync attempt 1/2 failed (${result.reason}); retrying once in 3.5s"
+                        )
+                        delay(3_500L)
+                        if (!isInGameStreamActive && hasActiveInternetConnection(ctx)) {
+                            result = RemoteServerCatalog.fetchFromGitHubDetailed()
+                        } else if (!hasActiveInternetConnection(ctx)) {
+                            result = CatalogFetchResult.Failure(CatalogFetchFailureReason.NO_NETWORK)
+                        }
+                    } else {
+                        result = CatalogFetchResult.Failure(CatalogFetchFailureReason.NO_NETWORK)
                     }
-                    _state.value = _state.value.copy(
-                        remoteBypassServers = catalog.bypassServers,
-                        remoteProxySeeds = catalog.proxyServers,
-                        remoteCatalogSourceLabel = catalog.sourceLabel,
-                        lastRemoteCatalogSyncMs = System.currentTimeMillis(),
-                        isSyncingRemoteCatalog = false
-                    )
-                    com.example.data.AppLogger.success(
-                        "VPN_CATALOG",
-                        "GitHub sync (${catalog.sourceLabel}): bypass=${catalog.bypassServers.size} proxySeed=${catalog.proxyServers.size} src=${catalog.proxySources.size}"
-                    )
-                } else {
-                    _state.value = _state.value.copy(isSyncingRemoteCatalog = false)
+                }
+
+                when (val finalRes = result) {
+                    is CatalogFetchResult.Success -> {
+                        val rawJson = finalRes.rawJson
+                        val catalog = finalRes.catalog
+                        val currentUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(_state.value.remoteCatalogUpdatedAt)
+                        val fetchedUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(catalog.updatedAt)
+                        val shouldKeepExistingNewer = currentUpdatedMs > 0L &&
+                            fetchedUpdatedMs > 0L &&
+                            fetchedUpdatedMs < currentUpdatedMs &&
+                            _state.value.remoteBypassServers.isNotEmpty()
+
+                        if (shouldKeepExistingNewer) {
+                            _state.value = _state.value.copy(
+                                lastRemoteCatalogSyncMs = System.currentTimeMillis(),
+                                isSyncingRemoteCatalog = false
+                            )
+                            com.example.data.AppLogger.info(
+                                "VPN_CATALOG",
+                                "Kept newer local catalog (${_state.value.remoteCatalogUpdatedAt}) over older remote (${catalog.updatedAt})"
+                            )
+                        } else {
+                            cachedRemoteProxySources = catalog.proxySources.ifEmpty { RemoteServerCatalog.DEFAULT_PROXY_SOURCES }
+                            if (ctx != null) {
+                                RemoteServerCatalog.saveCachedCatalog(ctx, rawJson, catalog.sourceLabel)
+                            }
+                            _state.value = _state.value.copy(
+                                remoteBypassServers = catalog.bypassServers,
+                                remoteProxySeeds = catalog.proxyServers,
+                                remoteCatalogSourceLabel = catalog.sourceLabel,
+                                remoteCatalogUpdatedAt = catalog.updatedAt.takeIf { it.isNotBlank() } ?: _state.value.remoteCatalogUpdatedAt,
+                                lastRemoteCatalogSyncMs = System.currentTimeMillis(),
+                                isSyncingRemoteCatalog = false
+                            )
+                            com.example.data.AppLogger.success(
+                                "VPN_CATALOG",
+                                "GitHub sync (${catalog.sourceLabel}): bypass=${catalog.bypassServers.size} proxySeed=${catalog.proxyServers.size} updatedAt=${catalog.updatedAt.ifBlank { "-" }}"
+                            )
+                        }
+                        if (userInitiated && ctx != null) {
+                            val totalBypass = _state.value.remoteBypassServers.size.takeIf { it > 0 } ?: getBypassServers().size
+                            com.example.ui.components.NoticeCenter.success(
+                                ctx.getString(com.example.R.string.notice_catalog_sync_success, totalBypass)
+                            )
+                        }
+                    }
+                    is CatalogFetchResult.Failure -> {
+                        // Giữ nguyên danh sách đang có, tuyệt đối không xóa
+                        _state.value = _state.value.copy(isSyncingRemoteCatalog = false)
+                        com.example.data.AppLogger.warn(
+                            "VPN_CATALOG",
+                            "Catalog sync failed after retry (reason=${finalRes.reason}, manual=$userInitiated); keeping existing list"
+                        )
+                        if (userInitiated && ctx != null) {
+                            val errResId = if (finalRes.reason == CatalogFetchFailureReason.NO_NETWORK) {
+                                com.example.R.string.notice_catalog_sync_no_network
+                            } else {
+                                com.example.R.string.notice_catalog_sync_failed
+                            }
+                            com.example.ui.components.NoticeCenter.error(ctx.getString(errResId))
+                        }
+                    }
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
+                _state.value = _state.value.copy(isSyncingRemoteCatalog = false)
                 throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "syncRemoteCatalogIfNeeded failed", e)
                 _state.value = _state.value.copy(isSyncingRemoteCatalog = false)
+                if (userInitiated && ctx != null) {
+                    com.example.ui.components.NoticeCenter.error(
+                        ctx.getString(com.example.R.string.notice_catalog_sync_failed)
+                    )
+                }
             }
         }
     }
@@ -2930,6 +3034,7 @@ object VpnManager {
                 remoteBypassServers = cachedRemoteBypass,
                 remoteProxySeeds = cachedRemoteProxySeeds,
                 remoteCatalogSourceLabel = cachedCatalogPair?.first?.sourceLabel,
+                remoteCatalogUpdatedAt = cachedCatalogPair?.first?.updatedAt?.takeIf { it.isNotBlank() },
                 lastRemoteCatalogSyncMs = cachedCatalogPair?.second ?: 0L,
                 userManuallySelectedServer = savedManual,
                 lastAutoSelectTimestampMs = savedAutoTs

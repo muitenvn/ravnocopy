@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Ajouter un bouton personnalisé vide</string>
     <string name="vpad_modal_custom_hint">Boutons personnalisés (%1$d) — toucher pour éditer, ✕ pour supprimer :</string>
     <string name="vpad_modal_standard_hint">Boutons standard — toucher pour afficher (＋) ou masquer (✓) :</string>
+    <string name="server_catalog_last_updated">Dernière mise à jour : %1$s</string>
+    <string name="server_catalog_default_list">Liste intégrée</string>
+    <string name="server_catalog_stale_hint">Données vieilles de plus de 6 h — appuyez sur Mettre à jour.</string>
+    <string name="notice_catalog_sync_no_network">Mise à jour impossible : aucune connexion Internet.</string>
+    <string name="notice_catalog_sync_failed">Impossible de télécharger la liste des serveurs. Liste actuelle conservée.</string>
+    <string name="notice_catalog_sync_success">%1$d serveurs mis à jour.</string>
 </resources>

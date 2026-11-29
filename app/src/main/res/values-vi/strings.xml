@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Thêm nút trống tùy chỉnh</string>
     <string name="vpad_modal_custom_hint">Nút trống đã tạo (%1$d) — chạm để chỉnh, ✕ để xóa:</string>
     <string name="vpad_modal_standard_hint">Nút mặc định — chạm để hiện lại (＋) hoặc ẩn (✓):</string>
+    <string name="server_catalog_last_updated">Cập nhật lần cuối: %1$s</string>
+    <string name="server_catalog_default_list">Danh sách mặc định</string>
+    <string name="server_catalog_stale_hint">Dữ liệu đã cũ hơn 6 giờ — bấm Cập nhật để kiểm tra lại.</string>
+    <string name="notice_catalog_sync_no_network">Không thể cập nhật máy chủ: chưa có kết nối mạng.</string>
+    <string name="notice_catalog_sync_failed">Không thể tải danh sách máy chủ. Đang giữ danh sách cũ.</string>
+    <string name="notice_catalog_sync_success">Đã cập nhật %1$d máy chủ.</string>
 </resources>

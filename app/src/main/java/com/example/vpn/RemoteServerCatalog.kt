@@ -2,6 +2,9 @@ package com.example.vpn
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import com.squareup.moshi.JsonReader
 import okio.Buffer
@@ -9,7 +12,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 data class ProxyFeedSource(
     val id: String,
@@ -26,6 +32,23 @@ data class RemoteServerCatalogData(
     val proxySources: List<ProxyFeedSource>,
     val sourceLabel: String
 )
+
+enum class CatalogFetchFailureReason {
+    NO_NETWORK,
+    UNREACHABLE_OR_TIMEOUT,
+    INVALID_DATA
+}
+
+sealed class CatalogFetchResult {
+    data class Success(
+        val rawJson: String,
+        val catalog: RemoteServerCatalogData
+    ) : CatalogFetchResult()
+
+    data class Failure(
+        val reason: CatalogFetchFailureReason
+    ) : CatalogFetchResult()
+}
 
 /**
  * Tải & lưu đệm danh sách máy chủ tách biệt (Bypass riêng, Proxy riêng + nguồn quét Proxy)
@@ -45,6 +68,61 @@ object RemoteServerCatalog {
     private const val KEY_REMOTE_CATALOG_SYNCED_AT = "remote_server_catalog_synced_at_v1"
 
     const val AUTO_SYNC_CATALOG_INTERVAL_MS = 2L * 60L * 60L * 1000L // 2 giờ
+    const val STALE_CATALOG_AGE_MS = 6L * 60L * 60L * 1000L // 6 giờ
+    const val STALE_RETRY_COOLDOWN_MS = 15L * 60L * 1000L // 15 phút khi dữ liệu đang cũ >6h
+
+    fun parseUpdatedAtEpochMs(rawIso: String?): Long {
+        val text = rawIso?.trim().orEmpty()
+        if (text.isBlank()) return 0L
+        val patterns = arrayOf(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd HH:mm:ss"
+        )
+        for (pattern in patterns) {
+            try {
+                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val parsed = sdf.parse(text)
+                if (parsed != null && parsed.time > 0L) {
+                    return parsed.time
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return 0L
+    }
+
+    fun resolveEffectiveUpdatedAtMs(updatedAtIso: String?, fallbackSyncMs: Long): Long {
+        val parsed = parseUpdatedAtEpochMs(updatedAtIso)
+        return if (parsed > 0L) parsed else fallbackSyncMs.coerceAtLeast(0L)
+    }
+
+    fun isCatalogStale(
+        updatedAtIso: String?,
+        fallbackSyncMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val effectiveMs = resolveEffectiveUpdatedAtMs(updatedAtIso, fallbackSyncMs)
+        return effectiveMs > 0L && (nowMs - effectiveMs) > STALE_CATALOG_AGE_MS
+    }
+
+    fun formatUpdatedAtForDisplay(updatedAtIso: String?, fallbackSyncMs: Long): String? {
+        val effectiveMs = resolveEffectiveUpdatedAtMs(updatedAtIso, fallbackSyncMs)
+        if (effectiveMs <= 0L) return null
+        return try {
+            val sdf = SimpleDateFormat("HH:mm dd/MM", Locale.getDefault()).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            sdf.format(Date(effectiveMs))
+        } catch (_: Exception) {
+            updatedAtIso?.takeIf { it.isNotBlank() }
+        }
+    }
 
     val DEFAULT_PROXY_SOURCES: List<ProxyFeedSource> = listOf(
         ProxyFeedSource(
@@ -85,7 +163,21 @@ object RemoteServerCatalog {
         )
     )
 
-    suspend fun fetchFromGitHub(timeoutMs: Int = 3500): Pair<String, RemoteServerCatalogData>? =
+    private data class FetchedSourceCandidate(
+        val priorityIndex: Int,
+        val rawJson: String,
+        val catalog: RemoteServerCatalogData,
+        val updatedAtMs: Long
+    )
+
+    suspend fun fetchFromGitHub(timeoutMs: Int = 3500): Pair<String, RemoteServerCatalogData>? {
+        return when (val res = fetchFromGitHubDetailed(timeoutMs)) {
+            is CatalogFetchResult.Success -> res.rawJson to res.catalog
+            is CatalogFetchResult.Failure -> null
+        }
+    }
+
+    suspend fun fetchFromGitHubDetailed(timeoutMs: Int = 3500): CatalogFetchResult =
         withContext(Dispatchers.IO) {
             val urls = listOf(
                 "sever-ravno Raw" to SEVER_RAVNO_RAW_CATALOG_URL,
@@ -93,19 +185,51 @@ object RemoteServerCatalog {
                 "GitHub Pages" to GITHUB_PAGES_CATALOG_URL,
                 "GitHub Raw" to GITHUB_RAW_CATALOG_URL
             )
-            for ((label, urlStr) in urls) {
-                try {
-                    val raw = downloadText(urlStr, timeoutMs) ?: continue
-                    val parsed = parseCatalogJson(raw, sourceLabel = label) ?: continue
-                    if (parsed.bypassServers.isNotEmpty() || parsed.proxyServers.isNotEmpty() || parsed.proxySources.isNotEmpty()) {
-                        return@withContext raw to parsed
+            val anyDownloaded = java.util.concurrent.atomic.AtomicBoolean(false)
+            val candidates = coroutineScope {
+                urls.mapIndexed { idx, (label, urlStr) ->
+                    async {
+                        try {
+                            val raw = downloadText(urlStr, timeoutMs) ?: return@async null
+                            anyDownloaded.set(true)
+                            val parsed = parseCatalogJson(raw, sourceLabel = label) ?: return@async null
+                            if (parsed.bypassServers.isNotEmpty() || parsed.proxyServers.isNotEmpty() || parsed.proxySources.isNotEmpty()) {
+                                FetchedSourceCandidate(
+                                    priorityIndex = idx,
+                                    rawJson = raw,
+                                    catalog = parsed,
+                                    updatedAtMs = parseUpdatedAtEpochMs(parsed.updatedAt)
+                                )
+                            } else {
+                                null
+                            }
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (_: Exception) {
-                }
+                }.awaitAll().filterNotNull()
             }
-            null
+
+            if (candidates.isEmpty()) {
+                return@withContext CatalogFetchResult.Failure(
+                    if (anyDownloaded.get()) CatalogFetchFailureReason.INVALID_DATA
+                    else CatalogFetchFailureReason.UNREACHABLE_OR_TIMEOUT
+                )
+            }
+
+            // Chọn nguồn MỚI NHẤT theo updatedAt; nếu bằng nhau giữ đúng thứ tự ưu tiên ban đầu
+            val best = candidates.minWithOrNull(
+                compareByDescending<FetchedSourceCandidate> { it.updatedAtMs }
+                    .thenBy { it.priorityIndex }
+            ) ?: candidates.first()
+
+            com.example.data.AppLogger.info(
+                "VPN_CATALOG",
+                "Picked newest catalog: ${best.catalog.sourceLabel} (updatedAt=${best.catalog.updatedAt.ifBlank { "none" }}, ok=${candidates.size}/${urls.size})"
+            )
+            CatalogFetchResult.Success(best.rawJson, best.catalog)
         }
 
     private fun downloadText(urlStr: String, timeoutMs: Int): String? {

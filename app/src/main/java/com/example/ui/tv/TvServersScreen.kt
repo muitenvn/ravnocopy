@@ -270,7 +270,11 @@ internal fun TvServersScreen(
                     scale = scale * 0.94f,
                     onClick = {
                         if (!vpnState.isSyncingRemoteCatalog) {
-                            VpnManager.syncRemoteCatalogIfNeeded(context, force = true)
+                            VpnManager.syncRemoteCatalogIfNeeded(
+                                context = context,
+                                force = true,
+                                userInitiated = true
+                            )
                         }
                     },
                     modifier = Modifier.testTag("tv_server_github_sync_chip")
@@ -283,6 +287,54 @@ internal fun TvServersScreen(
                     scale = scale,
                     onClick = { selectedCategory = code },
                     modifier = Modifier.testTag("tv_server_category_${code.lowercase()}")
+                )
+            }
+        }
+
+        // 2b. Last updated timestamp + stale warning (>6h)
+        val tvFormattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+            com.example.vpn.RemoteServerCatalog.formatUpdatedAtForDisplay(
+                vpnState.remoteCatalogUpdatedAt,
+                vpnState.lastRemoteCatalogSyncMs
+            )
+        }
+        val tvIsStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+            com.example.vpn.RemoteServerCatalog.isCatalogStale(
+                vpnState.remoteCatalogUpdatedAt,
+                vpnState.lastRemoteCatalogSyncMs
+            )
+        }
+        val tvDisplayStamp = tvFormattedUpdatedAt
+            ?: androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_default_list)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tv_servers_catalog_updated_meta"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy((10.dp * scale).coerceAtLeast(6.dp))
+        ) {
+            Text(
+                text = androidx.compose.ui.res.stringResource(
+                    com.example.R.string.server_catalog_last_updated,
+                    tvDisplayStamp
+                ),
+                color = TvMuted,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (tvIsStaleCatalog) {
+                Text(
+                    text = "• ${androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_stale_hint)}",
+                    color = TvWarn,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
         }

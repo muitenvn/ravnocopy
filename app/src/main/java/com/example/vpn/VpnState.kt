@@ -380,6 +380,7 @@ data class VpnConnectionState(
     val remoteProxySeeds: List<ServerLocation> = emptyList(),
     val isSyncingRemoteCatalog: Boolean = false,
     val remoteCatalogSourceLabel: String? = null,
+    val remoteCatalogUpdatedAt: String? = null,
     val lastRemoteCatalogSyncMs: Long = 0L,
     val isExternalSystemVpnDetected: Boolean = false
 ) {

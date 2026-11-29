@@ -541,4 +541,10 @@
     <string name="vpad_modal_add_blank_btn">＋ Tambah Tombol Kustom Kosong</string>
     <string name="vpad_modal_custom_hint">Tombol kustom (%1$d) — ketuk untuk edit, ✕ untuk hapus:</string>
     <string name="vpad_modal_standard_hint">Tombol standar — ketuk untuk tampilkan (＋) atau sembunyikan (✓):</string>
+    <string name="server_catalog_last_updated">Terakhir diperbarui: %1$s</string>
+    <string name="server_catalog_default_list">Daftar bawaan</string>
+    <string name="server_catalog_stale_hint">Data lebih dari 6 jam — ketuk Perbarui untuk mengecek lagi.</string>
+    <string name="notice_catalog_sync_no_network">Tidak bisa memperbarui server: tidak ada koneksi internet.</string>
+    <string name="notice_catalog_sync_failed">Gagal mengunduh daftar server. Daftar lama tetap disimpan.</string>
+    <string name="notice_catalog_sync_success">%1$d server diperbarui.</string>
 </resources>
