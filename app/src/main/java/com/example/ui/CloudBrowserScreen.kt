@@ -963,13 +963,15 @@ fun CloudBrowserScreen(
         classicAutoRetryUsedThisSession = true
         bounceTrackedGameKey = gameKey
         consecutiveClassicBounceCount = maxOf(consecutiveClassicBounceCount, 1)
-        clearXboxMigrationStateCookie("auto-retry-1of1")
         val activeGameClassicUrl = resolveActiveSessionGameClassicUrl()
         if (!activeGameClassicUrl.isNullOrBlank()) {
             exitPreviewSavedGameUrl = activeGameClassicUrl
         }
         val retryClassicUrl = activeGameClassicUrl ?: resolveTargetGameClassicUrl()
         val useMigrationClear = !migrationClearFailedThisSession
+        if (!useMigrationClear) {
+            clearXboxMigrationStateCookie("auto-retry-1of1-direct")
+        }
         val retryNavUrl = if (useMigrationClear) "https://play.xbox.com/migration/clear" else retryClassicUrl
         val liveLocale = liveCfg.getEffectiveLocale()
         val noCacheHeaders = buildClassicNoCacheHeaders(liveLocale)
@@ -989,11 +991,11 @@ fun CloudBrowserScreen(
         a3PendingAutoRetryTargetSafe = com.example.data.AppLogger.safeUrlHostPath(retryNavUrl)
         com.example.data.AppLogger.info(
             "WEB-UI",
-            "Auto-switch Classic: SWITCH (1/1, via=${if (useMigrationClear) "migration-clear" else "direct"}, pushback=$fromPushback, game=$gameKey, src=$source) -> $a3PendingAutoRetryTargetSafe"
+            "Auto-switch Classic: SWITCH (1/1, via=${if (useMigrationClear) "migration-clear-sameorigin" else "direct"}, pushback=$fromPushback, game=$gameKey, src=$source) -> $a3PendingAutoRetryTargetSafe"
         )
         com.example.data.AppLogger.info(
             "WEB-A3-RETRY",
-            "Retry 1/1 started from=$safePath -> $a3PendingAutoRetryTargetSafe (via=${if (useMigrationClear) "migration-clear" else "direct"} pushback=$fromPushback)"
+            "Retry 1/1 started from=$safePath -> $a3PendingAutoRetryTargetSafe (via=${if (useMigrationClear) "migration-clear-sameorigin" else "direct"} pushback=$fromPushback)"
         )
         val wv = webViewInstance
         wv?.post {
@@ -1013,7 +1015,19 @@ fun CloudBrowserScreen(
             try {
                 wv.clearCache(true)
             } catch (_: Exception) {}
-            wv.loadUrl(retryNavUrl, noCacheHeaders)
+            if (useMigrationClear) {
+                wv.evaluateJavascript(
+                    "(function(){ try { if (location.hostname === 'play.xbox.com') { location.assign('/migration/clear'); return 'JS_OK'; } } catch(e) {} return 'FALLBACK'; })()"
+                ) { res ->
+                    if (res == null || !res.contains("JS_OK")) {
+                        if (!classicBounceLoopStopped && !isStreamActiveNow(retryClassicUrl)) {
+                            wv.loadUrl(retryNavUrl, noCacheHeaders)
+                        }
+                    }
+                }
+            } else {
+                wv.loadUrl(retryNavUrl, noCacheHeaders)
+            }
         }
     }
 
@@ -1375,7 +1389,6 @@ fun CloudBrowserScreen(
             lastAppliedUiMode = com.example.data.XboxWebUiMode.CLASSIC
             SettingsRepository.updateXboxWebUiMode(com.example.data.XboxWebUiMode.CLASSIC)
         }
-        clearXboxMigrationStateCookie(reason)
         val activeGameClassicUrl = resolveActiveSessionGameClassicUrl()
         val targetClassicUrl = activeGameClassicUrl ?: resolveTargetGameClassicUrl()
         val gameKey = resolveBounceGameIdentity(
@@ -1403,17 +1416,30 @@ fun CloudBrowserScreen(
         val wv = webViewInstance
         val curHost = try { android.net.Uri.parse(wv?.url ?: currentMainFrameUrl).host?.lowercase() } catch (_: Exception) { null }
         val useMigrationClear = curHost == "play.xbox.com" && !migrationClearFailedThisSession
+        if (!useMigrationClear) {
+            clearXboxMigrationStateCookie(reason)
+        }
         val navTargetUrl = if (useMigrationClear) "https://play.xbox.com/migration/clear" else targetClassicUrl
         val noCacheHeaders = buildClassicNoCacheHeaders(liveCfg.getEffectiveLocale())
         com.example.data.AppLogger.info(
             "WEB-UI",
-            "Switch New -> Classic ($reason via=${if (useMigrationClear) "migration-clear" else "direct"}): ${com.example.data.AppLogger.safeUrlHostPath(navTargetUrl)}"
+            "Switch New -> Classic ($reason via=${if (useMigrationClear) "migration-clear-sameorigin" else "direct"}): ${com.example.data.AppLogger.safeUrlHostPath(navTargetUrl)}"
         )
         if (wv != null) {
             try {
                 wv.clearCache(true)
             } catch (_: Exception) {}
-            wv.loadUrl(navTargetUrl, noCacheHeaders)
+            if (useMigrationClear) {
+                wv.evaluateJavascript(
+                    "(function(){ try { if (location.hostname === 'play.xbox.com') { location.assign('/migration/clear'); return 'JS_OK'; } } catch(e) {} return 'FALLBACK'; })()"
+                ) { res ->
+                    if (res == null || !res.contains("JS_OK")) {
+                        wv.loadUrl(navTargetUrl, noCacheHeaders)
+                    }
+                }
+            } else {
+                wv.loadUrl(navTargetUrl, noCacheHeaders)
+            }
         }
     }
 
@@ -2209,10 +2235,21 @@ fun CloudBrowserScreen(
                         if (sig == "EXIT_PREVIEW_NET") {
                             val rawNetPath = payload.substringBefore("|").trim()
                             val netStatus = payload.substringAfter("|", "?").trim()
+                            val baseNetPath = rawNetPath.substringBefore("?qkeys=")
+                            val qKeysSuffix = if (rawNetPath.contains("?qkeys=")) {
+                                val keysOnly = rawNetPath.substringAfter("?qkeys=").replace(Regex("[^a-zA-Z0-9_,.-]"), "").take(80)
+                                if (keysOnly.isNotBlank()) " qkeys=[$keysOnly]" else ""
+                            } else ""
                             val safeNet = com.example.data.AppLogger.safeUrlHostPath(
-                                if (rawNetPath.startsWith("http://", true) || rawNetPath.startsWith("https://", true)) rawNetPath else "https://$rawNetPath"
+                                if (baseNetPath.startsWith("http://", true) || baseNetPath.startsWith("https://", true)) baseNetPath else "https://$baseNetPath"
                             )
-                            com.example.data.AppLogger.info("WEB-A3-NET", "ExitNet: $safeNet http=$netStatus")
+                            com.example.data.AppLogger.info("WEB-A3-NET", "ExitNet: $safeNet http=$netStatus$qKeysSuffix")
+                            return@setExitPreviewSignalListener
+                        }
+
+                        if (sig == "EXIT_PREVIEW_DLG_PROBE") {
+                            val cleanProbe = com.example.data.AppLogger.sanitizeMessage(payload).take(220)
+                            com.example.data.AppLogger.info("WEB-A6", "ExitDlgProbe: $cleanProbe")
                             return@setExitPreviewSignalListener
                         }
 
@@ -2519,6 +2556,26 @@ fun CloudBrowserScreen(
                             val isMainFrame = request?.isForMainFrame == true
                             val targetUrl = request?.url?.toString()
                             if (isMainFrame && targetUrl != null) {
+                                val reqIsRedirect = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                                    request.isRedirect
+                                } else {
+                                    false
+                                }
+                                val targetUriForMeta = try { android.net.Uri.parse(targetUrl) } catch (_: Exception) { null }
+                                val metaHost = targetUriForMeta?.host?.lowercase().orEmpty()
+                                val prevHostMeta = try { android.net.Uri.parse(currentMainFrameUrl).host?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                                val isMigrationOrPostClear = targetUrl.contains("/migration/", ignoreCase = true) ||
+                                    (prevHostMeta == "play.xbox.com" && (metaHost == "www.xbox.com" || metaHost == "xbox.com"))
+                                if (isMigrationOrPostClear) {
+                                    val qNames = try {
+                                        targetUriForMeta?.queryParameterNames?.sorted()?.take(12)?.joinToString(",").orEmpty().ifBlank { "none" }
+                                    } catch (_: Exception) { "err" }
+                                    val reqMethod = try { request.method.orEmpty().ifBlank { "GET" } } catch (_: Exception) { "GET" }
+                                    com.example.data.AppLogger.info(
+                                        "WEB-A6",
+                                        "NavMeta: ${com.example.data.AppLogger.safeUrlHostPath(targetUrl)} method=$reqMethod redir=$reqIsRedirect qkeys=[$qNames] from=$prevHostMeta"
+                                    )
+                                }
                                 val liveCfg = SettingsRepository.config.value
                                 val isClassicAutoExitActive = liveCfg.autoExitPreviewHandlerEnabled &&
                                     liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&

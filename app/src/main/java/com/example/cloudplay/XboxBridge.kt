@@ -480,7 +480,18 @@ class XboxBridge(
                                 return;
                             }
                             window.__cpExitPreviewNetLogCount = (window.__cpExitPreviewNetLogCount || 0) + 1;
-                            const safeHostPath = (u.host || '') + (u.pathname || '/');
+                            let safeHostPath = (u.host || '') + (u.pathname || '/');
+                            try {
+                                const qKeys = [];
+                                u.searchParams.forEach(function(_v, k) {
+                                    const cleanK = String(k || '').replace(/[^a-zA-Z0-9_.-]/g, '');
+                                    if (cleanK && qKeys.indexOf(cleanK) === -1 && qKeys.length < 10) qKeys.push(cleanK);
+                                });
+                                if (qKeys.length > 0) {
+                                    qKeys.sort();
+                                    safeHostPath += '?qkeys=' + qKeys.join(',');
+                                }
+                            } catch (qErr) {}
                             const st = (statusCode === undefined || statusCode === null) ? 'ERR' : String(statusCode);
                             notify('onRegionUnlockSignal', 'EXIT_PREVIEW_NET|' + safeHostPath + '|' + st);
                         } catch (e) {}
@@ -935,6 +946,7 @@ class XboxBridge(
                         const origXhrOpen = XMLHttpRequest.prototype.open;
                         const origXhrSend = XMLHttpRequest.prototype.send;
                         XMLHttpRequest.prototype.open = function(method, url) {
+                            this._method = typeof method === 'string' ? method.toUpperCase() : 'GET';
                             this._url = typeof url === 'string' ? url : String((url && url.href) || url || '');
                             return origXhrOpen.apply(this, arguments);
                         };
@@ -944,8 +956,30 @@ class XboxBridge(
                                     this.setRequestHeader('X-Forwarded-For', bypassIp);
                                 } catch(e) {}
                             }
+                            if (window.__cpExitPreviewObserveUntil && Date.now() < window.__cpExitPreviewObserveUntil) {
+                                try {
+                                    const capUrl = this._url;
+                                    const capMethod = this._method || 'GET';
+                                    this.addEventListener('loadend', function() {
+                                        if (window.__cpEmitExitPreviewNet) {
+                                            window.__cpEmitExitPreviewNet(capUrl, 'XHR_' + capMethod + '_' + (this.status || 0));
+                                        }
+                                    }, { once: true });
+                                } catch (xe) {}
+                            }
                             return origXhrSend.apply(this, arguments);
                         };
+                        if (navigator && typeof navigator.sendBeacon === 'function') {
+                            const origBeacon = navigator.sendBeacon.bind(navigator);
+                            navigator.sendBeacon = function(url, data) {
+                                if (window.__cpExitPreviewObserveUntil && Date.now() < window.__cpExitPreviewObserveUntil) {
+                                    if (window.__cpEmitExitPreviewNet) {
+                                        window.__cpEmitExitPreviewNet(url, 'BEACON');
+                                    }
+                                }
+                                return origBeacon(url, data);
+                            };
+                        }
                     } catch(e) {
                         console.error("Failed to setup fetch/xhr interceptor", e);
                     }
@@ -2362,6 +2396,7 @@ class XboxBridge(
                         if (exitPreviewWatcherId) clearInterval(exitPreviewWatcherId);
                         let modalFoundAt = 0;
                         let autoClickedCancel = false;
+                        let dlgProbed = false;
                         exitPreviewWatcherId = setInterval(function() {
                             try {
                                 if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) {
@@ -2393,6 +2428,36 @@ class XboxBridge(
                                 const feedbackDialog = findExitPreviewFeedbackDialog();
 
                                 if (stage === 'MODAL_OPENING') {
+                                    if (!feedbackDialog && !dlgProbed && (now - (window.__cpExitPreviewArmedAt || now) >= 1200)) {
+                                        dlgProbed = true;
+                                        try {
+                                            const dlgs = document.querySelectorAll('[role="dialog"], [aria-modal="true"]');
+                                            const dlgSummary = [];
+                                            for (let di = 0; di < dlgs.length && dlgSummary.length < 3; di++) {
+                                                const el = dlgs[di];
+                                                const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                                                if (r && (r.width < 40 || r.height < 40)) continue;
+                                                const bLabels = [];
+                                                const bNodes = el.querySelectorAll('button, [role="button"]');
+                                                for (let bi = 0; bi < bNodes.length && bLabels.length < 5; bi++) {
+                                                    const lbl = ((bNodes[bi].innerText || bNodes[bi].textContent || bNodes[bi].getAttribute('aria-label') || '').trim()).replace(/[\r\n|;]+/g, ' ').slice(0, 24);
+                                                    if (lbl) bLabels.push(lbl);
+                                                }
+                                                dlgSummary.push('dlg' + di + '(ta=' + (el.querySelector('textarea') ? 1 : 0) + ',btns=' + bLabels.join('/') + ')');
+                                            }
+                                            const iframes = document.querySelectorAll('iframe');
+                                            const ifHosts = [];
+                                            for (let ii = 0; ii < iframes.length && ifHosts.length < 4; ii++) {
+                                                const src = iframes[ii].getAttribute('src') || '';
+                                                if (!src) continue;
+                                                try {
+                                                    const iu = new URL(src, location.href);
+                                                    ifHosts.push((iu.host || '') + (iu.pathname || '/').slice(0, 32));
+                                                } catch (ie) {}
+                                            }
+                                            notify('onRegionUnlockSignal', 'EXIT_PREVIEW_DLG_PROBE|dlgs=[' + dlgSummary.join(',') + '] iframes=[' + ifHosts.join(',') + ']');
+                                        } catch (pErr) {}
+                                    }
                                     if (feedbackDialog) {
                                         if (modalFoundAt === 0) modalFoundAt = now;
                                         if (!autoClickedCancel && (now - modalFoundAt >= 280)) {
