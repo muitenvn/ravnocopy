@@ -214,8 +214,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-            com.example.data.AppLogger.warn("SYSTEM", "Memory pressure critical: trimLevel=$level (browser=$isBrowserScreenActive)")
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            com.example.data.AppLogger.warn("SYSTEM", "Memory pressure high: trimLevel=$level (browser=$isBrowserScreenActive)")
         } else {
             com.example.data.AppLogger.detail("SYSTEM", "Memory trim: level=$level (browser=$isBrowserScreenActive)")
         }
