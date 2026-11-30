@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,8 +64,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -204,6 +207,51 @@ fun CloudBrowserScreen(
     var reusedExitPreviewTargetUrl by remember { mutableStateOf("") }
     var reusedExitPreviewFallbackUsed by remember { mutableStateOf(false) }
 
+    // A5-ĐO passive telemetry states (read-only measurement, zero behavior change)
+    val a5Scope = rememberCoroutineScope()
+    var a5CheckpointJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var a5OptOutConfirmJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var a5CookieSnapBefore by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var a5StorageSnapBefore by remember { mutableStateOf<Pair<Set<String>, Set<String>>>(emptySet<String>() to emptySet()) }
+    var a5StorageBeforeHost by remember { mutableStateOf("") }
+    var a5AwaitingWwwLanding by remember { mutableStateOf(false) }
+    var a5WwwStorageCapturedAfter by remember { mutableStateOf(false) }
+    var a5ExitSeq by remember { mutableStateOf(0) }
+    var a5ClassicStayStartMs by remember { mutableStateOf(0L) }
+    var a5OptOutConfirmedAtMs by remember { mutableStateOf(0L) }
+    val a5EventsSinceOptOut = remember { mutableListOf<String>() }
+    var a5LastServerKey by remember { mutableStateOf("${currentServer.name}(${currentServer.ip})") }
+    var a5LastAppReloadReason by remember { mutableStateOf("") }
+    var a5LastAppReloadAtMs by remember { mutableStateOf(0L) }
+
+    val a5RecordOptOutEvent: (String) -> Unit = { evt ->
+        if ((a5OptOutConfirmedAtMs > 0L || a5ClassicStayStartMs > 0L) && a5EventsSinceOptOut.size < 20) {
+            if (a5EventsSinceOptOut.lastOrNull() != evt) {
+                a5EventsSinceOptOut.add(evt)
+            }
+        }
+    }
+
+    val a5MarkAppReload: (String) -> Unit = { reason ->
+        a5LastAppReloadReason = reason
+        a5LastAppReloadAtMs = android.os.SystemClock.elapsedRealtime()
+    }
+
+    LaunchedEffect(currentServer.id, currentServer.ip) {
+        val nextKey = "${currentServer.name}(${currentServer.ip})"
+        if (nextKey != a5LastServerKey) {
+            val prevKey = a5LastServerKey
+            a5LastServerKey = nextKey
+            a5RecordOptOutEvent("srv:$prevKey->$nextKey")
+        }
+    }
+
+    LaunchedEffect(webViewSessionKey) {
+        if (webViewSessionKey > 0) {
+            a5RecordOptOutEvent("wvRecreate:#$webViewSessionKey")
+        }
+    }
+
     val extractXboxUrlMarketLocale: (String) -> String = { rawUrl ->
         try {
             val u = android.net.Uri.parse(rawUrl)
@@ -275,6 +323,7 @@ fun CloudBrowserScreen(
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
                     isLifecycleResumed = false
+                    a5RecordOptOutEvent("bg")
                     try {
                         webViewInstance?.evaluateJavascript(
                             "if (window.__cpGyroClear) window.__cpGyroClear(); if (window.__setAppInBackground) window.__setAppInBackground(true);",
@@ -286,6 +335,7 @@ fun CloudBrowserScreen(
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
                     isLifecycleResumed = true
+                    a5RecordOptOutEvent("fg")
                     try {
                         webViewInstance?.onResume()
                         webViewInstance?.resumeTimers()
@@ -617,6 +667,138 @@ fun CloudBrowserScreen(
         }
     }
 
+    // A5-ĐO: So sánh TÊN cookie (không giá trị) tại các mốc sau khi đã về www.xbox.com
+    val a5LogCookieCheckpoint: (String) -> Unit = { checkpointLabel ->
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {}
+        val before = a5CookieSnapBefore
+        val after = snapshotXboxCookieSignatures()
+        fun formatScopeNames(keys: Collection<String>): String {
+            if (keys.isEmpty()) return "none"
+            val grouped = linkedMapOf<String, MutableSet<String>>()
+            for (k in keys) {
+                val sep = k.indexOf(':')
+                val scope = if (sep > 0) k.substring(0, sep) else "?"
+                val name = if (sep > 0) k.substring(sep + 1) else k
+                grouped.getOrPut(name) { linkedSetOf() }.add(scope)
+            }
+            return grouped.entries.take(25).joinToString(",") { (nm, scopes) ->
+                "$nm[${scopes.joinToString("+")}]"
+            } + if (grouped.size > 25) ",+${grouped.size - 25}" else ""
+        }
+        val addedKeys = after.keys.filter { it !in before.keys }
+        val removedKeys = before.keys.filter { it !in after.keys }
+        val changedKeys = after.keys.filter { it in before.keys && after[it] != before[it] }
+        val curHost = try { android.net.Uri.parse(webViewInstance?.url ?: currentMainFrameUrl).host?.lowercase().orEmpty() } catch (_: Exception) { "" }
+        com.example.data.AppLogger.info(
+            "WEB-A5",
+            "Ck($checkpointLabel): added=[${formatScopeNames(addedKeys)}] changed=[${formatScopeNames(changedKeys)}] removed=[${formatScopeNames(removedKeys)}] cnt=${before.size}->${after.size} curHost=$curHost"
+        )
+    }
+
+    // A5-ĐO: Đọc TÊN khóa localStorage/sessionStorage khớp bộ lọc (TUYỆT ĐỐI không đọc/ghi giá trị)
+    val a5CaptureStorageKeys: (WebView?, String, Boolean) -> Unit = cap@{ targetWv, tag, isBefore ->
+        val wv = targetWv ?: webViewInstance
+        if (wv == null) {
+            com.example.data.AppLogger.info("WEB-A5", "Storage($tag): wv=null")
+            return@cap
+        }
+        val scanJs = """
+            (function(){
+                try {
+                    var re = /(migrat|preview|optout|takahashi|flight|variant|cohort|exp)/i;
+                    function scan(st) {
+                        var arr = [];
+                        if (!st) return arr;
+                        for (var i = 0; i < st.length && arr.length < 40; i++) {
+                            var k = st.key(i);
+                            if (k && re.test(k)) arr.push(String(k));
+                        }
+                        arr.sort();
+                        return arr;
+                    }
+                    return JSON.stringify({ h: String(location.hostname || ''), ls: scan(window.localStorage), ss: scan(window.sessionStorage) });
+                } catch (e) {
+                    return JSON.stringify({ h: String(location.hostname || ''), err: String(e && e.message ? e.message : e), ls: [], ss: [] });
+                }
+            })()
+        """.trimIndent()
+        try {
+            wv.evaluateJavascript(scanJs) { rawJs ->
+                try {
+                    val unquoted = if (rawJs != null && rawJs.startsWith("\"") && rawJs.endsWith("\"")) {
+                        org.json.JSONTokener(rawJs).nextValue()?.toString().orEmpty()
+                    } else {
+                        rawJs.orEmpty()
+                    }
+                    if (unquoted.isBlank() || unquoted == "null") {
+                        com.example.data.AppLogger.info("WEB-A5", "Storage($tag): empty")
+                        return@evaluateJavascript
+                    }
+                    val obj = org.json.JSONObject(unquoted)
+                    val host = obj.optString("h", "")
+                    val err = obj.optString("err", "")
+                    val lsArr = obj.optJSONArray("ls")
+                    val ssArr = obj.optJSONArray("ss")
+                    val lsSet = linkedSetOf<String>()
+                    val ssSet = linkedSetOf<String>()
+                    if (lsArr != null) {
+                        for (i in 0 until lsArr.length()) {
+                            val k = lsArr.optString(i, "")
+                            if (k.isNotBlank()) lsSet.add(k)
+                        }
+                    }
+                    if (ssArr != null) {
+                        for (i in 0 until ssArr.length()) {
+                            val k = ssArr.optString(i, "")
+                            if (k.isNotBlank()) ssSet.add(k)
+                        }
+                    }
+                    fun fmt(s: Collection<String>): String = if (s.isEmpty()) "none" else s.take(25).joinToString(",")
+                    if (isBefore) {
+                        a5StorageSnapBefore = lsSet to ssSet
+                        a5StorageBeforeHost = host
+                        com.example.data.AppLogger.info(
+                            "WEB-A5",
+                            "Storage(BEFORE $tag): host=$host ls=[${fmt(lsSet)}] ss=[${fmt(ssSet)}]${if (err.isNotBlank()) " err=$err" else ""}"
+                        )
+                    } else {
+                        val (prevLs, prevSs) = a5StorageSnapBefore
+                        val lsAdd = lsSet.filter { it !in prevLs }
+                        val lsRem = prevLs.filter { it !in lsSet }
+                        val ssAdd = ssSet.filter { it !in prevSs }
+                        val ssRem = prevSs.filter { it !in ssSet }
+                        com.example.data.AppLogger.info(
+                            "WEB-A5",
+                            "Storage($tag): host=$host(beforeHost=$a5StorageBeforeHost) ls=[${fmt(lsSet)}] ss=[${fmt(ssSet)}] lsAdd=[${fmt(lsAdd)}] lsRem=[${fmt(lsRem)}] ssAdd=[${fmt(ssAdd)}] ssRem=[${fmt(ssRem)}]${if (err.isNotBlank()) " err=$err" else ""}"
+                        )
+                    }
+                } catch (e: Exception) {
+                    com.example.data.AppLogger.info("WEB-A5", "Storage($tag): parseErr=${com.example.data.AppLogger.shortThrowable(e)}")
+                }
+            }
+        } catch (e: Exception) {
+            com.example.data.AppLogger.info("WEB-A5", "Storage($tag): evalErr=${com.example.data.AppLogger.shortThrowable(e)}")
+        }
+    }
+
+    val a5StartExitObservation: (WebView?, String, String) -> Unit = { wv, srcTag, curUrl ->
+        a5CheckpointJob?.cancel()
+        a5CookieSnapBefore = snapshotXboxCookieSignatures()
+        a5StorageSnapBefore = emptySet<String>() to emptySet()
+        a5StorageBeforeHost = ""
+        a5AwaitingWwwLanding = true
+        a5WwwStorageCapturedAfter = false
+        val nextSeq = a5ExitSeq + 1
+        a5ExitSeq = nextSeq
+        com.example.data.AppLogger.info(
+            "WEB-A5",
+            "ExitStart($srcTag seq=$nextSeq): ckBeforeCnt=${a5CookieSnapBefore.size} url=${com.example.data.AppLogger.safeUrlHostPath(curUrl)}"
+        )
+        a5CaptureStorageKeys(wv, "$srcTag seq=$nextSeq", true)
+    }
+
     val classifyPlayPushReason: (String?, String, String, com.example.data.AppConfig, String?, Boolean, Long) -> String =
         { oldHost, targetUrl, callbackSource, liveCfg, appReason, marketChanged, nowElapsed ->
             val isGameLink = targetUrl.contains("/products/", ignoreCase = true) ||
@@ -727,6 +909,7 @@ fun CloudBrowserScreen(
         classicSwitchInitiatedElapsedMs = nowElapsed
         lastClassicSwitchElapsedMs = nowElapsed
         pendingAppNavReason = "auto-classic-1of1(game=$gameKey)"
+        a5MarkAppReload("auto-classic-1of1")
         lastXboxUrl = retryClassicUrl
         lastLoggedClassicDecisionKey = ""
         a3PendingAutoRetryStartedAtMs = nowElapsed
@@ -839,6 +1022,9 @@ fun CloudBrowserScreen(
             val marketChangedOnNav = detectedMkt.isNotBlank() &&
                 prevMktBeforeNav.isNotBlank() &&
                 !detectedMkt.equals(prevMktBeforeNav, ignoreCase = true)
+            if (marketChangedOnNav) {
+                a5RecordOptOutEvent("mkt:$prevMktBeforeNav->$detectedMkt")
+            }
             if (detectedMkt.isNotBlank() && detectedMkt != lastSeenWebMarketLocale) {
                 val prevMkt = lastSeenWebMarketLocale
                 lastSeenWebMarketLocale = detectedMkt
@@ -854,7 +1040,58 @@ fun CloudBrowserScreen(
                 }
             }
 
+            if (newHost == "play.xbox.com" &&
+                targetUrl.contains("/migration/clear", ignoreCase = true) &&
+                !a5AwaitingWwwLanding
+            ) {
+                a5StartExitObservation(webViewInstance, "migration-clear", targetUrl)
+            }
+
             if (newHost == "www.xbox.com" || newHost == "xbox.com") {
+                if (a5AwaitingWwwLanding) {
+                    a5AwaitingWwwLanding = false
+                    val seq = a5ExitSeq
+                    a5LogCookieCheckpoint("T+0 seq=$seq url=$newSafePath src=$callbackSource")
+                    a5CaptureStorageKeys(webViewInstance, "T+0 seq=$seq", false)
+                    a5CheckpointJob?.cancel()
+                    a5CheckpointJob = a5Scope.launch {
+                        delay(10_000L)
+                        if (webViewInstance != null && a5ExitSeq == seq) {
+                            a5LogCookieCheckpoint("T+10s seq=$seq")
+                            a5CaptureStorageKeys(webViewInstance, "T+10s seq=$seq", false)
+                        }
+                        delay(50_000L)
+                        if (webViewInstance != null && a5ExitSeq == seq) {
+                            a5LogCookieCheckpoint("T+60s seq=$seq")
+                            a5CaptureStorageKeys(webViewInstance, "T+60s seq=$seq", false)
+                        }
+                        delay(120_000L)
+                        if (webViewInstance != null && a5ExitSeq == seq) {
+                            a5LogCookieCheckpoint("T+180s seq=$seq")
+                            a5CaptureStorageKeys(webViewInstance, "T+180s seq=$seq", false)
+                        }
+                    }
+                }
+                if ((callbackSource == "onPageStarted" || callbackSource == "onPageFinished") && a5ClassicStayStartMs == 0L) {
+                    a5ClassicStayStartMs = nowNavElapsed
+                    val stayStart = nowNavElapsed
+                    a5OptOutConfirmJob?.cancel()
+                    a5OptOutConfirmJob = a5Scope.launch {
+                        delay(5_000L)
+                        val curH = try { android.net.Uri.parse(currentMainFrameUrl).host?.lowercase() } catch (_: Exception) { null }
+                        if ((curH == "www.xbox.com" || curH == "xbox.com") &&
+                            a5ClassicStayStartMs == stayStart &&
+                            a5OptOutConfirmedAtMs == 0L
+                        ) {
+                            a5OptOutConfirmedAtMs = stayStart
+                            a5EventsSinceOptOut.clear()
+                            com.example.data.AppLogger.info(
+                                "WEB-A5",
+                                "OptOutAlive confirmed (>=5s on www) url=${com.example.data.AppLogger.safeUrlHostPath(currentMainFrameUrl)} srv=${currentServer.name}(${currentServer.ip}) mkt=${lastSeenWebMarketLocale.ifBlank { "default" }}"
+                            )
+                        }
+                    }
+                }
                 if (callbackSource == "onPageStarted" && a3FirstWwwStartElapsedMs < 0L) {
                     a3FirstWwwStartElapsedMs = sessionDtMs
                     com.example.data.AppLogger.info(
@@ -864,6 +1101,10 @@ fun CloudBrowserScreen(
                 }
                 if (callbackSource == "onPageFinished") {
                     awaitingReusedExitPreviewLoad = false
+                    if (!a5WwwStorageCapturedAfter && a5ExitSeq > 0) {
+                        a5WwwStorageCapturedAfter = true
+                        a5CaptureStorageKeys(webViewInstance, "T+0_wwwReady seq=$a5ExitSeq", false)
+                    }
                     if (!a3ClassicReadyLogged) {
                         a3ClassicReadyLogged = true
                         com.example.data.AppLogger.info(
@@ -913,6 +1154,18 @@ fun CloudBrowserScreen(
                     marketChangedOnNav,
                     nowNavElapsed
                 )
+                a5OptOutConfirmJob?.cancel()
+                a5ClassicStayStartMs = 0L
+                if (a5OptOutConfirmedAtMs > 0L && !targetUrl.contains("/migration/clear", ignoreCase = true)) {
+                    val lifespanSec = (nowNavElapsed - a5OptOutConfirmedAtMs) / 1000.0
+                    val evts = if (a5EventsSinceOptOut.isEmpty()) "none" else a5EventsSinceOptOut.joinToString(",")
+                    com.example.data.AppLogger.info(
+                        "WEB-A5",
+                        "OptOutEnded lifespan=${String.format(java.util.Locale.US, "%.1f", lifespanSec)}s reason=$pushReason src=$callbackSource events=[$evts] from=${oldSafePath.ifBlank { "(init)" }} to=$newSafePath"
+                    )
+                    a5OptOutConfirmedAtMs = 0L
+                    a5EventsSinceOptOut.clear()
+                }
                 if (enteringPlay) {
                     val pushDedupKey = "${oldSafePath.ifBlank { "(init)" }}->$newSafePath|$pushReason"
                     val isNewPush = pushDedupKey != a3LastPushLogKey || (nowNavElapsed - a3LastPushLogAtMs) > 1500L
@@ -930,6 +1183,34 @@ fun CloudBrowserScreen(
                                 "WEB-A3",
                                 "Push->play reason=$pushReason src=$callbackSource from=${oldSafePath.ifBlank { "(init)" }} to=$newSafePath dt=+${sessionDtMs}ms"
                             )
+                        }
+                        if (pushReason == "js-migrate") {
+                            val reloadDt = if (a5LastAppReloadAtMs > 0L) nowNavElapsed - a5LastAppReloadAtMs else -1L
+                            val afterAppReload = reloadDt in 0L..12_000L
+                            val reloadSrc = if (afterAppReload) "$a5LastAppReloadReason(+${reloadDt}ms)" else "none"
+                            val classicUrlAtMigrate = oldSafePath.ifBlank { "(unknown)" }
+                            val wvForRs = webViewInstance
+                            if (wvForRs != null) {
+                                try {
+                                    wvForRs.evaluateJavascript("document.readyState") { rsRaw ->
+                                        val rs = rsRaw?.trim()?.removeSurrounding("\"").orEmpty().ifBlank { "unknown" }
+                                        com.example.data.AppLogger.info(
+                                            "WEB-A5",
+                                            "JsMigrate classicUrl=$classicUrlAtMigrate readyState=$rs afterAppReload=$afterAppReload reloadSrc=$reloadSrc src=$callbackSource to=$newSafePath"
+                                        )
+                                    }
+                                } catch (_: Exception) {
+                                    com.example.data.AppLogger.info(
+                                        "WEB-A5",
+                                        "JsMigrate classicUrl=$classicUrlAtMigrate readyState=eval-err afterAppReload=$afterAppReload reloadSrc=$reloadSrc src=$callbackSource to=$newSafePath"
+                                    )
+                                }
+                            } else {
+                                com.example.data.AppLogger.info(
+                                    "WEB-A5",
+                                    "JsMigrate classicUrl=$classicUrlAtMigrate readyState=wv-null afterAppReload=$afterAppReload reloadSrc=$reloadSrc src=$callbackSource to=$newSafePath"
+                                )
+                            }
                         }
                     }
                 }
@@ -1042,6 +1323,7 @@ fun CloudBrowserScreen(
         exitPreviewSavedGameUrl = ""
         exitPreviewSavedGameTitle = ""
         pendingAppNavReason = reason
+        a5MarkAppReload(reason)
         lastXboxUrl = targetClassicUrl
         lastLoggedClassicDecisionKey = ""
         com.example.data.AppLogger.info(
@@ -1172,6 +1454,7 @@ fun CloudBrowserScreen(
             lastXboxUrl = targetClassicUrl
             suppressLoadingOverlayAfterExitPreview = true
             pendingAppNavReason = "exit-preview-classic-reuse($triggerReason)"
+            a5MarkAppReload("exit-preview-reuse")
             com.example.data.AppLogger.info(
                 "WEB-A3",
                 "Commit path=reuse-webview src=$triggerReason target=$targetSafe"
@@ -1861,6 +2144,7 @@ fun CloudBrowserScreen(
 
                         if (sig == "EXIT_PREVIEW_MANUAL_CLICK") {
                             captureActiveGameContext()
+                            a5StartExitObservation(this, "manual", curWebUrl)
                             a3CookieSnapBefore = snapshotXboxCookieSignatures()
                             a3CookieMetaBefore = emptyMap()
                             a3CookieMetaAfter = emptyMap()
@@ -1918,6 +2202,7 @@ fun CloudBrowserScreen(
                                 exitPreviewSawClassicNav = false
                                 exitPreviewSettleCheckPending = false
                                 a3CookieSnapBefore = snapshotXboxCookieSignatures()
+                                a5StartExitObservation(this, "armed", curWebUrl)
                                 a3CookieMetaAfter = emptyMap()
                                 a3CookieDiffPending = true
                                 a3CookieDiffAfterLogged = false
@@ -2559,6 +2844,7 @@ fun CloudBrowserScreen(
             otherAppUiOpen = otherAppUiOpen,
             onRequestBottomNoticeFocus = { isBottomNoticeFocused = true },
             onReleaseBottomNoticeFocus = { isBottomNoticeFocused = false },
+            onAppInitiatedReload = { reloadReason -> a5MarkAppReload(reloadReason) },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -3019,6 +3305,7 @@ private fun IsolatedInGameNoticeLayer(
     otherAppUiOpen: Boolean,
     onRequestBottomNoticeFocus: () -> Unit,
     onReleaseBottomNoticeFocus: () -> Unit,
+    onAppInitiatedReload: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -3086,6 +3373,7 @@ private fun IsolatedInGameNoticeLayer(
                 "UNLOCK",
                 "Reload WebView after auto-switch: ${autoSwitchedFrom.name} -> ${unlockSlice.currentServer.name}"
             )
+            onAppInitiatedReload("server-switch-auto")
             val safeCountry = org.json.JSONObject.quote(unlockSlice.currentServer.countryCode)
             val safeIp = org.json.JSONObject.quote(unlockSlice.currentServer.ip)
             val safeAzure = org.json.JSONObject.quote(unlockSlice.currentServer.azureEndpoint)
@@ -3288,6 +3576,7 @@ private fun IsolatedInGameNoticeLayer(
                                         val safeIp = org.json.JSONObject.quote(nextServer.ip)
                                         val safeAzure = org.json.JSONObject.quote(nextServer.azureEndpoint)
                                         val safeLocale = org.json.JSONObject.quote(effectiveLocale)
+                                        onAppInitiatedReload("server-switch-manual")
                                         webViewInstance.evaluateJavascript(
                                             "window.__lastUnlockSignal = null; if (window.__updateRegionAndLocale) window.__updateRegionAndLocale({ country: $safeCountry, ip: $safeIp, azureEndpoint: $safeAzure, bypassEnabled: true, locale: $safeLocale }); location.reload();",
                                             null
