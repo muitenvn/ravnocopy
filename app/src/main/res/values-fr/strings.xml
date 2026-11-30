@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">Auto</string>
     <string name="tv_set_ui_mode_phone">Mobile</string>
     <string name="tv_set_ui_mode_tv">TV</string>
+    <string name="gamepad_l3_bar_drag_hint">Glissez la barre L3 vers le haut ou le bas pour régler sa hauteur</string>
+    <string name="gamepad_l3_zone_distance_label">Hauteur de la barre L3</string>
+    <string name="gamepad_l3_zone_subtitle">Glissez le pouce jusqu’à la barre L3 au-dessus du stick pour sprinter</string>
+    <string name="gamepad_l3_bar_cd">Barre de déclenchement sprint L3</string>
 </resources>

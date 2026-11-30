@@ -64,6 +64,10 @@ internal val ALL_GAMEPAD_NODES = listOf(
     GamepadEditableNodeInfo("btn_y", "Nút Y (Vàng)", "Y Button (Yellow)", "Y", 3)
 )
 
+internal const val MIN_SPRINT_TRIGGER_DISTANCE = 1.45f
+internal const val DEFAULT_SPRINT_TRIGGER_DISTANCE = 1.65f
+internal const val MAX_SPRINT_TRIGGER_DISTANCE = 3.20f
+
 data class GamepadButtonBehavior(
     val pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     val turboHz: Int = 10,
@@ -76,7 +80,8 @@ data class GamepadButtonBehavior(
     val swipeUpBtn: Int = -1,
     val swipeDownBtn: Int = -1,
     val swipeLeftBtn: Int = -1,
-    val swipeRightBtn: Int = -1
+    val swipeRightBtn: Int = -1,
+    val sprintTriggerDistance: Float = DEFAULT_SPRINT_TRIGGER_DISTANCE
 ) {
     fun hasCustomDimensions(): Boolean {
         return abs(widthScale - 1.0f) >= 0.02f || abs(heightScale - 1.0f) >= 0.02f
@@ -93,7 +98,8 @@ data class GamepadButtonBehavior(
             swipeUpBtn == -1 &&
             swipeDownBtn == -1 &&
             swipeLeftBtn == -1 &&
-            swipeRightBtn == -1
+            swipeRightBtn == -1 &&
+            abs(sprintTriggerDistance - DEFAULT_SPRINT_TRIGGER_DISTANCE) < 0.02f
     }
 }
 
@@ -320,6 +326,8 @@ internal fun parseButtonBehaviors(raw: String): Map<String, GamepadButtonBehavio
                 val downBtn = dirParts.getOrNull(1)?.takeIf { it in 0..16 } ?: -1
                 val leftBtn = dirParts.getOrNull(2)?.takeIf { it in 0..16 } ?: -1
                 val rightBtn = dirParts.getOrNull(3)?.takeIf { it in 0..16 } ?: -1
+                val sprintDist = (fields.getOrNull(9)?.toFloatOrNull() ?: DEFAULT_SPRINT_TRIGGER_DISTANCE)
+                    .coerceIn(MIN_SPRINT_TRIGGER_DISTANCE, MAX_SPRINT_TRIGGER_DISTANCE)
                 val b = GamepadButtonBehavior(
                     pressMode = mode,
                     turboHz = hz,
@@ -332,7 +340,8 @@ internal fun parseButtonBehaviors(raw: String): Map<String, GamepadButtonBehavio
                     swipeUpBtn = upBtn,
                     swipeDownBtn = downBtn,
                     swipeLeftBtn = leftBtn,
-                    swipeRightBtn = rightBtn
+                    swipeRightBtn = rightBtn,
+                    sprintTriggerDistance = sprintDist
                 )
                 if (!b.isDefault()) {
                     result[nodeId] = b
@@ -358,7 +367,8 @@ internal fun serializeButtonBehaviors(map: Map<String, GamepadButtonBehavior>): 
             val dirSwipeCode = if (v.directionalSwipe) "1" else "0"
             val incShoulderCode = if (v.swipeIncludeShoulder) "1" else "0"
             val dirBtnsCode = "${v.swipeUpBtn},${v.swipeDownBtn},${v.swipeLeftBtn},${v.swipeRightBtn}"
-            "$k:${v.pressMode.name}|${v.turboHz.coerceIn(5, 20)}|$analogCode|$extrasCode|$wCode|$hCode|$dirSwipeCode|$incShoulderCode|$dirBtnsCode"
+            val sprintDistCode = ((v.sprintTriggerDistance.coerceIn(MIN_SPRINT_TRIGGER_DISTANCE, MAX_SPRINT_TRIGGER_DISTANCE) * 100f).roundToInt() / 100f).toString()
+            "$k:${v.pressMode.name}|${v.turboHz.coerceIn(5, 20)}|$analogCode|$extrasCode|$wCode|$hCode|$dirSwipeCode|$incShoulderCode|$dirBtnsCode|$sprintDistCode"
         }
 }
 

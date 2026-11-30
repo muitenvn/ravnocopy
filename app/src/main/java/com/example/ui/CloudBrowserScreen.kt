@@ -176,6 +176,8 @@ fun CloudBrowserScreen(
     var classicAutoRetryUsedThisSession by remember { mutableStateOf(false) }
     var migrationClearFailedThisSession by remember { mutableStateOf(false) }
     var proxyErrorAutoReloadUsedThisSession by remember { mutableStateOf(false) }
+    var http2ErrorAutoReloadCount by remember { mutableStateOf(0) }
+    var lastMainFrameErrorUrl by remember { mutableStateOf("") }
     var isClassicBounceBannerDismissed by remember { mutableStateOf(false) }
     var lastSeenWebMarketLocale by remember { mutableStateOf("") }
     var dismissedAtWebMarket by remember { mutableStateOf("") }
@@ -384,6 +386,8 @@ fun CloudBrowserScreen(
         classicAutoRetryUsedThisSession = false
         migrationClearFailedThisSession = false
         proxyErrorAutoReloadUsedThisSession = false
+        http2ErrorAutoReloadCount = 0
+        lastMainFrameErrorUrl = ""
     }
 
     LaunchedEffect(config.smartVpnEnabled, config.autoBypassEnabled) {
@@ -605,9 +609,7 @@ fun CloudBrowserScreen(
     val buildClassicNoCacheHeaders: (String) -> Map<String, String> = { locale ->
         mapOf(
             "Accept-Language" to "$locale,en;q=0.9",
-            "X-Edge-Shopping-Flag" to "0",
-            "Cache-Control" to "no-cache",
-            "Pragma" to "no-cache"
+            "Cache-Control" to "no-cache"
         )
     }
 
@@ -2637,8 +2639,12 @@ fun CloudBrowserScreen(
                                 }
                                 syncAutoExitJsFlag(view, url.orEmpty())
                             }
-                            url?.let {
-                                handleMainFrameNavigation(it, "onPageFinished")
+                            url?.let { finishedUrl ->
+                                if (finishedUrl != lastMainFrameErrorUrl && XboxBridge.isXboxHost(finishedUrl)) {
+                                    http2ErrorAutoReloadCount = 0
+                                    lastMainFrameErrorUrl = ""
+                                }
+                                handleMainFrameNavigation(finishedUrl, "onPageFinished")
                             }
                         }
 
@@ -2741,9 +2747,11 @@ fun CloudBrowserScreen(
                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
                             super.onReceivedError(view, request, error)
                             if (request?.isForMainFrame == true) {
-                                val safeHp = com.example.data.AppLogger.safeUrlHostPath(request.url?.toString())
+                                val reqUrl = request.url?.toString().orEmpty()
+                                val safeHp = com.example.data.AppLogger.safeUrlHostPath(reqUrl)
                                 val code = error?.errorCode ?: -1
                                 val desc = error?.description?.toString() ?: "Unknown"
+                                lastMainFrameErrorUrl = reqUrl
                                 android.util.Log.w("CloudBrowser", "Page error: $desc")
                                 com.example.data.AppLogger.error(
                                     "WEBVIEW",
@@ -2764,6 +2772,11 @@ fun CloudBrowserScreen(
                                 }
                                 val isProxyErr = desc.contains("ERR_PROXY", ignoreCase = true) ||
                                     desc.contains("ERR_TUNNEL", ignoreCase = true)
+                                val isProtocolErr = desc.contains("ERR_HTTP2_PROTOCOL_ERROR", ignoreCase = true) ||
+                                    desc.contains("ERR_QUIC_PROTOCOL_ERROR", ignoreCase = true) ||
+                                    desc.contains("ERR_SPDY_PROTOCOL_ERROR", ignoreCase = true) ||
+                                    desc.contains("ERR_CONNECTION_CLOSED", ignoreCase = true) ||
+                                    desc.contains("ERR_CONNECTION_RESET", ignoreCase = true)
                                 if (isProxyErr && !proxyErrorAutoReloadUsedThisSession) {
                                     proxyErrorAutoReloadUsedThisSession = true
                                     com.example.data.AppLogger.warn("WEBVIEW", "Proxy error -> clean & auto-reload once (1/1)")
@@ -2771,6 +2784,25 @@ fun CloudBrowserScreen(
                                     view?.postDelayed({ view.reload() }, 250L)
                                 } else if (isProxyErr) {
                                     com.example.data.AppLogger.warn("WEBVIEW", "Proxy error -> skip auto-reload (1/1 budget already used)")
+                                } else if (isProtocolErr && http2ErrorAutoReloadCount < 1 && XboxBridge.isXboxHost(reqUrl)) {
+                                    http2ErrorAutoReloadCount += 1
+                                    com.example.data.AppLogger.warn(
+                                        "WEBVIEW",
+                                        "HTTP2/Protocol err ($desc on $safeHp) -> clean retry once without extra headers (1/1)"
+                                    )
+                                    view?.postDelayed({
+                                        if (webViewInstance === view) {
+                                            try {
+                                                view.stopLoading()
+                                                view.loadUrl(reqUrl)
+                                            } catch (_: Exception) {}
+                                        }
+                                    }, 400L)
+                                } else if (isProtocolErr) {
+                                    com.example.data.AppLogger.warn(
+                                        "WEBVIEW",
+                                        "HTTP2/Protocol err ($desc on $safeHp) -> skip retry (1/1 budget already used)"
+                                    )
                                 }
                             }
                         }
@@ -2924,8 +2956,7 @@ fun CloudBrowserScreen(
                         buildClassicNoCacheHeaders(initLocale)
                     } else {
                         mapOf(
-                            "Accept-Language" to "$initLocale,en;q=0.9",
-                            "X-Edge-Shopping-Flag" to "0"
+                            "Accept-Language" to "$initLocale,en;q=0.9"
                         )
                     }
                     val initUaMode = if (initCfg.forceDesktopUserAgent) "desktop" else "mobile"
@@ -3861,6 +3892,7 @@ private fun IsolatedInGameNoticeLayer(
                         title = titleText,
                         subtitle = subtitleText,
                         actions = actions,
+                        autoDismissMs = if (autoSwitchedFrom != null) 15_000L else null,
                         onDismiss = dismissUnlockFailNotice,
                         testTag = "webview_unlock_fail_reminder_banner"
                     )
@@ -3890,6 +3922,7 @@ private fun IsolatedInGameNoticeLayer(
                                 onClick = onDismissMarketFallback
                             )
                         ),
+                        autoDismissMs = 15_000L,
                         onDismiss = onDismissMarketFallback,
                         testTag = "market_fallback_en_us_banner"
                     )
@@ -3925,6 +3958,7 @@ private fun IsolatedInGameNoticeLayer(
                                 onClick = onDismissClassicBounce
                             )
                         ),
+                        autoDismissMs = 12_000L,
                         onDismiss = onDismissClassicBounce,
                         testTag = "classic_bounce_reminder_banner"
                     )

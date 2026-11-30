@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">Otomatis</string>
     <string name="tv_set_ui_mode_phone">Ponsel</string>
     <string name="tv_set_ui_mode_tv">TV</string>
+    <string name="gamepad_l3_bar_drag_hint">Geser bilah L3 ke atas atau bawah untuk atur tinggi lari</string>
+    <string name="gamepad_l3_zone_distance_label">Tinggi pemicu L3</string>
+    <string name="gamepad_l3_zone_subtitle">Geser jempol hingga bilah L3 di atas stik untuk berlari</string>
+    <string name="gamepad_l3_bar_cd">Bilah pemicu lari cepat L3</string>
 </resources>

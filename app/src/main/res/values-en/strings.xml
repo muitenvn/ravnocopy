@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">Auto</string>
     <string name="tv_set_ui_mode_phone">Phone</string>
     <string name="tv_set_ui_mode_tv">TV</string>
+    <string name="gamepad_l3_bar_drag_hint">Drag the L3 bar up or down to set sprint height</string>
+    <string name="gamepad_l3_zone_distance_label">L3 trigger height</string>
+    <string name="gamepad_l3_zone_subtitle">Slide thumb up to the L3 bar above the stick to sprint</string>
+    <string name="gamepad_l3_bar_cd">L3 auto-sprint trigger bar</string>
 </resources>

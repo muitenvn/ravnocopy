@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">자동</string>
     <string name="tv_set_ui_mode_phone">휴대폰</string>
     <string name="tv_set_ui_mode_tv">TV</string>
+    <string name="gamepad_l3_bar_drag_hint">L3 바를 위아래로 드래그해 발동 높이를 조절하세요</string>
+    <string name="gamepad_l3_zone_distance_label">L3 발동 높이</string>
+    <string name="gamepad_l3_zone_subtitle">스틱 위 L3 바까지 엄지를 밀어 올리면 달리기(L3) 작동</string>
+    <string name="gamepad_l3_bar_cd">L3 자동 달리기 발동 바</string>
 </resources>

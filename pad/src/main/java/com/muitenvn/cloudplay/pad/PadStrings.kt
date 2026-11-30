@@ -2166,4 +2166,68 @@ object PadStrings {
         th = "เสร็จสิ้นการแก้ไข",
         ru = "Завершить правку"
     )
+
+    fun l3BarDragHint(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Kéo thanh L3 lên/xuống để chỉnh độ cao kích hoạt",
+        en = "Drag the L3 bar up or down to set sprint height",
+        es = "Arrastra la barra L3 arriba o abajo para ajustar la altura",
+        pt = "Arraste a barra L3 para cima ou para baixo para ajustar a altura",
+        fr = "Glissez la barre L3 vers le haut ou le bas pour régler sa hauteur",
+        de = "Ziehe die L3-Leiste hoch oder runter, um die Höhe anzupassen",
+        ja = "L3バーを上下にドラッグして発動高さを調整",
+        ko = "L3 바를 위아래로 드래그해 발동 높이를 조절하세요",
+        zh = "上下拖动 L3 触发条以调整冲刺高度",
+        id = "Geser bilah L3 ke atas atau bawah untuk atur tinggi lari",
+        th = "ลากแถบ L3 ขึ้นหรือลงเพื่อปรับความสูงการวิ่ง",
+        ru = "Перетащите полосу L3 вверх или вниз, чтобы задать высоту"
+    )
+
+    fun l3ZoneDistanceLabel(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Độ cao thanh L3",
+        en = "L3 trigger height",
+        es = "Altura de activación L3",
+        pt = "Altura da barra L3",
+        fr = "Hauteur de la barre L3",
+        de = "L3-Auslösehöhe",
+        ja = "L3バーの高さ",
+        ko = "L3 발동 높이",
+        zh = "L3 触发高度",
+        id = "Tinggi pemicu L3",
+        th = "ความสูงแถบ L3",
+        ru = "Высота зоны L3"
+    )
+
+    fun l3ZoneSubtitle(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Kéo ngón tay lên chạm thanh L3 phía trên cần để chạy nhanh",
+        en = "Slide thumb up to the L3 bar above the stick to sprint",
+        es = "Desliza el pulgar hasta la barra L3 sobre el stick para esprintar",
+        pt = "Deslize o polegar até a barra L3 acima do analógico para correr",
+        fr = "Glissez le pouce jusqu’à la barre L3 au-dessus du stick pour sprinter",
+        de = "Daumen bis zur L3-Leiste über dem Stick schieben zum Sprinten",
+        ja = "スティック上のL3バーまで親指を滑らせてダッシュ",
+        ko = "스틱 위 L3 바까지 엄지를 밀어 올리면 달리기(L3) 작동",
+        zh = "拇指向上滑至摇杆上方 L3 条即可触发冲刺",
+        id = "Geser jempol hingga bilah L3 di atas stik untuk berlari",
+        th = "เลื่อนนิ้วขึ้นไปแตะแถบ L3 เหนือแกนเพื่อวิ่งเร็ว",
+        ru = "Сдвиньте палец до полосы L3 над стиком для бега"
+    )
+
+    fun l3BarContentDesc(lang: PadLanguage) = tr(
+        lang = lang,
+        vi = "Thanh kích hoạt chạy nhanh L3",
+        en = "L3 auto-sprint trigger bar",
+        es = "Barra de activación rápida L3",
+        pt = "Barra de ativação de corrida L3",
+        fr = "Barre de déclenchement sprint L3",
+        de = "L3-Sprint-Auslöseleiste",
+        ja = "L3自動ダッシュ発動バー",
+        ko = "L3 자동 달리기 발동 바",
+        zh = "L3 自动冲刺触发条",
+        id = "Bilah pemicu lari cepat L3",
+        th = "แถบเปิดวิ่งเร็ว L3",
+        ru = "Полоса активации бега L3"
+    )
 }

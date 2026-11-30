@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">Auto</string>
     <string name="tv_set_ui_mode_phone">Celular</string>
     <string name="tv_set_ui_mode_tv">TV</string>
+    <string name="gamepad_l3_bar_drag_hint">Arraste a barra L3 para cima ou para baixo para ajustar a altura</string>
+    <string name="gamepad_l3_zone_distance_label">Altura da barra L3</string>
+    <string name="gamepad_l3_zone_subtitle">Deslize o polegar até a barra L3 acima do analógico para correr</string>
+    <string name="gamepad_l3_bar_cd">Barra de ativação de corrida L3</string>
 </resources>

@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">อัตโนมัติ</string>
     <string name="tv_set_ui_mode_phone">มือถือ</string>
     <string name="tv_set_ui_mode_tv">ทีวี</string>
+    <string name="gamepad_l3_bar_drag_hint">ลากแถบ L3 ขึ้นหรือลงเพื่อปรับความสูงการวิ่ง</string>
+    <string name="gamepad_l3_zone_distance_label">ความสูงแถบ L3</string>
+    <string name="gamepad_l3_zone_subtitle">เลื่อนนิ้วขึ้นไปแตะแถบ L3 เหนือแกนเพื่อวิ่งเร็ว</string>
+    <string name="gamepad_l3_bar_cd">แถบเปิดวิ่งเร็ว L3</string>
 </resources>

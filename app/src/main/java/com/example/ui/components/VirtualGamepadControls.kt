@@ -40,6 +40,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.example.data.GamepadButtonPressMode
 import com.example.data.GamepadStickCurve
 import kotlinx.coroutines.delay
@@ -61,8 +69,10 @@ internal fun VirtualAnalogStick(
     responseCurve: GamepadStickCurve = GamepadStickCurve.STANDARD,
     label: String,
     enableAutoSprintL3: Boolean,
+    sprintTriggerDistance: Float = DEFAULT_SPRINT_TRIGGER_DISTANCE,
     isEditMode: Boolean,
     onSprintStateChange: (Boolean) -> Unit,
+    onTouchVisualStateChange: (Boolean, Boolean, Float) -> Unit = { _, _, _ -> },
     onMove: (Float, Float) -> Unit
 ) {
     val density = LocalDensity.current
@@ -82,8 +92,12 @@ internal fun VirtualAnalogStick(
     val currentSensitivity by rememberUpdatedState(sensitivity)
     val currentCurve by rememberUpdatedState(responseCurve)
     val currentAutoSprint by rememberUpdatedState(enableAutoSprintL3)
+    val currentSprintDist by rememberUpdatedState(
+        sprintTriggerDistance.coerceIn(1.15f, MAX_SPRINT_TRIGGER_DISTANCE)
+    )
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnSprintChange by rememberUpdatedState(onSprintStateChange)
+    val currentOnTouchVisualChange by rememberUpdatedState(onTouchVisualStateChange)
 
     LaunchedEffect(isEditMode) {
         if (isEditMode) {
@@ -97,6 +111,7 @@ internal fun VirtualAnalogStick(
                 isAutoSprinting = false
                 currentOnSprintChange(false)
             }
+            currentOnTouchVisualChange(false, false, 0f)
         }
     }
 
@@ -108,6 +123,7 @@ internal fun VirtualAnalogStick(
             if (isAutoSprinting) {
                 currentOnSprintChange(false)
             }
+            currentOnTouchVisualChange(false, false, 0f)
         }
     }
 
@@ -201,23 +217,30 @@ internal fun VirtualAnalogStick(
                                     }
                                 }
 
-                                // Auto-Sprint L3: only activates when finger swipes PAST the top rim (> 128% radius),
-                                // then stays latched while the stick remains pushed forward (< -60% Y) so finger can relax.
+                                // Auto-Sprint L3: kích hoạt khi ngón tay kéo thẳng lên chạm vạch L3 phía trên cần,
+                                // giữ L3 khi cần còn đẩy lên trên (-60% Y) và nhả sạch khi hạ xuống hoặc thả tay.
                                 if (currentAutoSprint) {
                                     val rawUnclampedX = dx / maxRadiusPx
                                     val rawUnclampedY = dy / maxRadiusPx
+                                    val triggerY = (currentSprintDist - 0.12f).coerceAtLeast(1.10f)
                                     val shouldSprint = if (!isAutoSprinting) {
-                                        rawUnclampedY < -1.28f && abs(rawUnclampedX) < 0.56f
+                                        rawUnclampedY <= -triggerY && abs(rawUnclampedX) < 0.72f
                                     } else {
-                                        rawY < -0.60f && abs(rawX) < 0.68f
+                                        rawY < -0.60f && abs(rawX) < 0.72f
                                     }
                                     if (shouldSprint != isAutoSprinting) {
                                         isAutoSprinting = shouldSprint
                                         currentOnSprintChange(shouldSprint)
                                     }
-                                } else if (isAutoSprinting) {
-                                    isAutoSprinting = false
-                                    currentOnSprintChange(false)
+                                    val upProgress = ((-rawUnclampedY - 0.80f) / (triggerY - 0.80f).coerceAtLeast(0.25f))
+                                        .coerceIn(0f, 1f)
+                                    currentOnTouchVisualChange(true, isAutoSprinting, upProgress)
+                                } else {
+                                    if (isAutoSprinting) {
+                                        isAutoSprinting = false
+                                        currentOnSprintChange(false)
+                                    }
+                                    currentOnTouchVisualChange(true, false, 0f)
                                 }
                             }
 
@@ -243,6 +266,7 @@ internal fun VirtualAnalogStick(
                                     isAutoSprinting = false
                                     currentOnSprintChange(false)
                                 }
+                                currentOnTouchVisualChange(false, false, 0f)
                             }
                         }
                     }
@@ -276,18 +300,6 @@ internal fun VirtualAnalogStick(
             }
         }
 
-        if (isAutoSprinting || (enableAutoSprintL3 && isTouching)) {
-            Text(
-                text = if (isAutoSprinting) "» L3" else "▲ L3",
-                color = if (isAutoSprinting) HudCyan else HudMuted.copy(alpha = 0.65f),
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Black,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 4.dp)
-            )
-        }
-
         // Inner thumb knob matching mockup translucent white knob
         Box(
             modifier = Modifier
@@ -317,6 +329,198 @@ internal fun VirtualAnalogStick(
                 color = PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f)),
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = (12f * scale).sp
+            )
+        }
+    }
+}
+
+@Composable
+internal fun FloatingL3SprintZoneOverlay(
+    stickRect: Rect,
+    rootWidthPx: Int,
+    rootHeightPx: Int,
+    scale: Float,
+    opacity: Float,
+    sprintTriggerDistance: Float,
+    isEditMode: Boolean,
+    isStickSelected: Boolean,
+    isPositionLocked: Boolean,
+    isStickTouching: Boolean,
+    isAutoSprinting: Boolean,
+    upProgress: Float,
+    barContentDescription: String,
+    onSelectStick: () -> Unit,
+    onDistanceChange: (Float) -> Unit,
+    onDistanceDragFinished: () -> Unit
+) {
+    val showInPlay = !isEditMode && (isStickTouching || isAutoSprinting)
+    if (!isEditMode && !showInPlay) return
+
+    val density = LocalDensity.current
+    val maxRadiusPx = remember(stickRect.height) {
+        (stickRect.height * (44f / 122f)).coerceAtLeast(24f)
+    }
+    val barVisualWidthDp = (74.dp * scale).coerceIn(58.dp, 108.dp)
+    val barVisualHeightDp = (24.dp * scale).coerceIn(20.dp, 30.dp)
+    val touchBoxWidthDp = barVisualWidthDp.coerceAtLeast(80.dp)
+    val touchBoxHeightDp = 48.dp
+
+    val barVisualHeightPx = with(density) { barVisualHeightDp.toPx() }
+    val touchBoxWidthPx = with(density) { touchBoxWidthDp.toPx() }
+    val touchBoxHeightPx = with(density) { touchBoxHeightDp.toPx() }
+    val topSafeMarginPx = with(density) { 10.dp.toPx() }
+    val minGapAboveStickPx = with(density) { 4.dp.toPx() }
+
+    val stickCenterX = stickRect.center.x
+    val stickCenterY = stickRect.center.y
+    val maxBarCenterY = (stickRect.top - barVisualHeightPx / 2f - minGapAboveStickPx).coerceAtLeast(topSafeMarginPx)
+    val minBarCenterY = (topSafeMarginPx + barVisualHeightPx / 2f).coerceAtMost(maxBarCenterY)
+    val desiredBarCenterY = stickCenterY - maxRadiusPx * sprintTriggerDistance
+    val barCenterY = desiredBarCenterY.coerceIn(minBarCenterY, maxBarCenterY)
+
+    val maxAllowedDist = ((stickCenterY - minBarCenterY) / maxRadiusPx)
+        .coerceIn(MIN_SPRINT_TRIGGER_DISTANCE, MAX_SPRINT_TRIGGER_DISTANCE)
+
+    val guideTopY = barCenterY + barVisualHeightPx / 2f
+    val guideBottomY = stickRect.top
+    val guideHeightPx = (guideBottomY - guideTopY).coerceAtLeast(0f)
+
+    val currentDist by rememberUpdatedState(sprintTriggerDistance)
+    val currentMaxAllowedDist by rememberUpdatedState(maxAllowedDist)
+    val currentOnDistanceChange by rememberUpdatedState(onDistanceChange)
+    val currentOnDragFinished by rememberUpdatedState(onDistanceDragFinished)
+    val currentOnSelectStick by rememberUpdatedState(onSelectStick)
+
+    // Đường dẫn dọc nối từ đỉnh cần L lên thanh L3 (tonal flat, không blur/glow)
+    if (guideHeightPx > 2f && (isStickSelected || showInPlay)) {
+        val lineColor = when {
+            isAutoSprinting -> HudCyan.copy(alpha = 0.85f)
+            isEditMode && isStickSelected -> HudCyan.copy(alpha = 0.65f)
+            else -> HudAccent.copy(alpha = (0.28f + upProgress * 0.48f).coerceIn(0.25f, 0.78f))
+        }
+        val guideWidthDp = 4.dp
+        val guideWidthPx = with(density) { guideWidthDp.toPx() }
+        Canvas(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (stickCenterX - guideWidthPx / 2f).roundToInt(),
+                        guideTopY.roundToInt()
+                    )
+                }
+                .width(guideWidthDp)
+                .height(with(density) { guideHeightPx.toDp() })
+        ) {
+            val cx = size.width / 2f
+            if (isAutoSprinting) {
+                drawLine(
+                    color = lineColor,
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, size.height),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            } else {
+                drawLine(
+                    color = lineColor,
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, size.height),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
+                )
+            }
+        }
+    }
+
+    val boxLeftPx = (stickCenterX - touchBoxWidthPx / 2f)
+        .coerceIn(4f, (rootWidthPx - touchBoxWidthPx - 4f).coerceAtLeast(4f))
+    val boxTopPx = (barCenterY - touchBoxHeightPx / 2f)
+        .coerceIn(0f, (rootHeightPx - touchBoxHeightPx).coerceAtLeast(0f))
+
+    val pillBg = when {
+        isAutoSprinting -> Color(0xFF10313A).copy(alpha = opacity.coerceAtLeast(0.88f))
+        isEditMode && isStickSelected -> HudSelBg.copy(alpha = 0.94f)
+        isEditMode -> HudSurface.copy(alpha = 0.62f)
+        else -> HudSurface.copy(alpha = (opacity * 0.78f).coerceIn(0.32f, 0.86f))
+    }
+    val pillBorder = when {
+        isAutoSprinting -> HudCyan
+        isEditMode && isStickSelected -> HudCyan
+        isEditMode -> HudAccent.copy(alpha = 0.55f)
+        upProgress > 0.55f -> HudCyan.copy(alpha = 0.80f)
+        else -> Color.White.copy(alpha = (opacity * 0.45f).coerceIn(0.18f, 0.60f))
+    }
+    val pillTextColor = when {
+        isAutoSprinting -> HudCyan
+        isEditMode && isStickSelected -> HudCyan
+        isEditMode -> PadBtnText.copy(alpha = 0.72f)
+        upProgress > 0.55f -> HudCyan
+        else -> PadBtnText.copy(alpha = opacity.coerceIn(0.45f, 0.92f))
+    }
+    val barLabel = when {
+        isAutoSprinting -> "» L3"
+        isEditMode && isStickSelected && !isPositionLocked -> "↕ L3"
+        isEditMode -> "▲ L3"
+        else -> "▲ L3"
+    }
+
+    val interactionModifier = if (!isEditMode) {
+        Modifier
+    } else {
+        Modifier
+            .pointerInput(isStickSelected) {
+                detectTapGestures(onTap = { currentOnSelectStick() })
+            }
+            .then(
+                if (isPositionLocked) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(maxRadiusPx, isPositionLocked) {
+                        detectVerticalDragGestures(
+                            onDragStart = { currentOnSelectStick() },
+                            onDragEnd = { currentOnDragFinished() },
+                            onDragCancel = { currentOnDragFinished() },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                currentOnSelectStick()
+                                val nextDist = (currentDist - dragAmount / maxRadiusPx)
+                                    .coerceIn(MIN_SPRINT_TRIGGER_DISTANCE, currentMaxAllowedDist)
+                                currentOnDistanceChange(nextDist)
+                            }
+                        )
+                    }
+                }
+            )
+    }
+
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(boxLeftPx.roundToInt(), boxTopPx.roundToInt()) }
+            .size(width = touchBoxWidthDp, height = touchBoxHeightDp)
+            .then(interactionModifier)
+            .semantics { contentDescription = barContentDescription }
+            .testTag("virtual_gamepad_l3_sprint_bar"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = barVisualWidthDp, height = barVisualHeightDp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(pillBg)
+                .border(
+                    width = if (isAutoSprinting || (isEditMode && isStickSelected)) 1.6.dp else 1.dp,
+                    color = pillBorder,
+                    shape = RoundedCornerShape(999.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = barLabel,
+                color = pillTextColor,
+                fontSize = (10f * scale).coerceIn(9f, 13f).sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
             )
         }
     }

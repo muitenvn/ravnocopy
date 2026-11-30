@@ -1004,12 +1004,34 @@ private fun PadSingleNodePopoverBody(
                 }
                 PadPopoverSwitchRow(
                     title = PadStrings.tr(lang, "Tự chạy nhanh (L3)", "Auto Sprint (L3)"),
-                    subtitle = PadStrings.tr(lang, "Vuốt vượt đỉnh cần để bật L3", "Swipe past top rim to sprint"),
+                    subtitle = PadStrings.l3ZoneSubtitle(lang),
                     checked = effectiveAutoSprint,
                     onCheckedChange = { enabled ->
                         onUpdateGlobalSettings(globalSettings.copy(autoSprintL3Override = if (enabled) 1 else 0))
                     }
                 )
+                if (effectiveAutoSprint) {
+                    val distPct = (((nodeTuning.sprintTriggerDistance - PAD_MIN_SPRINT_TRIGGER_DISTANCE) /
+                        (PAD_MAX_SPRINT_TRIGGER_DISTANCE - PAD_MIN_SPRINT_TRIGGER_DISTANCE)) * 100f)
+                        .roundToInt()
+                        .coerceIn(0, 100)
+                    PadPopoverSliderRow(
+                        label = PadStrings.l3ZoneDistanceLabel(lang),
+                        valueText = "$distPct%",
+                        value = nodeTuning.sprintTriggerDistance,
+                        valueRange = PAD_MIN_SPRINT_TRIGGER_DISTANCE..PAD_MAX_SPRINT_TRIGGER_DISTANCE,
+                        onValueChange = { nextDist ->
+                            onUpdateNodeTuning(
+                                nodeTuning.copy(
+                                    sprintTriggerDistance = nextDist.coerceIn(
+                                        PAD_MIN_SPRINT_TRIGGER_DISTANCE,
+                                        PAD_MAX_SPRINT_TRIGGER_DISTANCE
+                                    )
+                                )
+                            )
+                        }
+                    )
+                }
             }
         }
     } else {

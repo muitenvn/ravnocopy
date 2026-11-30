@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +77,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.example.R
 import com.example.data.GamepadHapticLevel
 import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
@@ -154,6 +157,9 @@ fun VirtualGamepadOverlay(
     var selectedButtonId by remember { mutableStateOf<String?>(null) }
     var showAddButtonModal by remember { mutableStateOf(false) }
     var showEditGrid by remember { mutableStateOf(true) }
+    var leftStickIsTouching by remember { mutableStateOf(false) }
+    var leftStickIsAutoSprinting by remember { mutableStateOf(false) }
+    var leftStickUpProgress by remember { mutableFloatStateOf(0f) }
 
     var rootSizePx by remember { mutableStateOf(IntSize.Zero) }
     var rootPosInWindow by remember { mutableStateOf(Offset.Zero) }
@@ -1001,19 +1007,46 @@ fun VirtualGamepadOverlay(
             verticalAlignment = Alignment.Bottom
         ) {
             if ("left_stick" !in hiddenButtons) {
+                val leftStickScale = nodeScale("left_stick")
+                val leftStickBehavior = nodeBehavior("left_stick")
+                val leftStickRect = nodeBoundsMap["left_stick"]
+                val effectiveLeftSprintDist = remember(
+                    leftStickBehavior.sprintTriggerDistance,
+                    leftStickRect,
+                    leftStickScale,
+                    density
+                ) {
+                    val configured = leftStickBehavior.sprintTriggerDistance
+                        .coerceIn(MIN_SPRINT_TRIGGER_DISTANCE, MAX_SPRINT_TRIGGER_DISTANCE)
+                    if (leftStickRect != null && leftStickRect.height > 10f) {
+                        val maxRad = (leftStickRect.height * (44f / 122f)).coerceAtLeast(24f)
+                        val barHalfH = with(density) { (24.dp * leftStickScale).coerceIn(20.dp, 30.dp).toPx() } / 2f
+                        val topSafe = with(density) { 10.dp.toPx() } + barHalfH
+                        val maxReachable = ((leftStickRect.center.y - topSafe) / maxRad).coerceAtLeast(1.15f)
+                        configured.coerceAtMost(maxReachable)
+                    } else {
+                        configured
+                    }
+                }
                 Box(modifier = Modifier.draggableGamepadNode("left_stick")) {
                     VirtualAnalogStick(
                         opacity = nodeOpacity("left_stick"),
-                        scale = nodeScale("left_stick"),
+                        scale = leftStickScale,
                         innerDeadzone = config.leftStickInnerDeadzone,
                         outerDeadzone = config.leftStickOuterDeadzone,
                         sensitivity = config.leftStickSensitivity,
                         responseCurve = config.leftStickCurve,
                         label = "L",
                         enableAutoSprintL3 = config.gamepadSprintLockEnabled,
+                        sprintTriggerDistance = effectiveLeftSprintDist,
                         isEditMode = isEditPositionMode,
                         onSprintStateChange = { sprinting ->
                             sendButtonEvent(10, sprinting, nodeId = "left_stick")
+                        },
+                        onTouchVisualStateChange = { touching, sprinting, progress ->
+                            leftStickIsTouching = touching
+                            leftStickIsAutoSprinting = sprinting
+                            leftStickUpProgress = progress
                         },
                         onMove = { x, y ->
                             sendStickAxesPair(0, x, 1, y)
@@ -1285,6 +1318,53 @@ fun VirtualGamepadOverlay(
             }
         }
 
+        // Thanh kích hoạt chạy nhanh L3 nổi phía trên cần trái L (nằm dưới thanh công cụ sửa để không che nút Xong)
+        val leftStickOverlayRect = nodeBoundsMap["left_stick"]
+        if ("left_stick" !in hiddenButtons &&
+            config.gamepadSprintLockEnabled &&
+            leftStickOverlayRect != null &&
+            leftStickOverlayRect.height > 10f &&
+            rootSizePx.width > 0 &&
+            rootSizePx.height > 0
+        ) {
+            val leftBehavior = nodeBehavior("left_stick")
+            val isLeftSelectedInEdit = isEditPositionMode &&
+                (selectedButtonId == "left_stick" || activePopoverNodeId == "left_stick")
+            FloatingL3SprintZoneOverlay(
+                stickRect = leftStickOverlayRect,
+                rootWidthPx = rootSizePx.width,
+                rootHeightPx = rootSizePx.height,
+                scale = nodeScale("left_stick"),
+                opacity = nodeOpacity("left_stick"),
+                sprintTriggerDistance = leftBehavior.sprintTriggerDistance,
+                isEditMode = isEditPositionMode,
+                isStickSelected = isLeftSelectedInEdit,
+                isPositionLocked = isPositionLocked,
+                isStickTouching = leftStickIsTouching,
+                isAutoSprinting = leftStickIsAutoSprinting,
+                upProgress = leftStickUpProgress,
+                barContentDescription = stringResource(R.string.gamepad_l3_bar_cd),
+                onSelectStick = {
+                    if (selectedButtonId != "left_stick") {
+                        vibrate("left_stick")
+                    }
+                    selectedButtonId = "left_stick"
+                },
+                onDistanceChange = { nextDist ->
+                    val cur = nodeBehavior("left_stick")
+                    customButtonBehaviors["left_stick"] = cur.copy(
+                        sprintTriggerDistance = nextDist.coerceIn(
+                            MIN_SPRINT_TRIGGER_DISTANCE,
+                            MAX_SPRINT_TRIGGER_DISTANCE
+                        )
+                    )
+                },
+                onDistanceDragFinished = {
+                    saveButtonBehaviors()
+                }
+            )
+        }
+
         // Compact Edit Mode Toolbar (.edit-bar: hint, + Thêm nút, # Lưới, Khóa vị trí, ✓ Xong)
         if (isEditPositionMode) {
             Surface(
@@ -1377,6 +1457,8 @@ fun VirtualGamepadOverlay(
                             text = config.tr("✓ Xong", "✓ Done"),
                             onClick = {
                                 vibrate()
+                                saveCustomOffsets()
+                                saveButtonBehaviors()
                                 isEditPositionMode = false
                                 showAddButtonModal = false
                                 activePopoverNodeId = null
@@ -1393,6 +1475,14 @@ fun VirtualGamepadOverlay(
 
         // Bottom Toast Hint in Edit Mode (.toast) when no popover/modal is open
         if (isEditPositionMode && activePopoverNodeId == null && !showAddButtonModal) {
+            val editHintText = if (selectedButtonId == "left_stick" && config.gamepadSprintLockEnabled) {
+                stringResource(R.string.gamepad_l3_bar_drag_hint)
+            } else {
+                config.tr(
+                    "Nhấn đúp một nút để chỉnh riêng nút đó",
+                    "Double-tap any button to customize it"
+                )
+            }
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1403,10 +1493,7 @@ fun VirtualGamepadOverlay(
                 shadowElevation = 0.dp
             ) {
                 Text(
-                    text = config.tr(
-                        "Nhấn đúp một nút để chỉnh riêng nút đó",
-                        "Double-tap any button to customize it"
-                    ),
+                    text = editHintText,
                     color = HudMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)

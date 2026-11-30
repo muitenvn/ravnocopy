@@ -129,6 +129,10 @@ data class PadCustomButtonSpec(
     val assignedMask: Int = RemotePadButtons.A
 )
 
+internal const val PAD_MIN_SPRINT_TRIGGER_DISTANCE = 1.45f
+internal const val PAD_DEFAULT_SPRINT_TRIGGER_DISTANCE = 1.65f
+internal const val PAD_MAX_SPRINT_TRIGGER_DISTANCE = 3.20f
+
 data class PadNodeTuning(
     val dxNorm: Float = 0f,
     val dyNorm: Float = 0f,
@@ -148,7 +152,8 @@ data class PadNodeTuning(
     val hapticOverride: Int = -1,    // -1 = theo cài đặt chung, 0..3 = Tắt..Mạnh
     val hidden: Boolean = false,
     val pressMode: PadPressMode = PadPressMode.NORMAL,
-    val turboHz: Int = 10
+    val turboHz: Int = 10,
+    val sprintTriggerDistance: Float = PAD_DEFAULT_SPRINT_TRIGGER_DISTANCE
 ) {
     fun hasCustomDimensions(): Boolean =
         kotlin.math.abs(widthMult - 1.0f) >= 0.02f || kotlin.math.abs(heightMult - 1.0f) >= 0.02f
@@ -316,7 +321,10 @@ internal object PadControllerStorage {
                     hapticOverride = obj.optInt("hp", -1),
                     hidden = obj.optBoolean("hid", false),
                     pressMode = mode,
-                    turboHz = obj.optInt("hz", 10).coerceIn(5, 20)
+                    turboHz = obj.optInt("hz", 10).coerceIn(5, 20),
+                    sprintTriggerDistance = obj.optDouble("sd", PAD_DEFAULT_SPRINT_TRIGGER_DISTANCE.toDouble())
+                        .toFloat()
+                        .coerceIn(PAD_MIN_SPRINT_TRIGGER_DISTANCE, PAD_MAX_SPRINT_TRIGGER_DISTANCE)
                 )
             }
             out
@@ -355,6 +363,13 @@ internal object PadControllerStorage {
                         put("hid", v.hidden)
                         put("pm", v.pressMode.id)
                         put("hz", v.turboHz)
+                        put(
+                            "sd",
+                            v.sprintTriggerDistance.coerceIn(
+                                PAD_MIN_SPRINT_TRIGGER_DISTANCE,
+                                PAD_MAX_SPRINT_TRIGGER_DISTANCE
+                            ).toDouble()
+                        )
                     }
                 )
             }

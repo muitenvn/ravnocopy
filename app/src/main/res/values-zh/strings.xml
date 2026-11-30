@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">自动</string>
     <string name="tv_set_ui_mode_phone">手机</string>
     <string name="tv_set_ui_mode_tv">电视</string>
+    <string name="gamepad_l3_bar_drag_hint">上下拖动 L3 触发条以调整冲刺高度</string>
+    <string name="gamepad_l3_zone_distance_label">L3 触发高度</string>
+    <string name="gamepad_l3_zone_subtitle">拇指向上滑至摇杆上方 L3 条即可触发冲刺</string>
+    <string name="gamepad_l3_bar_cd">L3 自动冲刺触发条</string>
 </resources>

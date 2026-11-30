@@ -993,11 +993,34 @@ private fun SingleNodePopoverBody(
         if (isLeft) {
             HudSwitchRow(
                 title = config.tr("Tự chạy nhanh (L3)", "Auto Sprint (L3)"),
-                subtitle = config.tr("Vuốt vượt đỉnh cần để bật L3", "Swipe past top rim to sprint"),
+                subtitle = stringResource(R.string.gamepad_l3_zone_subtitle),
                 checked = config.gamepadSprintLockEnabled,
                 onCheckedChange = { SettingsRepository.updateGamepadSprintLockEnabled(it) },
                 bgColor = PopupColors.Surface2
             )
+            if (config.gamepadSprintLockEnabled) {
+                val distPct = (((nodeBehavior.sprintTriggerDistance - MIN_SPRINT_TRIGGER_DISTANCE) /
+                    (MAX_SPRINT_TRIGGER_DISTANCE - MIN_SPRINT_TRIGGER_DISTANCE)) * 100f)
+                    .roundToInt()
+                    .coerceIn(0, 100)
+                HudSliderRow(
+                    label = stringResource(R.string.gamepad_l3_zone_distance_label),
+                    valueText = "$distPct%",
+                    value = nodeBehavior.sprintTriggerDistance,
+                    valueRange = MIN_SPRINT_TRIGGER_DISTANCE..MAX_SPRINT_TRIGGER_DISTANCE,
+                    onValueChange = { nextDist ->
+                        onBehaviorChange(
+                            nodeBehavior.copy(
+                                sprintTriggerDistance = nextDist.coerceIn(
+                                    MIN_SPRINT_TRIGGER_DISTANCE,
+                                    MAX_SPRINT_TRIGGER_DISTANCE
+                                )
+                            )
+                        )
+                    },
+                    bgColor = PopupColors.Surface2
+                )
+            }
         }
     } else {
         // Hình dáng nút (nút trống tùy chỉnh)

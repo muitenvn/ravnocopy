@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">Авто</string>
     <string name="tv_set_ui_mode_phone">Телефон</string>
     <string name="tv_set_ui_mode_tv">ТВ</string>
+    <string name="gamepad_l3_bar_drag_hint">Перетащите полосу L3 вверх или вниз, чтобы задать высоту</string>
+    <string name="gamepad_l3_zone_distance_label">Высота зоны L3</string>
+    <string name="gamepad_l3_zone_subtitle">Сдвиньте палец до полосы L3 над стиком для бега</string>
+    <string name="gamepad_l3_bar_cd">Полоса активации бега L3</string>
 </resources>

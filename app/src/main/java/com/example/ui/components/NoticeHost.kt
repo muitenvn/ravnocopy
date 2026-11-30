@@ -255,13 +255,22 @@ fun InGameNoticeHost(
     val bottomPendingCount = (sortedBottom.size - 1).coerceAtLeast(0)
     val activeShortNotice by NoticeCenter.activeNotice.collectAsState()
 
-    // Tự động tắt cho các thông báo đẩy qua NoticeQueueState có autoDismissMs
+    // Tự động tắt cho các thông báo đẩy qua NoticeQueueState hoặc khai báo có autoDismissMs
     LaunchedEffect(activeTop?.id, activeTop?.autoDismissMs) {
         val ms = activeTop?.autoDismissMs ?: return@LaunchedEffect
         if (ms > 0L) {
             delay(ms)
             activeTop.onDismiss?.invoke()
             queueState.remove(activeTop.id, NoticeSlot.TOP)
+        }
+    }
+
+    LaunchedEffect(activeBottom?.id, activeBottom?.autoDismissMs, isBottomNoticeFocused) {
+        val ms = activeBottom?.autoDismissMs ?: return@LaunchedEffect
+        if (ms > 0L && !isBottomNoticeFocused) {
+            delay(ms)
+            activeBottom.onDismiss?.invoke()
+            queueState.remove(activeBottom.id, NoticeSlot.BOTTOM)
         }
     }
 

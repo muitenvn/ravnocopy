@@ -672,4 +672,8 @@
     <string name="tv_set_ui_mode_auto">Auto</string>
     <string name="tv_set_ui_mode_phone">Teléfono</string>
     <string name="tv_set_ui_mode_tv">TV</string>
+    <string name="gamepad_l3_bar_drag_hint">Arrastra la barra L3 arriba o abajo para ajustar la altura</string>
+    <string name="gamepad_l3_zone_distance_label">Altura de activación L3</string>
+    <string name="gamepad_l3_zone_subtitle">Desliza el pulgar hasta la barra L3 sobre el stick para esprintar</string>
+    <string name="gamepad_l3_bar_cd">Barra de activación rápida L3</string>
 </resources>
