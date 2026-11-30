@@ -75,6 +75,7 @@ fun AppLogDialog(
 ) {
     val context = LocalContext.current
     val logs by AppLogger.logs.collectAsState()
+    val detailedEnabled by AppLogger.detailedLoggingEnabled.collectAsState()
     var selectedFilter by remember { mutableStateOf("ALL") }
     var showExportMode by remember { mutableStateOf(false) }
 
@@ -82,21 +83,33 @@ fun AppLogDialog(
         showExportMode = false
     }
 
-    val (errorCount, warnCount) = remember(logs) {
+    val (errorCount, warnCount, detailCount) = remember(logs) {
         var errs = 0
         var warns = 0
+        var details = 0
         for (entry in logs) {
-            if (entry.level == AppLogLevel.ERROR) errs++
-            else if (entry.level == AppLogLevel.WARN) warns++
+            when (entry.level) {
+                AppLogLevel.ERROR -> errs++
+                AppLogLevel.WARN -> warns++
+                AppLogLevel.DEBUG -> details++
+                else -> Unit
+            }
         }
-        errs to warns
+        Triple(errs, warns, details)
     }
 
     val filteredLogs = remember(logs, selectedFilter) {
         val reversed = logs.asReversed()
         when (selectedFilter) {
             "ERRORS" -> reversed.filter { it.level == AppLogLevel.ERROR || it.level == AppLogLevel.WARN }
-            "UI" -> reversed.filter { it.tag == "UI" || it.tag == "WEBVIEW" }
+            "DETAIL" -> reversed.filter { it.level == AppLogLevel.DEBUG }
+            "WEB" -> reversed.filter {
+                it.tag == "WEBVIEW" || it.tag.startsWith("WEB-")
+            }
+            "INPUT" -> reversed.filter {
+                it.tag == "PAD" || it.tag == "INPUT" || it.tag == "TOUCH"
+            }
+            "UI" -> reversed.filter { it.tag == "UI" || it.tag == "SYSTEM" || it.tag == "WEBVIEW" }
             "PROBE" -> reversed.filter { it.tag == "PROBE" || it.tag == "PING" }
             "VPN" -> reversed.filter { it.tag == "VPN" || it.tag == "UNLOCK" || it.tag == "SMARTSELECT" }
             "STREAM" -> reversed.filter { it.tag == "STREAM" }
@@ -110,13 +123,21 @@ fun AppLogDialog(
     val copyFocusRequester = remember { FocusRequester() }
     val clearFocusRequester = remember { FocusRequester() }
     val retestFocusRequester = remember { FocusRequester() }
-    val filterKeys = remember { listOf("ALL", "ERRORS", "UI", "PROBE", "VPN", "STREAM", "PERF") }
+    val filterKeys = remember {
+        listOf("ALL", "ERRORS", "DETAIL", "WEB", "INPUT", "UI", "PROBE", "VPN", "STREAM", "PERF")
+    }
 
     val issueTotal = errorCount + warnCount
-    val filters = remember(logs.size, issueTotal, isEn) {
+    val detailFilterLabel = stringResource(R.string.log_filter_detail)
+    val webFilterLabel = stringResource(R.string.log_filter_web)
+    val inputPadFilterLabel = stringResource(R.string.log_filter_input_pad)
+    val filters = remember(logs.size, issueTotal, detailCount, isEn, detailFilterLabel, webFilterLabel, inputPadFilterLabel) {
         listOf(
             "ALL" to if (isEn) "All (${logs.size})" else "Tất cả (${logs.size})",
             "ERRORS" to if (isEn) "Errors ($issueTotal)" else "Chỉ lỗi ($issueTotal)",
+            "DETAIL" to "$detailFilterLabel ($detailCount)",
+            "WEB" to webFilterLabel,
+            "INPUT" to inputPadFilterLabel,
             "UI" to if (isEn) "Actions [UI]" else "Thao tác [UI]",
             "PROBE" to if (isEn) "Probe & Ping" else "Trạm đo & Ping",
             "VPN" to if (isEn) "VPN & Unlock" else "VPN & Vùng",
@@ -126,16 +147,27 @@ fun AppLogDialog(
     }
 
     val copyLogsAction: () -> Unit = {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val exportedText = if (selectedFilter == "PERF") {
-            PerformanceMonitor.buildShortPerfReport(isEn)
-        } else {
-            AppLogger.exportAsText() + "\n\n" + PerformanceMonitor.buildShortPerfReport(isEn)
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            if (selectedFilter == "PERF") {
+                val exportedText = PerformanceMonitor.buildShortPerfReport(isEn)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Ravno Log", exportedText))
+                NoticeCenter.success(context.getString(R.string.notice_logs_copied))
+            } else {
+                val perfTail = "\n\n" + PerformanceMonitor.buildShortPerfReport(isEn)
+                val (safeText, wasTruncated) = AppLogger.exportForClipboard(trailingSuffix = perfTail)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Ravno Log", safeText))
+                if (wasTruncated) {
+                    NoticeCenter.info(
+                        context.getString(R.string.log_clipboard_truncated_notice, logs.size)
+                    )
+                } else {
+                    NoticeCenter.success(context.getString(R.string.notice_logs_copied))
+                }
+            }
+        } catch (_: Throwable) {
+            NoticeCenter.warning(context.getString(R.string.log_clipboard_failed_notice))
         }
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Ravno Log", exportedText))
-        NoticeCenter.success(
-            context.getString(com.example.R.string.notice_logs_copied)
-        )
     }
 
     val retestPingAction: () -> Unit = {
@@ -233,14 +265,47 @@ fun AppLogDialog(
                                 .background(DirectCyan.copy(alpha = 0.14f), RoundedCornerShape(rDp(4f)))
                                 .padding(horizontal = rDp(5f), vertical = rDp(1.5f))
                         )
+                        if (!showExportMode) {
+                            val detailToggleBg = if (detailedEnabled) Color(0xFF16352A) else XboxSurface
+                            val detailToggleBorder = if (detailedEnabled) XboxNeonGreen.copy(alpha = 0.7f) else XboxCardBorder
+                            val detailToggleTextColor = if (detailedEnabled) XboxNeonGreen else TextSecondary
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(rDp(5f)))
+                                    .background(detailToggleBg)
+                                    .border(borderThin, detailToggleBorder, RoundedCornerShape(rDp(5f)))
+                                    .gamepadClickable(cornerRadius = rDp(5f)) {
+                                        com.example.data.SettingsRepository.updateDetailedLoggingEnabled(!detailedEnabled)
+                                    }
+                                    .padding(horizontal = rDp(6f), vertical = rDp(2f))
+                                    .testTag("app_log_detailed_toggle")
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (detailedEnabled) R.string.log_detailed_badge_on
+                                        else R.string.log_detailed_badge_off
+                                    ),
+                                    color = detailToggleTextColor,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = rSp(9f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                     Text(
                         text = if (showExportMode) {
                             stringResource(R.string.log_export_subtitle)
-                        } else if (isEn) {
-                            "${logs.size}/${AppLogger.MAX_LOGS} events · $errorCount errors, $warnCount warnings"
                         } else {
-                            "${logs.size}/${AppLogger.MAX_LOGS} bản ghi · $errorCount lỗi, $warnCount cảnh báo"
+                            stringResource(
+                                R.string.log_header_stats,
+                                logs.size,
+                                AppLogger.MAX_LOGS,
+                                errorCount,
+                                warnCount,
+                                detailCount
+                            )
                         },
                         color = when {
                             showExportMode -> TextSecondary
@@ -343,6 +408,7 @@ fun AppLogDialog(
                             val isError = entry.level == AppLogLevel.ERROR
                             val isWarn = entry.level == AppLogLevel.WARN
                             val badgeColor = when (entry.level) {
+                                AppLogLevel.DEBUG -> Color(0xFF7AD7E8)
                                 AppLogLevel.SUCCESS -> XboxNeonGreen
                                 AppLogLevel.WARN -> WarningAmber
                                 AppLogLevel.ERROR -> JapanRed
@@ -351,6 +417,7 @@ fun AppLogDialog(
                             val rowBgColor = when (entry.level) {
                                 AppLogLevel.ERROR -> Color(0xFF2B1115)
                                 AppLogLevel.WARN -> Color(0xFF241C0C)
+                                AppLogLevel.DEBUG -> Color(0xFF0A1416)
                                 else -> Color(0xFF0E1712)
                             }
                             val rowBorderColor = when (entry.level) {
@@ -361,12 +428,14 @@ fun AppLogDialog(
                             val msgColor = when (entry.level) {
                                 AppLogLevel.ERROR -> Color(0xFFFFB4AB)
                                 AppLogLevel.WARN -> Color(0xFFFFE082)
+                                AppLogLevel.DEBUG -> Color(0xFFB7D6DC)
                                 else -> TextPrimary
                             }
                             val levelIcon = when (entry.level) {
                                 AppLogLevel.ERROR -> "✕ "
                                 AppLogLevel.WARN -> "! "
                                 AppLogLevel.SUCCESS -> "✓ "
+                                AppLogLevel.DEBUG -> "· "
                                 AppLogLevel.INFO -> ""
                             }
 

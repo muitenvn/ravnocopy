@@ -2744,6 +2744,9 @@ fun CloudBrowserScreen(
                             return true
                         }
 
+                        private var lastDetailedSubErrLogMs = 0L
+                        private var lastDetailedSubHttpLogMs = 0L
+
                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
                             super.onReceivedError(view, request, error)
                             if (request?.isForMainFrame == true) {
@@ -2804,6 +2807,21 @@ fun CloudBrowserScreen(
                                         "HTTP2/Protocol err ($desc on $safeHp) -> skip retry (1/1 budget already used)"
                                     )
                                 }
+                            } else if (com.example.data.AppLogger.isDetailedLoggingEnabled()) {
+                                val reqUrl = request?.url?.toString().orEmpty()
+                                if (XboxBridge.isTrustedHost(reqUrl)) {
+                                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                                    if (nowMs - lastDetailedSubErrLogMs >= 300L) {
+                                        lastDetailedSubErrLogMs = nowMs
+                                        val safeHp = com.example.data.AppLogger.safeUrlHostPath(reqUrl)
+                                        val code = error?.errorCode ?: -1
+                                        val desc = error?.description?.toString() ?: "Unknown"
+                                        com.example.data.AppLogger.detail(
+                                            "WEB-HTTP",
+                                            "Sub err ($safeHp): code=$code desc=$desc"
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -2841,6 +2859,19 @@ fun CloudBrowserScreen(
                                         view.loadUrl(fallbackUrl, buildClassicNoCacheHeaders(liveLocale))
                                     }
                                 }
+                            } else if (statusCode >= 400 &&
+                                com.example.data.AppLogger.isDetailedLoggingEnabled() &&
+                                XboxBridge.isTrustedHost(reqUrl)
+                            ) {
+                                val nowMs = android.os.SystemClock.elapsedRealtime()
+                                if (nowMs - lastDetailedSubHttpLogMs >= 300L) {
+                                    lastDetailedSubHttpLogMs = nowMs
+                                    val safeHp = com.example.data.AppLogger.safeUrlHostPath(reqUrl)
+                                    com.example.data.AppLogger.detail(
+                                        "WEB-HTTP",
+                                        "HTTP $statusCode (sub): $safeHp"
+                                    )
+                                }
                             }
                         }
 
@@ -2861,6 +2892,7 @@ fun CloudBrowserScreen(
 
                     webChromeClient = object : WebChromeClient() {
                         private var lastConsoleErrLogMs = 0L
+                        private var lastConsoleDetailLogMs = 0L
 
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             val nextProgress = newProgress / 100f
@@ -2877,20 +2909,37 @@ fun CloudBrowserScreen(
                         }
 
                         override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
-                            if (consoleMessage != null &&
-                                consoleMessage.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR &&
-                                !streamController.uiState.value.isStreamConnected
-                            ) {
-                                val nowMs = android.os.SystemClock.elapsedRealtime()
-                                if (nowMs - lastConsoleErrLogMs >= 400L) {
-                                    lastConsoleErrLogMs = nowMs
-                                    val srcSafe = com.example.data.AppLogger.safeUrlHostPath(consoleMessage.sourceId())
-                                    val rawMsg = consoleMessage.message() ?: ""
-                                    val cleanMsg = com.example.data.AppLogger.sanitizeMessage(rawMsg).take(220)
-                                    com.example.data.AppLogger.warn(
-                                        "WEB-UI",
-                                        "JS err ($srcSafe:${consoleMessage.lineNumber()}): $cleanMsg"
-                                    )
+                            if (consoleMessage != null) {
+                                val level = consoleMessage.messageLevel()
+                                val inStream = streamController.uiState.value.isStreamConnected
+                                if (level == android.webkit.ConsoleMessage.MessageLevel.ERROR && !inStream) {
+                                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                                    if (nowMs - lastConsoleErrLogMs >= 400L) {
+                                        lastConsoleErrLogMs = nowMs
+                                        val srcSafe = com.example.data.AppLogger.safeUrlHostPath(consoleMessage.sourceId())
+                                        val rawMsg = consoleMessage.message() ?: ""
+                                        val cleanMsg = com.example.data.AppLogger.sanitizeMessage(rawMsg).take(220)
+                                        com.example.data.AppLogger.warn(
+                                            "WEB-UI",
+                                            "JS err ($srcSafe:${consoleMessage.lineNumber()}): $cleanMsg"
+                                        )
+                                    }
+                                } else if (com.example.data.AppLogger.isDetailedLoggingEnabled() &&
+                                    (level == android.webkit.ConsoleMessage.MessageLevel.ERROR ||
+                                        level == android.webkit.ConsoleMessage.MessageLevel.WARNING)
+                                ) {
+                                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                                    val minGap = if (inStream) 1500L else 800L
+                                    if (nowMs - lastConsoleDetailLogMs >= minGap) {
+                                        lastConsoleDetailLogMs = nowMs
+                                        val srcSafe = com.example.data.AppLogger.safeUrlHostPath(consoleMessage.sourceId())
+                                        val rawMsg = consoleMessage.message() ?: ""
+                                        val cleanMsg = com.example.data.AppLogger.sanitizeMessage(rawMsg).take(220)
+                                        com.example.data.AppLogger.detail(
+                                            "WEB-JS",
+                                            "JS ${level.name} ($srcSafe:${consoleMessage.lineNumber()}): $cleanMsg"
+                                        )
+                                    }
                                 }
                             }
                             return super.onConsoleMessage(consoleMessage)
@@ -2901,6 +2950,10 @@ fun CloudBrowserScreen(
                             val originScheme = request.origin?.scheme?.lowercase()
                             val originHost = request.origin?.host?.lowercase() ?: ""
                             val isTrustedOrigin = originScheme == "https" && XboxBridge.isTrustedDomainHost(originHost)
+                            com.example.data.AppLogger.detail(
+                                "WEBVIEW",
+                                "Permission request: origin=$originHost trusted=$isTrustedOrigin resources=${request.resources.joinToString(",")}"
+                            )
                             if (isTrustedOrigin) {
                                 val audioResources = request.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
                                 if (audioResources.isNotEmpty()) {

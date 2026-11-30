@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">Altura da barra L3</string>
     <string name="gamepad_l3_zone_subtitle">Deslize o polegar até a barra L3 acima do analógico para correr</string>
     <string name="gamepad_l3_bar_cd">Barra de ativação de corrida L3</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Registro detalhado</string>
+    <string name="log_detailed_toggle_desc">Registra detalhes extras de WebView HTTP/JS, telemetria do stream, controle, Pad e memória (até 10.000 linhas)</string>
+    <string name="log_detailed_badge_on">Detalhe: ON</string>
+    <string name="log_detailed_badge_off">Detalhe: OFF</string>
+    <string name="log_filter_detail">Detalhe [D]</string>
+    <string name="log_filter_web">Web e HTTP</string>
+    <string name="log_filter_input_pad">Controle e Pad</string>
+    <string name="log_clipboard_truncated_notice">Linhas mais recentes copiadas (limite da área de transferência). Use Exportar (.txt) para todas as %1$d linhas.</string>
+    <string name="log_clipboard_failed_notice">Não foi possível copiar. Use Exportar (.txt).</string>
+    <string name="log_header_stats">%1$d/%2$d linhas · %3$d erros · %4$d alertas · %5$d detalhe</string>
 </resources>

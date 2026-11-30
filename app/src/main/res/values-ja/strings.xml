@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">L3バーの高さ</string>
     <string name="gamepad_l3_zone_subtitle">スティック上のL3バーまで親指を滑らせてダッシュ</string>
     <string name="gamepad_l3_bar_cd">L3自動ダッシュ発動バー</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">詳細ログ記録</string>
+    <string name="log_detailed_toggle_desc">WebView HTTP/JS、ストリーム統計、コントローラー、Pad、メモリの詳細を記録（最大10,000行）</string>
+    <string name="log_detailed_badge_on">詳細: オン</string>
+    <string name="log_detailed_badge_off">詳細: オフ</string>
+    <string name="log_filter_detail">詳細 [D]</string>
+    <string name="log_filter_web">Web・HTTP</string>
+    <string name="log_filter_input_pad">入力・Pad</string>
+    <string name="log_clipboard_truncated_notice">最新行をコピーしました（クリップボード上限）。全%1$d行はファイル出力(.txt)をご利用ください。</string>
+    <string name="log_clipboard_failed_notice">コピーできませんでした。ファイル出力(.txt)をご利用ください。</string>
+    <string name="log_header_stats">%1$d/%2$d件 · エラー%3$d · 警告%4$d · 詳細%5$d</string>
 </resources>

@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">L3 触发高度</string>
     <string name="gamepad_l3_zone_subtitle">拇指向上滑至摇杆上方 L3 条即可触发冲刺</string>
     <string name="gamepad_l3_bar_cd">L3 自动冲刺触发条</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">详细诊断日志</string>
+    <string name="log_detailed_toggle_desc">记录更多 WebView HTTP/JS、串流遥测、手柄、Pad 与内存事件（最多 10,000 条）</string>
+    <string name="log_detailed_badge_on">详细: 开</string>
+    <string name="log_detailed_badge_off">详细: 关</string>
+    <string name="log_filter_detail">详细 [D]</string>
+    <string name="log_filter_web">Web 与 HTTP</string>
+    <string name="log_filter_input_pad">手柄与 Pad</string>
+    <string name="log_clipboard_truncated_notice">已复制最新日志（剪贴板容量限制）。如需全部 %1$d 条请使用导出文件 (.txt)。</string>
+    <string name="log_clipboard_failed_notice">无法复制到剪贴板，请使用导出文件 (.txt)。</string>
+    <string name="log_header_stats">%1$d/%2$d 条 · %3$d 错误 · %4$d 警告 · %5$d 详细</string>
 </resources>

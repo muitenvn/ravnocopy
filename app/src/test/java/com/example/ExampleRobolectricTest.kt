@@ -428,9 +428,12 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `test 6 A6 AppLogger redacts sensitive tokens before storing and enforces 300 lines and 64KB cap`() {
+    fun `test 6 A6 AppLogger redacts sensitive tokens before storing and enforces 10000 lines and byte cap`() {
         com.example.data.AppLogger.clear()
-        val rawSecretLog = """GET https://user:myPass123@xbox.com/play?access_token=abc987xyz Authorization: Bearer eyJhbGciOiJIUzI1NiJ9 Cookie: MSCC=secret_cookie; RPSAuth=tok123 {"token":"jsonSecret999","email":"gamer@example.com"}"""
+        com.example.data.AppLogger.setDetailedLoggingEnabled(true)
+        assertEquals(10_000, com.example.data.AppLogger.MAX_LOGS)
+
+        val rawSecretLog = """GET https://user:myPass123@xbox.com/play?access_token=abc987xyz&pin=4829 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9 Cookie: MSCC=secret_cookie; RPSAuth=tok123 {"token":"jsonSecret999","pin":"9988","ping":"42ms","email":"gamer@example.com"}"""
         com.example.data.AppLogger.info("AUTH", rawSecretLog)
 
         val storedEntry = com.example.data.AppLogger.logs.value.last()
@@ -440,15 +443,32 @@ class ExampleRobolectricTest {
         org.junit.Assert.assertFalse(storedEntry.message.contains("secret_cookie"))
         org.junit.Assert.assertFalse(storedEntry.message.contains("jsonSecret999"))
         org.junit.Assert.assertFalse(storedEntry.message.contains("gamer@example.com"))
+        org.junit.Assert.assertFalse(storedEntry.message.contains("4829"))
+        org.junit.Assert.assertFalse(storedEntry.message.contains("9988"))
+        assertTrue(storedEntry.message.contains("42ms"))
         assertTrue(storedEntry.message.contains("[REDACTED]"))
 
-        // Enforce 300 entries and 64KB limit
-        for (i in 1..350) {
-            com.example.data.AppLogger.info("TEST", "Log line $i with padding " + "X".repeat(220))
+        // Verify detailed DEBUG logging toggle
+        com.example.data.AppLogger.detail("STREAM", "Detailed telemetry sample #1")
+        assertEquals(com.example.data.AppLogLevel.DEBUG, com.example.data.AppLogger.logs.value.last().level)
+        val countWithDetailOn = com.example.data.AppLogger.logs.value.size
+        com.example.data.AppLogger.setDetailedLoggingEnabled(false)
+        com.example.data.AppLogger.detail("STREAM", "Should be skipped when detailed logging is OFF")
+        assertEquals(countWithDetailOn, com.example.data.AppLogger.logs.value.size)
+        com.example.data.AppLogger.setDetailedLoggingEnabled(true)
+
+        // Verify 10,000-entry ring buffer cap & clipboard truncation safety
+        com.example.data.AppLogger.clear()
+        for (i in 1..10_200) {
+            com.example.data.AppLogger.info("TEST", "Log entry #$i ok")
         }
-        assertTrue(com.example.data.AppLogger.logs.value.size <= com.example.data.AppLogger.MAX_LOGS)
-        val totalBytes = com.example.data.AppLogger.logs.value.sumOf { (it.timestamp.length + it.tag.length + it.message.length + 16) * 2 }
+        assertEquals(com.example.data.AppLogger.MAX_LOGS, com.example.data.AppLogger.logs.value.size)
+        val totalBytes = com.example.data.AppLogger.logs.value.sumOf { (it.timestamp.length + it.tag.length + it.message.length + 12) * 2 }
         assertTrue(totalBytes <= com.example.data.AppLogger.MAX_TOTAL_BYTES)
+
+        val (clipText, wasTruncated) = com.example.data.AppLogger.exportForClipboard(maxBytes = 32 * 1024)
+        assertTrue("Clipboard export must truncate large buffers safely", wasTruncated)
+        assertTrue(clipText.toByteArray(Charsets.UTF_8).size <= 32 * 1024)
 
         com.example.data.AppLogger.clear()
         assertTrue(com.example.data.AppLogger.logs.value.isEmpty())

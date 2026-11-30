@@ -772,6 +772,14 @@ internal fun SettingsAdvancedSection(
                 modifier = Modifier.testTag("dbip_attribution_text")
             )
 
+            SettingToggleRow(
+                title = androidx.compose.ui.res.stringResource(R.string.log_detailed_toggle_title),
+                subtitle = androidx.compose.ui.res.stringResource(R.string.log_detailed_toggle_desc),
+                checked = config.detailedLoggingEnabled,
+                onCheckedChange = { SettingsRepository.updateDetailedLoggingEnabled(it) },
+                switchTestTag = "settings_switch_detailed_logging"
+            )
+
             Button(
                 onClick = onOpenAppLog,
                 modifier = Modifier

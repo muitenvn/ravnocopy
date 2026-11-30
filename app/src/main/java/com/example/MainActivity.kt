@@ -159,6 +159,21 @@ class MainActivity : ComponentActivity() {
             breakdown = breakdown,
             onCreateStartElapsedMs = onCreateStartMs
         )
+        com.example.data.AppLogger.detailLazy("SYSTEM") {
+            val dm = resources.displayMetrics
+            val cfg = resources.configuration
+            val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val memInfo = android.app.ActivityManager.MemoryInfo()
+            runCatching { am?.getMemoryInfo(memInfo) }
+            val totalMb = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(0L)
+            val availMb = (memInfo.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+            val uiMode = SettingsRepository.config.value.appUiMode.name
+            val isTv = SettingsRepository.config.value.isEffectiveTvMode(applicationContext)
+            "Device init: ${Build.MANUFACTURER} ${Build.MODEL} | API ${Build.VERSION.SDK_INT} | " +
+                "screen=${dm.widthPixels}x${dm.heightPixels}@${"%.2f".format(java.util.Locale.US, dm.density)} " +
+                "(${cfg.screenWidthDp}x${cfg.screenHeightDp}dp ori=${cfg.orientation}) | " +
+                "RAM=${availMb}/${totalMb}MB | uiMode=$uiMode(tv=$isTv) | onCreate=${totalOnCreateMs}ms"
+        }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
             runCatching { com.example.cloudplay.XboxBridge.queryHardwareCodecSupport() }
         }
@@ -175,7 +190,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        com.example.data.AppLogger.detail("SYSTEM", "Activity resumed (browser=$isBrowserScreenActive)")
+    }
+
     override fun onPause() {
+        com.example.data.AppLogger.detail("SYSTEM", "Activity paused (browser=$isBrowserScreenActive)")
         com.example.cloudplay.PhysicalGamepadCaptureBus.releaseAllInGameKeys()
         com.example.cloudplay.RemotePadTvServer.forceReleaseAllInputsToNeutral()
         super.onPause()
@@ -191,7 +212,25 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            com.example.data.AppLogger.warn("SYSTEM", "Memory pressure critical: trimLevel=$level (browser=$isBrowserScreenActive)")
+        } else {
+            com.example.data.AppLogger.detail("SYSTEM", "Memory trim: level=$level (browser=$isBrowserScreenActive)")
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.example.data.AppLogger.detail(
+            "SYSTEM",
+            "Config changed: ori=${newConfig.orientation} screen=${newConfig.screenWidthDp}x${newConfig.screenHeightDp}dp (browser=$isBrowserScreenActive)"
+        )
+    }
+
     override fun onDestroy() {
+        com.example.data.AppLogger.detail("SYSTEM", "Activity destroyed")
         super.onDestroy()
         if (::streamController.isInitialized) {
             streamController.release()

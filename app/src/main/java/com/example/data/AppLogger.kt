@@ -20,6 +20,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 enum class AppLogLevel(val shortCode: String) {
+    DEBUG("D"),
     INFO("I"),
     SUCCESS("S"),
     WARN("W"),
@@ -27,6 +28,7 @@ enum class AppLogLevel(val shortCode: String) {
 
     companion object {
         fun fromShortCode(code: String): AppLogLevel = when (code.uppercase(Locale.ROOT)) {
+            "D" -> DEBUG
             "S" -> SUCCESS
             "W" -> WARN
             "E" -> ERROR
@@ -73,29 +75,44 @@ data class LogExportResult(
 
 /**
  * Persistent application logger backed by app-private internal storage (`filesDir`):
- * - Redacts sensitive tokens, cookies, credentials, emails, and auth URLs before RAM or disk storage.
- * - Keeps up to 1,500 recent lines (512 KB) in RAM for fast UI viewing, while persisting full unlimited
+ * - Redacts sensitive tokens, PINs, cookies, credentials, emails, and auth URLs before RAM or disk storage.
+ * - Keeps up to 10,000 recent lines (4 MB) in RAM for fast UI viewing, while persisting full unlimited
  *   per-launch session files grouped by app version under `filesDir/app_logs/v<version>/<session>.log`
- *   (safe archive cap: 32 MB / 120 oldest sessions) so file exports never truncate at 500 lines.
+ *   (safe archive cap: 64 MB / 150 oldest sessions) so file exports never truncate.
+ * - Supports toggleable detailed (`DEBUG` / `D/`) diagnostic logging with zero allocation when disabled.
  * - Uses compact single-line format (`HH:mm:ss.SSS I/TAG message`) and deduplicates rapid spam within 1.5s.
  */
 object AppLogger {
 
-    const val MAX_LOGS = 1500
-    const val MAX_PERF_LOGS = 100
-    const val MAX_TOTAL_BYTES = 512 * 1024 // 512 KB RAM ring buffer
+    const val MAX_LOGS = 10_000
+    const val MAX_PERF_LOGS = 500
+    const val MAX_TOTAL_BYTES = 4 * 1024 * 1024 // 4 MB RAM ring buffer for up to 10,000 entries
     const val PERSISTENT_LOG_FILE_NAME = "cloudplay_activity_log.txt"
     const val LOG_SESSIONS_DIR_NAME = "app_logs"
-    const val MAX_PERSISTENT_FILE_BYTES = 512 * 1024 // 512 KB rolling mirror
-    private const val ROTATED_KEEP_FILE_BYTES = 384 * 1024
-    private const val MAX_ARCHIVE_TOTAL_BYTES = 32L * 1024L * 1024L // 32 MB archive safety cap
-    private const val MAX_ARCHIVE_SESSIONS = 120
+    const val MAX_PERSISTENT_FILE_BYTES = 2 * 1024 * 1024 // 2 MB rolling mirror for fast reload
+    private const val ROTATED_KEEP_FILE_BYTES = 1536 * 1024
+    private const val MAX_ARCHIVE_TOTAL_BYTES = 64L * 1024L * 1024L // 64 MB archive safety cap
+    private const val MAX_ARCHIVE_SESSIONS = 150
+    const val MAX_CLIPBOARD_BYTES = 220 * 1024 // Safe Binder IPC ceiling (< 1 MB TransactionTooLargeException limit)
     private const val DUPLICATE_SUPPRESS_WINDOW_MS = 1500L
 
-    const val STORAGE_LOCATION_DESC_VI = "Lưu theo phiên bản & phiên mở trong bộ nhớ nội bộ (filesDir/app_logs, giữ đầy đủ để xuất file .txt, tự xóa khi bấm Xóa log, không ghi cookie/token)"
-    const val STORAGE_LOCATION_DESC_EN = "Persisted per app version & launch session in internal storage (filesDir/app_logs, full history for .txt export, deleted on Clear Log, no cookies/tokens)"
+    const val STORAGE_LOCATION_DESC_VI = "Lưu theo phiên bản & phiên mở trong bộ nhớ nội bộ (filesDir/app_logs, giữ tối đa 10.000 dòng trong RAM & đầy đủ để xuất file .txt, tự xóa khi bấm Xóa log, không ghi cookie/token/PIN)"
+    const val STORAGE_LOCATION_DESC_EN = "Persisted per app version & launch session in internal storage (filesDir/app_logs, up to 10,000 entries in RAM & full history for .txt export, deleted on Clear Log, no cookies/tokens/PIN)"
 
     private const val BATCH_FLUSH_INTERVAL_MS = 250L
+    private const val LARGE_BUFFER_UI_PUBLISH_INTERVAL_MS = 400L
+
+    @Volatile
+    private var detailedLoggingEnabledFlag: Boolean = true
+    private val _detailedLoggingEnabled = MutableStateFlow(true)
+    val detailedLoggingEnabled: StateFlow<Boolean> = _detailedLoggingEnabled.asStateFlow()
+
+    fun isDetailedLoggingEnabled(): Boolean = detailedLoggingEnabledFlag
+
+    fun setDetailedLoggingEnabled(enabled: Boolean) {
+        detailedLoggingEnabledFlag = enabled
+        _detailedLoggingEnabled.value = enabled
+    }
 
     private class RawLogRecord(
         val id: Long,
@@ -164,26 +181,28 @@ object AppLogger {
             }
         }
 
-    // Matches compact format: 13:16:00.526 I/VPN Check IP
-    private val COMPACT_LINE_REGEX = Regex("^(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\s+([ISWE])/([^\\s]+)\\s+(.*)$")
+    // Matches compact format: 13:16:00.526 I/VPN Check IP (supports D/I/S/W/E)
+    private val COMPACT_LINE_REGEX = Regex("^(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\s+([DISWE])/([^\\s]+)\\s+(.*)$")
     // Matches legacy format: [13:16:00.526] [VPN] [INFO] ...
-    private val LEGACY_LINE_REGEX = Regex("^\\[([^\\]]+)]\\s+\\[([^\\]]+)](?:\\s+\\[(INFO|SUCCESS|WARN|ERROR)])?\\s+(.*)$")
+    private val LEGACY_LINE_REGEX = Regex("^\\[([^\\]]+)]\\s+\\[([^\\]]+)](?:\\s+\\[(DEBUG|INFO|SUCCESS|WARN|ERROR)])?\\s+(.*)$")
     private val SESSION_FILENAME_REGEX = Regex("^(\\d{4})(\\d{2})(\\d{2})_(\\d{2})(\\d{2})(\\d{2})(?:_\\d{3})?_pid(\\d+)_c(\\d+)\\.log$")
 
     private val SENSITIVE_JSON_KEYS = setOf(
-        "token", "access_token", "refresh_token", "id_token", "auth", "authorization",
+        "token", "access_token", "refresh_token", "id_token", "session_token", "auth", "authorization",
         "cookie", "set-cookie", "cookies", "password", "passwd", "pwd", "secret",
         "client_secret", "apikey", "api_key", "email", "user_email", "session",
-        "session_id", "sessionid", "credential", "credentials", "bearer"
+        "session_id", "sessionid", "credential", "credentials", "bearer",
+        "pair_code", "pairing_code", "pair_pin", "pairing_pin", "hmac", "rpsauth", "rpssecauth"
     )
+    private val EXACT_SENSITIVE_JSON_KEYS = setOf("pin")
 
     private val BEARER_REGEX = Regex("(?i)\\bBearer\\s+[A-Za-z0-9\\-._~+/]+=*")
     private val HEADER_KV_REGEX = Regex(
-        "(?i)\\b(cookie|set-cookie|authorization|x-api-key|api_key|apikey|access_token|refresh_token|id_token|token|password|passwd|pwd|secret|client_secret)\\s*([:=])\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;\"'}]+)"
+        "(?i)\\b(cookie|set-cookie|authorization|x-api-key|x-ms-token|api_key|apikey|access_token|refresh_token|id_token|session_token|token|password|passwd|pwd|secret|client_secret|pair_code|pairing_code|pair_pin|pairing_pin|pin|hmac|rpsauth|rpssecauth)\\s*([:=])\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;\"'}]+)"
     )
     private val URL_USERINFO_REGEX = Regex("(?i)(https?://)([^/\\s:@]+:[^/\\s@]+@)")
     private val URL_QUERY_SECRET_REGEX = Regex(
-        "(?i)([?&](?:token|access_token|refresh_token|id_token|code|key|api_key|apikey|sig|signature|password|passwd|secret|auth|cookie)=)[^&\\s#\"']+"
+        "(?i)([?&](?:token|access_token|refresh_token|id_token|session_token|code|key|api_key|apikey|sig|signature|hmac|pin|pair_code|pairing_code|password|passwd|secret|auth|cookie)=)[^&\\s#\"']+"
     )
     private val EMAIL_REGEX = Regex("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b")
     private val JWT_REGEX = Regex("\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b")
@@ -716,8 +735,13 @@ object AppLogger {
             }
 
             val nowMs = System.currentTimeMillis()
+            val uiPublishInterval = if (ringBuffer.size > 2000) {
+                LARGE_BUFFER_UI_PUBLISH_INTERVAL_MS
+            } else {
+                BATCH_FLUSH_INTERVAL_MS
+            }
             val shouldPublishUi = unPublishedUiChanges &&
-                (publishUiNow || hasError || (nowMs - lastUiPublishAtMs) >= BATCH_FLUSH_INTERVAL_MS)
+                (publishUiNow || hasError || (nowMs - lastUiPublishAtMs) >= uiPublishInterval)
             if (shouldPublishUi) {
                 _logs.value = ArrayList(ringBuffer)
                 unPublishedUiChanges = false
@@ -1041,6 +1065,7 @@ object AppLogger {
 
     private fun isSensitiveKey(key: String): Boolean {
         val lower = key.trim().lowercase(Locale.ROOT)
+        if (lower in EXACT_SENSITIVE_JSON_KEYS) return true
         return SENSITIVE_JSON_KEYS.any { lower == it || lower.contains(it) }
     }
 
@@ -1102,6 +1127,16 @@ object AppLogger {
 
     fun info(tag: String, message: String) = log(tag, message, AppLogLevel.INFO)
 
+    fun detail(tag: String, message: String) {
+        if (!detailedLoggingEnabledFlag) return
+        log(tag, message, AppLogLevel.DEBUG)
+    }
+
+    fun detailLazy(tag: String, messageBuilder: () -> String) {
+        if (!detailedLoggingEnabledFlag) return
+        logLazy(tag, AppLogLevel.DEBUG, messageBuilder)
+    }
+
     fun success(tag: String, message: String) = log(tag, message, AppLogLevel.SUCCESS)
 
     fun warn(tag: String, message: String) = log(tag, message, AppLogLevel.WARN)
@@ -1147,10 +1182,68 @@ object AppLogger {
         processPendingLogsLocked(publishUiNow = true, flushDiskNow = false)
         val snapshot = _logs.value
         if (snapshot.isEmpty()) return "No logs recorded (App v$currentAppVersionName)."
-        val header = "# Ravno v$currentAppVersionName ($currentAppVersionCode) | ${snapshot.size} lines\n"
+        val header = "# Ravno v$currentAppVersionName ($currentAppVersionCode) | ${snapshot.size} lines | detailed=${if (detailedLoggingEnabledFlag) "ON" else "OFF"}\n"
         return header + snapshot.joinToString(separator = "\n") { entry ->
             formatEntryCompact(entry)
         }
+    }
+
+    /**
+     * Builds clipboard-safe log text capped below Android's 1 MB Binder IPC transaction limit
+     * so copying up to 10,000 log entries never triggers TransactionTooLargeException.
+     * Returns Pair(text, wasTruncated).
+     */
+    fun exportForClipboard(
+        maxBytes: Int = MAX_CLIPBOARD_BYTES,
+        trailingSuffix: String = ""
+    ): Pair<String, Boolean> {
+        processPendingLogsLocked(publishUiNow = true, flushDiskNow = false)
+        val snapshot = _logs.value
+        if (snapshot.isEmpty()) {
+            return ("No logs recorded (App v$currentAppVersionName)." + trailingSuffix) to false
+        }
+        val safeCap = maxBytes.coerceAtLeast(4 * 1024)
+        val suffixBytes = trailingSuffix.toByteArray(Charsets.UTF_8).size
+        val headerReserveBytes = 256
+        val budgetForLines = (safeCap - suffixBytes - headerReserveBytes).coerceAtLeast(2 * 1024)
+
+        val selectedReversed = ArrayList<String>(minOf(snapshot.size, 2048))
+        var usedBytes = 0
+        for (i in snapshot.indices.reversed()) {
+            val line = formatEntryCompact(snapshot[i])
+            val lineBytes = line.toByteArray(Charsets.UTF_8).size + 1
+            if (usedBytes + lineBytes > budgetForLines && selectedReversed.isNotEmpty()) {
+                break
+            }
+            selectedReversed.add(line)
+            usedBytes += lineBytes
+        }
+        val wasTruncated = selectedReversed.size < snapshot.size
+        val header = buildString {
+            append("# Ravno v").append(currentAppVersionName)
+                .append(" (").append(currentAppVersionCode).append(") | ")
+                .append(selectedReversed.size).append('/').append(snapshot.size)
+                .append(" lines | detailed=").append(if (detailedLoggingEnabledFlag) "ON" else "OFF")
+                .append('\n')
+            if (wasTruncated) {
+                append("# [Clipboard cap] Showing newest ")
+                    .append(selectedReversed.size)
+                    .append(" of ")
+                    .append(snapshot.size)
+                    .append(" lines. Use Export File (.txt) for full logs.\n")
+            }
+        }
+        val body = buildString(header.length + usedBytes + trailingSuffix.length + 16) {
+            append(header)
+            for (i in selectedReversed.indices.reversed()) {
+                append(selectedReversed[i])
+                if (i > 0) append('\n')
+            }
+            if (trailingSuffix.isNotEmpty()) {
+                append(trailingSuffix)
+            }
+        }
+        return body to wasTruncated
     }
 
     fun safeUrlHostPath(rawUrl: String?): String {

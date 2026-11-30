@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">Hauteur de la barre L3</string>
     <string name="gamepad_l3_zone_subtitle">Glissez le pouce jusqu’à la barre L3 au-dessus du stick pour sprinter</string>
     <string name="gamepad_l3_bar_cd">Barre de déclenchement sprint L3</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Journalisation détaillée</string>
+    <string name="log_detailed_toggle_desc">Enregistre les détails WebView HTTP/JS, télémétrie de flux, manette, Pad et mémoire (jusqu’à 10 000 lignes)</string>
+    <string name="log_detailed_badge_on">Détail : OUI</string>
+    <string name="log_detailed_badge_off">Détail : NON</string>
+    <string name="log_filter_detail">Détail [D]</string>
+    <string name="log_filter_web">Web &amp; HTTP</string>
+    <string name="log_filter_input_pad">Manette &amp; Pad</string>
+    <string name="log_clipboard_truncated_notice">Lignes récentes copiées (limite du presse-papiers). Utilisez Exporter (.txt) pour les %1$d lignes.</string>
+    <string name="log_clipboard_failed_notice">Impossible de copier. Utilisez Exporter (.txt).</string>
+    <string name="log_header_stats">%1$d/%2$d lignes · %3$d erreurs · %4$d alertes · %5$d détail</string>
 </resources>

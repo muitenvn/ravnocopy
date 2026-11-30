@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">L3-Auslösehöhe</string>
     <string name="gamepad_l3_zone_subtitle">Daumen bis zur L3-Leiste über dem Stick schieben zum Sprinten</string>
     <string name="gamepad_l3_bar_cd">L3-Sprint-Auslöseleiste</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Detaillierte Protokollierung</string>
+    <string name="log_detailed_toggle_desc">Erfasst zusätzliche WebView-HTTP/JS-, Stream-Telemetrie-, Controller-, Pad- und Speicherereignisse (bis 10.000 Zeilen)</string>
+    <string name="log_detailed_badge_on">Detail: EIN</string>
+    <string name="log_detailed_badge_off">Detail: AUS</string>
+    <string name="log_filter_detail">Detail [D]</string>
+    <string name="log_filter_web">Web &amp; HTTP</string>
+    <string name="log_filter_input_pad">Controller &amp; Pad</string>
+    <string name="log_clipboard_truncated_notice">Neueste Zeilen kopiert (Zwischenablage-Limit). Nutze Export (.txt) für alle %1$d Zeilen.</string>
+    <string name="log_clipboard_failed_notice">Kopieren fehlgeschlagen. Bitte Export (.txt) nutzen.</string>
+    <string name="log_header_stats">%1$d/%2$d Zeilen · %3$d Fehler · %4$d Warnungen · %5$d Detail</string>
 </resources>

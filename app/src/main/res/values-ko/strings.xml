@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">L3 발동 높이</string>
     <string name="gamepad_l3_zone_subtitle">스틱 위 L3 바까지 엄지를 밀어 올리면 달리기(L3) 작동</string>
     <string name="gamepad_l3_bar_cd">L3 자동 달리기 발동 바</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">상세 진단 로그</string>
+    <string name="log_detailed_toggle_desc">WebView HTTP/JS, 스트림 통계, 컨트롤러, Pad 및 메모리 상세 기록 (최대 10,000줄)</string>
+    <string name="log_detailed_badge_on">상세: 켜짐</string>
+    <string name="log_detailed_badge_off">상세: 꺼짐</string>
+    <string name="log_filter_detail">상세 [D]</string>
+    <string name="log_filter_web">Web·HTTP</string>
+    <string name="log_filter_input_pad">입력·Pad</string>
+    <string name="log_clipboard_truncated_notice">최신 로그만 복사되었습니다(클립보드 제한). 전체 %1$d줄은 파일 내보내기(.txt)를 사용하세요.</string>
+    <string name="log_clipboard_failed_notice">클립보드에 복사할 수 없습니다. 파일 내보내기(.txt)를 사용하세요.</string>
+    <string name="log_header_stats">%1$d/%2$d줄 · 오류 %3$d · 경고 %4$d · 상세 %5$d</string>
 </resources>

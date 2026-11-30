@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">Độ cao thanh L3</string>
     <string name="gamepad_l3_zone_subtitle">Kéo ngón tay lên chạm thanh L3 phía trên cần để chạy nhanh</string>
     <string name="gamepad_l3_bar_cd">Thanh kích hoạt chạy nhanh L3</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Ghi nhật ký chi tiết</string>
+    <string name="log_detailed_toggle_desc">Ghi thêm chi tiết mạng WebView, luồng game, tay cầm, Pad và bộ nhớ (tối đa 10.000 dòng)</string>
+    <string name="log_detailed_badge_on">Chi tiết: BẬT</string>
+    <string name="log_detailed_badge_off">Chi tiết: TẮT</string>
+    <string name="log_filter_detail">Chi tiết [D]</string>
+    <string name="log_filter_web">Web &amp; HTTP</string>
+    <string name="log_filter_input_pad">Tay cầm &amp; Pad</string>
+    <string name="log_clipboard_truncated_notice">Đã sao chép các dòng mới nhất (giới hạn bộ nhớ tạm). Dùng Xuất file (.txt) để lấy đủ %1$d dòng.</string>
+    <string name="log_clipboard_failed_notice">Không thể sao chép vào bộ nhớ tạm. Hãy dùng Xuất file (.txt).</string>
+    <string name="log_header_stats">%1$d/%2$d bản ghi · %3$d lỗi · %4$d cảnh báo · %5$d chi tiết</string>
 </resources>

@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">ความสูงแถบ L3</string>
     <string name="gamepad_l3_zone_subtitle">เลื่อนนิ้วขึ้นไปแตะแถบ L3 เหนือแกนเพื่อวิ่งเร็ว</string>
     <string name="gamepad_l3_bar_cd">แถบเปิดวิ่งเร็ว L3</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">บันทึกข้อมูลเชิงลึก</string>
+    <string name="log_detailed_toggle_desc">บันทึกรายละเอียด WebView HTTP/JS, สตรีม, จอย, Pad และหน่วยความจำเพิ่ม (สูงสุด 10,000 รายการ)</string>
+    <string name="log_detailed_badge_on">ละเอียด: เปิด</string>
+    <string name="log_detailed_badge_off">ละเอียด: ปิด</string>
+    <string name="log_filter_detail">ละเอียด [D]</string>
+    <string name="log_filter_web">เว็บ &amp; HTTP</string>
+    <string name="log_filter_input_pad">จอย &amp; Pad</string>
+    <string name="log_clipboard_truncated_notice">คัดลอกรายการล่าสุดแล้ว (จำกัดคลิปบอร์ด) ใช้ส่งออกไฟล์ (.txt) เพื่อดึงครบ %1$d รายการ</string>
+    <string name="log_clipboard_failed_notice">ไม่สามารถคัดลอกลงคลิปบอร์ดได้ กรุณาใช้ส่งออกไฟล์ (.txt)</string>
+    <string name="log_header_stats">%1$d/%2$d รายการ · %3$d ผิดพลาด · %4$d เตือน · %5$d ละเอียด</string>
 </resources>

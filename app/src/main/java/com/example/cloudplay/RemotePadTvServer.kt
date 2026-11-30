@@ -365,6 +365,10 @@ object RemotePadTvServer {
             )
         }
         refreshNsdRegistration()
+        com.example.data.AppLogger.detail(
+            "PAD",
+            "Remote Relay Pad connected: device=${deviceName.take(40)} slot=$brokerSlot"
+        )
     }
 
     internal fun onRemoteRelayInputState(decoded: RemotePadState) {
@@ -375,6 +379,7 @@ object RemotePadTvServer {
     internal fun onRemoteRelaySessionDisconnected() {
         forceReleaseAllInputsToNeutral()
         if (_state.value.activeTransportMode == TvPadTransportMode.REMOTE_RELAY) {
+            com.example.data.AppLogger.detail("PAD", "Remote Relay Pad disconnected -> neutral release")
             _state.update { cur ->
                 cur.copy(
                     status = TvServiceStatus.WAITING_FOR_PAIR,
@@ -413,6 +418,10 @@ object RemotePadTvServer {
                 )
             }
             registerNsdService(context, boundPort)
+            com.example.data.AppLogger.detail(
+                "PAD",
+                "TV Pad server listening: tcp=$boundPort udp=${_state.value.udpPort}"
+            )
 
             try {
                 while (isActive && !socket.isClosed) {
@@ -486,6 +495,10 @@ object RemotePadTvServer {
                         RemotePadProtocol.WATCHDOG_RELEASE_TIMEOUT_MS
                     }
                     if (elapsed >= timeoutMs) {
+                        com.example.data.AppLogger.detail(
+                            "PAD",
+                            "Watchdog released inputs to neutral after ${elapsed}ms (mode=${_state.value.activeTransportMode.name})"
+                        )
                         forceReleaseAllInputsToNeutral()
                     }
                 }
@@ -922,6 +935,10 @@ object RemotePadTvServer {
             )
         }
         refreshNsdRegistration()
+        com.example.data.AppLogger.detail(
+            "PAD",
+            "LAN Pad connected: device=${deviceName.take(40)} udp=${_state.value.udpPort}"
+        )
 
         sendFrame(
             writer,
@@ -969,6 +986,7 @@ object RemotePadTvServer {
         } catch (_: Exception) {
         } finally {
             if (activeClientSocketRef.compareAndSet(client, null)) {
+                com.example.data.AppLogger.detail("PAD", "LAN Pad disconnected -> neutral release")
                 activeClientWriterRef.set(null)
                 activeUdpSessionToken = null
                 lastReceivedUdpSequence.set(-1L)

@@ -1508,6 +1508,18 @@ internal fun TvSettingsScreen(
                             )
                         }
 
+                        item(key = "tv_info_detailed_log_toggle") {
+                            TvSettingToggleRow(
+                                title = stringResource(R.string.log_detailed_toggle_title),
+                                subtitle = stringResource(R.string.log_detailed_toggle_desc),
+                                checked = config.detailedLoggingEnabled,
+                                onCheckedChange = { SettingsRepository.updateDetailedLoggingEnabled(it) },
+                                scale = scale,
+                                onMoveLeftToCategory = moveFocusToCategory,
+                                testTag = "tv_info_detailed_log_row"
+                            )
+                        }
+
                         item(key = "tv_info_update") {
                             com.example.ui.components.UnifiedUpdateStatusRow(
                                 updateState = updateState,

@@ -87,6 +87,7 @@ class StreamController(private val context: Context) {
     private var sessionJitterBufferDelaySum: Double = 0.0
     private var sessionJitterBufferDelayCount: Int = 0
     private var sessionThermalHot: Boolean = false
+    private var sessionTelemetryLogTick: Int = 0
     private val sessionPingSamples = mutableListOf<Int>()
 
     init {
@@ -197,6 +198,10 @@ class StreamController(private val context: Context) {
             val config = SettingsRepository.config.value
             val isEn = config.isEnglishUI()
             val vpnState = VpnManager.state.value
+            com.example.data.AppLogger.detail(
+                "STREAM",
+                "Launch initiated: game=$finalTitle url=${com.example.data.AppLogger.safeUrlHostPath(_uiState.value.currentUrl)} vpn=${vpnState.mode.name} autoBypass=${config.autoBypassEnabled}"
+            )
 
             if (config.smartVpnEnabled) {
                 if (vpnState.mode != NetworkMode.VPN_JAPAN) {
@@ -261,6 +266,10 @@ class StreamController(private val context: Context) {
             val config = SettingsRepository.config.value
             val isEn = config.isEnglishUI()
             val isVpnActive = VpnManager.state.value.mode == NetworkMode.VPN_JAPAN
+            com.example.data.AppLogger.detail(
+                "STREAM",
+                "Stream connected: game=${syncedBookmark?.title ?: updatedTitle} vpn=${VpnManager.state.value.mode.name} autoBypass=${config.autoBypassEnabled}"
+            )
 
             if (config.autoBypassEnabled && !_uiState.value.autoBypassTriggered && isVpnActive) {
                 val delaySec = config.autoBypassDelaySeconds.coerceIn(1, 15)
@@ -285,6 +294,10 @@ class StreamController(private val context: Context) {
 
     fun onStreamDisconnected() {
         scope.launch {
+            com.example.data.AppLogger.detail(
+                "STREAM",
+                "Stream disconnected: game=${_uiState.value.gameTitle.orEmpty().ifBlank { "(unknown)" }}"
+            )
             launchFallbackJob?.cancel()
             launchFallbackJob = null
             NetworkOptimizer.setStreamActive(false)
@@ -314,6 +327,7 @@ class StreamController(private val context: Context) {
         sessionJitterBufferDelaySum = 0.0
         sessionJitterBufferDelayCount = 0
         sessionThermalHot = checkDeviceThermalModerateOrHigher()
+        sessionTelemetryLogTick = 0
         sessionPingSamples.clear()
 
         // Take initial sample and then sample every 5 seconds (up to 60 samples)
@@ -366,6 +380,14 @@ class StreamController(private val context: Context) {
         }
         if (!sessionThermalHot && checkDeviceThermalModerateOrHigher()) {
             sessionThermalHot = true
+        }
+        sessionTelemetryLogTick += 1
+        if (sessionTelemetryLogTick == 1 || sessionTelemetryLogTick % 6 == 0) {
+            com.example.data.AppLogger.detailLazy("STREAM") {
+                val decStr = String.format(java.util.Locale.US, "%.1f", t.decodeTimeMs)
+                val jbStr = String.format(java.util.Locale.US, "%.1f", t.jitterBufferDelayMs)
+                "Telemetry (#$sessionTelemetryLogTick): fps=${t.fps} rtt=${t.rttMs}ms jitter=${t.jitterMs}ms decode=${decStr}ms jb=${jbStr}ms dropped=${t.framesDropped} freezes=${t.freezeCount} hot=$sessionThermalHot"
+            }
         }
     }
 
@@ -479,6 +501,10 @@ class StreamController(private val context: Context) {
             framesDecoded = sessionMaxFramesDecoded
         )
         com.example.data.SessionHistoryRepository.recordSession(record)
+        com.example.data.AppLogger.detail(
+            "STREAM",
+            "Session saved: game=$resolvedGameTitle dur=${durationSec}s avgFps=$avgFps avgPing=${avgPing}ms avgDecode=${avgDecode}ms dropped=$sessionMaxFramesDropped freezes=$sessionMaxFreezeCount net=${resolvedNetworkType.ifBlank { "OTHER" }}"
+        )
     }
 
     internal fun downsamplePingTimeline(samples: List<Int>, maxPoints: Int = 60): List<Int> {

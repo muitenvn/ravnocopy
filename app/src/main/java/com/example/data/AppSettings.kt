@@ -873,7 +873,8 @@ data class AppConfig(
     val allowCellularLiveProxySync: Boolean = false,
     val xboxWebUiMode: XboxWebUiMode = XboxWebUiMode.CLASSIC,
     val autoExitPreviewHandlerEnabled: Boolean = true,
-    val appUiMode: AppUiMode = AppUiMode.AUTO
+    val appUiMode: AppUiMode = AppUiMode.AUTO,
+    val detailedLoggingEnabled: Boolean = true
 ) {
     fun isEffectiveTvMode(context: Context): Boolean {
         return when (appUiMode) {
@@ -1201,13 +1202,15 @@ object SettingsRepository {
                 AppUiMode.valueOf(
                     sp.getString("app_ui_mode", AppUiMode.AUTO.name) ?: AppUiMode.AUTO.name
                 )
-            } catch (_: Exception) { AppUiMode.AUTO }
+            } catch (_: Exception) { AppUiMode.AUTO },
+            detailedLoggingEnabled = sp.getBoolean("detailed_logging_enabled", true)
         )
         // Đồng bộ tự động độ phân giải theo mức chất lượng đồ họa đã chọn; giữ nguyên lựa chọn User-Agent của người dùng
         val synced = loaded.copy(
             streamRenderScale = if (loaded.lowEndDeviceMode) StreamRenderScale.PERFORMANCE_75 else loaded.cellularMode.autoRenderScale
         )
         _config.value = synced
+        AppLogger.setDetailedLoggingEnabled(synced.detailedLoggingEnabled)
         AppLogger.info(
             "WEB-UI",
             "Init Xbox UI: mode=${synced.xboxWebUiMode.name} ua=${if (synced.forceDesktopUserAgent) "desktop" else "mobile"} mkt=${synced.getEffectiveLocale()} url=${AppLogger.safeUrlHostPath(synced.targetRegionUrl)}"
@@ -1310,6 +1313,7 @@ object SettingsRepository {
             putString("xbox_web_ui_mode", c.xboxWebUiMode.name)
             putBoolean("auto_exit_preview_handler_enabled", c.autoExitPreviewHandlerEnabled)
             putString("app_ui_mode", c.appUiMode.name)
+            putBoolean("detailed_logging_enabled", c.detailedLoggingEnabled)
             apply()
         }
     }
@@ -2804,14 +2808,24 @@ object SettingsRepository {
                 enableGlobalpingProbe = false,
                 enableGeoIpHttpsFallback = true,
                 allowDbIpCellularDownload = false,
-                appUiMode = AppUiMode.AUTO
+                appUiMode = AppUiMode.AUTO,
+                detailedLoggingEnabled = true
             )
         }
+        AppLogger.setDetailedLoggingEnabled(true)
         persist(_config.value)
         AppLogger.info(
             "RESET",
             "Reset all Advanced settings (mode=${_config.value.xboxWebUiMode.name} mkt=${_config.value.getEffectiveLocale()})"
         )
+    }
+
+    fun updateDetailedLoggingEnabled(enabled: Boolean) {
+        val old = _config.value.detailedLoggingEnabled
+        _config.update { it.copy(detailedLoggingEnabled = enabled) }
+        AppLogger.setDetailedLoggingEnabled(enabled)
+        persist(_config.value)
+        logSettingChange("detailedLogging", old, enabled)
     }
 
     fun updateGyroEnabled(enabled: Boolean) {

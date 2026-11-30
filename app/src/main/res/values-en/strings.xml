@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">L3 trigger height</string>
     <string name="gamepad_l3_zone_subtitle">Slide thumb up to the L3 bar above the stick to sprint</string>
     <string name="gamepad_l3_bar_cd">L3 auto-sprint trigger bar</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Detailed Diagnostic Logging</string>
+    <string name="log_detailed_toggle_desc">Records extra WebView HTTP/JS, stream telemetry, controller, Pad &amp; memory events (up to 10,000 lines)</string>
+    <string name="log_detailed_badge_on">Detail: ON</string>
+    <string name="log_detailed_badge_off">Detail: OFF</string>
+    <string name="log_filter_detail">Detail [D]</string>
+    <string name="log_filter_web">Web &amp; HTTP</string>
+    <string name="log_filter_input_pad">Input &amp; Pad</string>
+    <string name="log_clipboard_truncated_notice">Copied latest lines (clipboard limit). Use Export File (.txt) for all %1$d lines.</string>
+    <string name="log_clipboard_failed_notice">Could not copy to clipboard. Use Export File (.txt) instead.</string>
+    <string name="log_header_stats">%1$d/%2$d lines · %3$d errors · %4$d warnings · %5$d detail</string>
 </resources>

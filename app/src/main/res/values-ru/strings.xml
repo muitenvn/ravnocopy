@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">Высота зоны L3</string>
     <string name="gamepad_l3_zone_subtitle">Сдвиньте палец до полосы L3 над стиком для бега</string>
     <string name="gamepad_l3_bar_cd">Полоса активации бега L3</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Подробный журнал диагностики</string>
+    <string name="log_detailed_toggle_desc">Записывает подробности WebView HTTP/JS, телеметрии потока, геймпада, Pad и памяти (до 10 000 записей)</string>
+    <string name="log_detailed_badge_on">Подробно: ВКЛ</string>
+    <string name="log_detailed_badge_off">Подробно: ВЫКЛ</string>
+    <string name="log_filter_detail">Подробно [D]</string>
+    <string name="log_filter_web">Web и HTTP</string>
+    <string name="log_filter_input_pad">Геймпад и Pad</string>
+    <string name="log_clipboard_truncated_notice">Скопированы последние строки (лимит буфера). Используйте Экспорт (.txt) для всех %1$d строк.</string>
+    <string name="log_clipboard_failed_notice">Не удалось скопировать. Используйте Экспорт (.txt).</string>
+    <string name="log_header_stats">%1$d/%2$d строк · %3$d ошибок · %4$d предупр. · %5$d подробно</string>
 </resources>

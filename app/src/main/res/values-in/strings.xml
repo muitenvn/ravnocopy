@@ -676,4 +676,16 @@
     <string name="gamepad_l3_zone_distance_label">Tinggi pemicu L3</string>
     <string name="gamepad_l3_zone_subtitle">Geser jempol hingga bilah L3 di atas stik untuk berlari</string>
     <string name="gamepad_l3_bar_cd">Bilah pemicu lari cepat L3</string>
+
+    <!-- Detailed Logging & 10,000-entry Capacity -->
+    <string name="log_detailed_toggle_title">Log Diagnostik Terperinci</string>
+    <string name="log_detailed_toggle_desc">Mencatat detail ekstra WebView HTTP/JS, telemetri stream, kontroler, Pad &amp; memori (hingga 10.000 baris)</string>
+    <string name="log_detailed_badge_on">Detail: AKTIF</string>
+    <string name="log_detailed_badge_off">Detail: MATI</string>
+    <string name="log_filter_detail">Detail [D]</string>
+    <string name="log_filter_web">Web &amp; HTTP</string>
+    <string name="log_filter_input_pad">Kontroler &amp; Pad</string>
+    <string name="log_clipboard_truncated_notice">Baris terbaru disalin (batas papan klip). Gunakan Ekspor (.txt) untuk semua %1$d baris.</string>
+    <string name="log_clipboard_failed_notice">Gagal menyalin ke papan klip. Gunakan Ekspor (.txt).</string>
+    <string name="log_header_stats">%1$d/%2$d baris · %3$d galat · %4$d peringatan · %5$d detail</string>
 </resources>

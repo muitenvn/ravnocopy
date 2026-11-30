@@ -113,6 +113,7 @@ class GamepadDetector(context: Context) : InputManager.InputDeviceListener {
             }
         }
 
+        val prev = cachedStatus
         val resolved = GamepadStatus(
             hasPhysicalController = foundGamepad,
             controllerName = name,
@@ -124,6 +125,12 @@ class GamepadDetector(context: Context) : InputManager.InputDeviceListener {
         )
         cachedStatus = resolved
         _status.value = resolved
+        if (prev == null || prev != resolved) {
+            com.example.data.AppLogger.detail(
+                "INPUT",
+                "Controller state: physical=$foundGamepad count=$count brand=$brand transport=${transport.ifBlank { "NONE" }} vidPid=${vidPid.ifBlank { "-" }} rumble=$hasRumble name=${name.take(40)}"
+            )
+        }
     }
 
     override fun onInputDeviceAdded(deviceId: Int) {
