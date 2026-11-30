@@ -180,6 +180,30 @@ fun CloudBrowserScreen(
     var classicSwitchInitiatedElapsedMs by remember { mutableStateOf(0L) }
     var lastLoggedClassicDecisionKey by remember { mutableStateOf("") }
 
+    // A3 passive telemetry & safe WebView reuse states
+    val browserSessionOpenElapsedMs = remember { android.os.SystemClock.elapsedRealtime() }
+    var a3FirstWwwStartElapsedMs by remember { mutableStateOf(-1L) }
+    var a3FirstPlayPushElapsedMs by remember { mutableStateOf(-1L) }
+    var a3ClassicCommitLogged by remember { mutableStateOf(false) }
+    var a3ClassicReadyLogged by remember { mutableStateOf(false) }
+    var a3LastOauthHostElapsedMs by remember { mutableStateOf(0L) }
+    var a3LastPushLogKey by remember { mutableStateOf("") }
+    var a3LastPushLogAtMs by remember { mutableStateOf(0L) }
+    var a3PendingAutoRetryStartedAtMs by remember { mutableStateOf(0L) }
+    var a3PendingAutoRetryTargetSafe by remember { mutableStateOf("") }
+    var a3CookieSnapBefore by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var a3CookieMetaBefore by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var a3CookieMetaAfter by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var a3CookieDiffPending by remember { mutableStateOf(false) }
+    var a3CookieDiffAfterLogged by remember { mutableStateOf(false) }
+    var a3CookieSessionSeq by remember { mutableStateOf(0) }
+    var hasDocumentStartScriptAttached by remember { mutableStateOf(false) }
+    var exitPreviewSawClassicNav by remember { mutableStateOf(false) }
+    var exitPreviewSettleCheckPending by remember { mutableStateOf(false) }
+    var awaitingReusedExitPreviewLoad by remember { mutableStateOf(false) }
+    var reusedExitPreviewTargetUrl by remember { mutableStateOf("") }
+    var reusedExitPreviewFallbackUsed by remember { mutableStateOf(false) }
+
     val extractXboxUrlMarketLocale: (String) -> String = { rawUrl ->
         try {
             val u = android.net.Uri.parse(rawUrl)
@@ -489,6 +513,132 @@ fun CloudBrowserScreen(
         } catch (_: Exception) {}
     }
 
+    val isOauthOrMicrosoftAuthHost: (String?) -> Boolean = { rawHost ->
+        val h = rawHost?.lowercase().orEmpty()
+        h == "login.live.com" ||
+            h == "login.microsoftonline.com" ||
+            h == "account.live.com" ||
+            h == "account.microsoft.com" ||
+            h == "sisu.xboxlive.com" ||
+            h == "login.microsoft.com" ||
+            h.startsWith("sts.") ||
+            h.endsWith(".sts.microsoft.com")
+    }
+
+    // Chỉ chụp TÊN cookie và hash trong RAM để phát hiện đổi giá trị; TUYỆT ĐỐI không lưu/ghi giá trị hay token.
+    val snapshotXboxCookieSignatures: () -> Map<String, Int> = {
+        val out = linkedMapOf<String, Int>()
+        try {
+            val cm = CookieManager.getInstance()
+            val targets = listOf(
+                "www" to "https://www.xbox.com/play",
+                "play" to "https://play.xbox.com/",
+                "root" to "https://xbox.com/"
+            )
+            for ((scopeTag, targetUrl) in targets) {
+                val raw = cm.getCookie(targetUrl).orEmpty()
+                if (raw.isBlank()) continue
+                raw.split(";").forEach { part ->
+                    val trimmed = part.trim()
+                    if (trimmed.isNotEmpty()) {
+                        val eqIdx = trimmed.indexOf('=')
+                        val name = (if (eqIdx > 0) trimmed.substring(0, eqIdx) else trimmed).trim()
+                        val valueHash = if (eqIdx > 0) trimmed.substring(eqIdx + 1).hashCode() else 0
+                        if (name.isNotEmpty()) {
+                            out["$scopeTag:$name"] = valueHash
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        out
+    }
+
+    val parseCookieStoreMetaPayload: (String) -> Map<String, String> = { raw ->
+        val out = linkedMapOf<String, String>()
+        if (raw.isNotBlank()) {
+            raw.split(";").forEach { item ->
+                val atIdx = item.indexOf('@')
+                if (atIdx > 0) {
+                    val name = item.substring(0, atIdx).trim()
+                    val attrs = item.substring(atIdx + 1).split("^")
+                    val dom = attrs.getOrNull(0).orEmpty()
+                    val path = attrs.getOrNull(1).orEmpty().ifBlank { "/" }
+                    val exp = attrs.getOrNull(2).orEmpty().ifBlank { "?" }
+                    if (name.isNotEmpty()) {
+                        out[name] = "dom=$dom,path=$path,exp=$exp"
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    val logExitPreviewCookieDiff: (String, Boolean) -> Unit = diff@{ trigger, markCompleted ->
+        if (!a3CookieDiffPending) return@diff
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {}
+        val before = a3CookieSnapBefore
+        val after = snapshotXboxCookieSignatures()
+        val metaMap = linkedMapOf<String, String>().apply {
+            putAll(a3CookieMetaBefore)
+            putAll(a3CookieMetaAfter)
+        }
+
+        fun formatGrouped(keys: Collection<String>): String {
+            if (keys.isEmpty()) return "none"
+            val grouped = linkedMapOf<String, MutableSet<String>>()
+            for (k in keys) {
+                val sep = k.indexOf(':')
+                val scope = if (sep > 0) k.substring(0, sep) else "?"
+                val name = if (sep > 0) k.substring(sep + 1) else k
+                grouped.getOrPut(name) { linkedSetOf() }.add(scope)
+            }
+            return grouped.entries.take(20).joinToString(",") { (nm, scopes) ->
+                val scopeStr = scopes.joinToString("+")
+                val meta = metaMap[nm]
+                if (meta != null) "$nm[$scopeStr,$meta]" else "$nm[$scopeStr,cm]"
+            } + if (grouped.size > 20) ",+${grouped.size - 20}" else ""
+        }
+
+        val addedKeys = after.keys.filter { it !in before.keys }
+        val removedKeys = before.keys.filter { it !in after.keys }
+        val changedKeys = after.keys.filter { it in before.keys && after[it] != before[it] }
+        val metaSrc = if (metaMap.isNotEmpty()) "cm+cookieStore" else "cm-host-scope-only"
+
+        com.example.data.AppLogger.info(
+            "WEB-A3-CK",
+            "CkDiff($trigger): added=[${formatGrouped(addedKeys)}] changed=[${formatGrouped(changedKeys)}] removed=[${formatGrouped(removedKeys)}] cnt=${before.size}->${after.size} meta=$metaSrc"
+        )
+        if (markCompleted) {
+            a3CookieDiffAfterLogged = true
+            a3CookieDiffPending = false
+        }
+    }
+
+    val classifyPlayPushReason: (String?, String, String, com.example.data.AppConfig, String?, Boolean, Long) -> String =
+        { oldHost, targetUrl, callbackSource, liveCfg, appReason, marketChanged, nowElapsed ->
+            val isGameLink = targetUrl.contains("/products/", ignoreCase = true) ||
+                targetUrl.contains("/launch/", ignoreCase = true) ||
+                targetUrl.contains("/games/", ignoreCase = true)
+            when {
+                liveCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC ||
+                    !liveCfg.autoExitPreviewHandlerEnabled ||
+                    appReason?.contains("mode-change", ignoreCase = true) == true -> "manual-or-off"
+                isOauthOrMicrosoftAuthHost(oldHost) ||
+                    (a3LastOauthHostElapsedMs > 0L && (nowElapsed - a3LastOauthHostElapsedMs) <= 15_000L) -> "oauth-return"
+                marketChanged -> "market-change"
+                callbackSource == "shouldOverride(redirect=true)" -> "http-redirect"
+                isGameLink && oldHost != "www.xbox.com" && oldHost != "xbox.com" -> "play-game-link"
+                targetUrl.contains("/migrate", ignoreCase = true) ||
+                    oldHost == "www.xbox.com" ||
+                    oldHost == "xbox.com" -> "js-migrate"
+                isGameLink -> "play-game-link"
+                else -> "manual-or-off"
+            }
+        }
+
     val logClassicDecisionOnce: (String, String, Boolean) -> Unit = { decisionKey, message, isWarn ->
         if (lastLoggedClassicDecisionKey != decisionKey) {
             lastLoggedClassicDecisionKey = decisionKey
@@ -579,9 +729,15 @@ fun CloudBrowserScreen(
         pendingAppNavReason = "auto-classic-1of1(game=$gameKey)"
         lastXboxUrl = retryClassicUrl
         lastLoggedClassicDecisionKey = ""
+        a3PendingAutoRetryStartedAtMs = nowElapsed
+        a3PendingAutoRetryTargetSafe = com.example.data.AppLogger.safeUrlHostPath(retryClassicUrl)
         com.example.data.AppLogger.info(
             "WEB-UI",
-            "Auto-switch Classic: SWITCH (1/1, pushback=$fromPushback, game=$gameKey, src=$source) -> ${com.example.data.AppLogger.safeUrlHostPath(retryClassicUrl)}"
+            "Auto-switch Classic: SWITCH (1/1, pushback=$fromPushback, game=$gameKey, src=$source) -> $a3PendingAutoRetryTargetSafe"
+        )
+        com.example.data.AppLogger.info(
+            "WEB-A3-RETRY",
+            "Retry 1/1 started from=$safePath -> $a3PendingAutoRetryTargetSafe (pushback=$fromPushback)"
         )
         val wv = webViewInstance
         wv?.post {
@@ -621,6 +777,13 @@ fun CloudBrowserScreen(
         val oldHost = oldUri?.host?.lowercase()
         val newHost = newUri?.host?.lowercase()
 
+        val nowNavElapsed = android.os.SystemClock.elapsedRealtime()
+        val sessionDtMs = nowNavElapsed - browserSessionOpenElapsedMs
+        if (isOauthOrMicrosoftAuthHost(newHost)) {
+            a3LastOauthHostElapsedMs = nowNavElapsed
+        }
+        val appReasonSnapshot = pendingAppNavReason
+
         if (newSafePath.isNotBlank() && oldSafePath != newSafePath) {
             val actualSurface = when (newHost) {
                 "play.xbox.com" -> "NEW_UI (play.xbox.com)"
@@ -628,7 +791,7 @@ fun CloudBrowserScreen(
                 else -> "OTHER (${newHost ?: "unknown"})"
             }
             val uaMode = if (liveCfg.forceDesktopUserAgent) "desktop" else "mobile"
-            val appReason = pendingAppNavReason
+            val appReason = appReasonSnapshot
             val decisionSource = when {
                 oldHost in listOf("www.xbox.com", "xbox.com") && newHost == "play.xbox.com" &&
                     liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC -> {
@@ -672,6 +835,10 @@ fun CloudBrowserScreen(
         // Chỉ lưu URL có host thuộc xbox.com (bỏ login.live.com, microsoftonline.com...)
         if (XboxBridge.isXboxHost(targetUrl)) {
             val detectedMkt = extractXboxUrlMarketLocale(targetUrl)
+            val prevMktBeforeNav = lastSeenWebMarketLocale
+            val marketChangedOnNav = detectedMkt.isNotBlank() &&
+                prevMktBeforeNav.isNotBlank() &&
+                !detectedMkt.equals(prevMktBeforeNav, ignoreCase = true)
             if (detectedMkt.isNotBlank() && detectedMkt != lastSeenWebMarketLocale) {
                 val prevMkt = lastSeenWebMarketLocale
                 lastSeenWebMarketLocale = detectedMkt
@@ -688,6 +855,43 @@ fun CloudBrowserScreen(
             }
 
             if (newHost == "www.xbox.com" || newHost == "xbox.com") {
+                if (callbackSource == "onPageStarted" && a3FirstWwwStartElapsedMs < 0L) {
+                    a3FirstWwwStartElapsedMs = sessionDtMs
+                    com.example.data.AppLogger.info(
+                        "WEB-A3",
+                        "t1=wwwStart +${sessionDtMs}ms url=$newSafePath"
+                    )
+                }
+                if (callbackSource == "onPageFinished") {
+                    awaitingReusedExitPreviewLoad = false
+                    if (!a3ClassicReadyLogged) {
+                        a3ClassicReadyLogged = true
+                        com.example.data.AppLogger.info(
+                            "WEB-A3",
+                            "t3=classicReady +${sessionDtMs}ms totalMs=$sessionDtMs t1=${a3FirstWwwStartElapsedMs}ms t2=${a3FirstPlayPushElapsedMs}ms url=$newSafePath"
+                        )
+                    }
+                    if (a3PendingAutoRetryStartedAtMs > 0L) {
+                        val retryDt = nowNavElapsed - a3PendingAutoRetryStartedAtMs
+                        a3PendingAutoRetryStartedAtMs = 0L
+                        com.example.data.AppLogger.info(
+                            "WEB-A3-RETRY",
+                            "Retry 1/1 outcome=SUCCESS dt=${retryDt}ms landed=$newSafePath"
+                        )
+                    }
+                    if (a3CookieDiffPending && !a3CookieDiffAfterLogged) {
+                        val wvSnap = webViewInstance
+                        wvSnap?.evaluateJavascript(
+                            "if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('AFTER');",
+                            null
+                        )
+                        wvSnap?.postDelayed({
+                            if (a3CookieDiffPending && !a3CookieDiffAfterLogged) {
+                                logExitPreviewCookieDiff("classic-finished", true)
+                            }
+                        }, 250L) ?: logExitPreviewCookieDiff("classic-finished", true)
+                    }
+                }
                 classicSwitchAwaitingClassicStart = false
                 isAwaitingOrOnClassicSurface = true
                 if (targetUrl.contains("/launch/", ignoreCase = true)) {
@@ -695,15 +899,60 @@ fun CloudBrowserScreen(
                     classicBounceLoopStopped = false
                     isClassicBounceBannerDismissed = false
                 }
-            } else if (newHost == "play.xbox.com" &&
-                classicSwitchAwaitingClassicStart &&
-                (callbackSource == "shouldOverride(redirect=true)" ||
-                    (callbackSource == "onPageStarted" &&
-                        android.os.SystemClock.elapsedRealtime() - classicSwitchInitiatedElapsedMs >= 150L))
-            ) {
-                // Máy chủ Xbox vừa đẩy yêu cầu Classic ngược về play.xbox.com
-                classicSwitchAwaitingClassicStart = false
-                isAwaitingOrOnClassicSurface = true
+            } else if (newHost == "play.xbox.com") {
+                val enteringPlay = oldHost != "play.xbox.com" ||
+                    a3FirstPlayPushElapsedMs < 0L ||
+                    callbackSource == "shouldOverride(redirect=true)" ||
+                    marketChangedOnNav
+                val pushReason = classifyPlayPushReason(
+                    oldHost,
+                    targetUrl,
+                    callbackSource,
+                    liveCfg,
+                    appReasonSnapshot,
+                    marketChangedOnNav,
+                    nowNavElapsed
+                )
+                if (enteringPlay) {
+                    val pushDedupKey = "${oldSafePath.ifBlank { "(init)" }}->$newSafePath|$pushReason"
+                    val isNewPush = pushDedupKey != a3LastPushLogKey || (nowNavElapsed - a3LastPushLogAtMs) > 1500L
+                    if (isNewPush) {
+                        a3LastPushLogKey = pushDedupKey
+                        a3LastPushLogAtMs = nowNavElapsed
+                        if (a3FirstPlayPushElapsedMs < 0L) {
+                            a3FirstPlayPushElapsedMs = sessionDtMs
+                            com.example.data.AppLogger.info(
+                                "WEB-A3",
+                                "t2=playPush +${sessionDtMs}ms reason=$pushReason src=$callbackSource from=${oldSafePath.ifBlank { "(init)" }} to=$newSafePath"
+                            )
+                        } else {
+                            com.example.data.AppLogger.info(
+                                "WEB-A3",
+                                "Push->play reason=$pushReason src=$callbackSource from=${oldSafePath.ifBlank { "(init)" }} to=$newSafePath dt=+${sessionDtMs}ms"
+                            )
+                        }
+                    }
+                }
+                if (a3PendingAutoRetryStartedAtMs > 0L &&
+                    (nowNavElapsed - a3PendingAutoRetryStartedAtMs) >= 150L &&
+                    (callbackSource == "shouldOverride(redirect=true)" || callbackSource == "onPageFinished")
+                ) {
+                    val retryDt = nowNavElapsed - a3PendingAutoRetryStartedAtMs
+                    a3PendingAutoRetryStartedAtMs = 0L
+                    com.example.data.AppLogger.warn(
+                        "WEB-A3-RETRY",
+                        "Retry 1/1 outcome=PUSHED_BACK reason=$pushReason src=$callbackSource dt=${retryDt}ms url=$newSafePath"
+                    )
+                }
+                if (classicSwitchAwaitingClassicStart &&
+                    (callbackSource == "shouldOverride(redirect=true)" ||
+                        (callbackSource == "onPageStarted" &&
+                            nowNavElapsed - classicSwitchInitiatedElapsedMs >= 150L))
+                ) {
+                    // Máy chủ Xbox vừa đẩy yêu cầu Classic ngược về play.xbox.com
+                    classicSwitchAwaitingClassicStart = false
+                    isAwaitingOrOnClassicSurface = true
+                }
             }
 
             val prevLastSafe = com.example.data.AppLogger.safeUrlHostPath(lastXboxUrl)
@@ -812,6 +1061,28 @@ fun CloudBrowserScreen(
         }
     }
 
+    val recreateWebViewForClassic: (String, String) -> Unit = { targetClassicUrl, triggerReason ->
+        awaitingReusedExitPreviewLoad = false
+        try {
+            bridgeInstance?.release()
+            bridgeInstance = null
+            com.example.cloudplay.QualityAdapter.setWebView(null)
+            webViewInstance?.apply {
+                stopLoading()
+                destroy()
+            }
+            webViewInstance = null
+        } catch (_: Exception) {}
+
+        hasDocumentStartScriptAttached = false
+        lastXboxUrl = targetClassicUrl
+        currentMainFrameUrl = targetClassicUrl
+        activeSessionInitialUrl = targetClassicUrl
+        suppressLoadingOverlayAfterExitPreview = true
+        pendingAppNavReason = "exit-preview-classic($triggerReason)"
+        webViewSessionKey += 1
+    }
+
     val commitExitPreviewToClassicUi: (String) -> Unit = commit@{ triggerReason ->
         val liveCfg = SettingsRepository.config.value
         if (!liveCfg.autoExitPreviewHandlerEnabled ||
@@ -821,6 +1092,8 @@ fun CloudBrowserScreen(
         ) {
             exitPreviewArmedAtMs = 0L
             exitPreviewOptOutStartedAtMs = 0L
+            exitPreviewSawClassicNav = false
+            exitPreviewSettleCheckPending = false
             com.example.data.AppLogger.info(
                 "WEB-UI",
                 "Commit exit-preview: SKIP (autoExit=${liveCfg.autoExitPreviewHandlerEnabled} mode=${liveCfg.xboxWebUiMode.name} stopped=$classicBounceLoopStopped stream=${isStreamActiveNow("")} src=$triggerReason)"
@@ -830,6 +1103,13 @@ fun CloudBrowserScreen(
         if (exitPreviewArmedAtMs == 0L && exitPreviewOptOutStartedAtMs == 0L) return@commit
         exitPreviewArmedAtMs = 0L
         exitPreviewOptOutStartedAtMs = 0L
+        exitPreviewSawClassicNav = false
+        exitPreviewSettleCheckPending = false
+
+        // Ghi diff tên cookie TRƯỚC khi app tự ghi thêm cookie đoán (để thấy chính xác cookie thật do Xbox đặt)
+        if (a3CookieDiffPending && !a3CookieDiffAfterLogged) {
+            logExitPreviewCookieDiff("commit:$triggerReason", true)
+        }
 
         applyClassicPreviewOptOutCookies()
 
@@ -854,28 +1134,80 @@ fun CloudBrowserScreen(
         exitPreviewSavedGameTitle = ""
         lastLoggedClassicDecisionKey = ""
 
+        val targetSafe = com.example.data.AppLogger.safeUrlHostPath(targetClassicUrl)
         com.example.data.AppLogger.info(
             "WEB-UI",
-            "Commit exit-preview -> Classic: ${com.example.data.AppLogger.safeUrlHostPath(targetClassicUrl)} (src=$triggerReason autoExit=${liveCfg.autoExitPreviewHandlerEnabled})"
+            "Commit exit-preview -> Classic: $targetSafe (src=$triggerReason autoExit=${liveCfg.autoExitPreviewHandlerEnabled})"
         )
 
-        try {
-            bridgeInstance?.release()
-            bridgeInstance = null
-            com.example.cloudplay.QualityAdapter.setWebView(null)
-            webViewInstance?.apply {
-                stopLoading()
-                destroy()
-            }
-            webViewInstance = null
-        } catch (_: Exception) {}
+        // Kiểm tra điều kiện dùng lại WebView an toàn (bridge + DOCUMENT_START + UA + proxy/cookie)
+        VpnManager.ensureWebViewProxyCleanIfNotProxyEngine()
+        val wv = webViewInstance
+        val expectedUa = if (liveCfg.forceDesktopUserAgent) EDGE_DESKTOP_UA else try {
+            WebSettings.getDefaultUserAgent(context)
+        } catch (_: Exception) {
+            ""
+        }
+        val uaMatches = wv != null && expectedUa.isNotBlank() && try {
+            wv.settings.userAgentString == expectedUa
+        } catch (_: Exception) {
+            false
+        }
+        val reuseFailReasons = mutableListOf<String>()
+        if (wv == null) reuseFailReasons.add("noWv")
+        else if (!wv.isAttachedToWindow) reuseFailReasons.add("detached")
+        if (bridgeInstance == null) reuseFailReasons.add("noBridge")
+        if (!hasDocumentStartScriptAttached) reuseFailReasons.add("noDocStart")
+        if (!uaMatches) reuseFailReasons.add("uaMismatch")
 
-        lastXboxUrl = targetClassicUrl
-        currentMainFrameUrl = targetClassicUrl
-        activeSessionInitialUrl = targetClassicUrl
-        suppressLoadingOverlayAfterExitPreview = true
-        pendingAppNavReason = "exit-preview-classic($triggerReason)"
-        webViewSessionKey += 1
+        if (reuseFailReasons.isEmpty() && wv != null) {
+            val liveLocale = liveCfg.getEffectiveLocale()
+            val customHeaders = mapOf(
+                "Accept-Language" to "$liveLocale,en;q=0.9",
+                "X-Edge-Shopping-Flag" to "0"
+            )
+            awaitingReusedExitPreviewLoad = true
+            reusedExitPreviewTargetUrl = targetClassicUrl
+            reusedExitPreviewFallbackUsed = false
+            lastXboxUrl = targetClassicUrl
+            suppressLoadingOverlayAfterExitPreview = true
+            pendingAppNavReason = "exit-preview-classic-reuse($triggerReason)"
+            com.example.data.AppLogger.info(
+                "WEB-A3",
+                "Commit path=reuse-webview src=$triggerReason target=$targetSafe"
+            )
+            try {
+                CookieManager.getInstance().setCookie("https://www.xbox.com", "MSPC-LOCALE=$liveLocale; domain=.xbox.com; path=/")
+                CookieManager.getInstance().flush()
+                syncAutoExitJsFlag(wv, targetClassicUrl)
+                wv.stopLoading()
+                wv.loadUrl(targetClassicUrl, customHeaders)
+                wv.postDelayed({
+                    if (awaitingReusedExitPreviewLoad && !reusedExitPreviewFallbackUsed && webViewInstance === wv) {
+                        reusedExitPreviewFallbackUsed = true
+                        awaitingReusedExitPreviewLoad = false
+                        com.example.data.AppLogger.warn(
+                            "WEB-A3",
+                            "Reuse-webview load timeout (6500ms) -> fallback recreate-webview ($targetSafe)"
+                        )
+                        recreateWebViewForClassic(targetClassicUrl, "$triggerReason:reuse-timeout")
+                    }
+                }, 6500L)
+            } catch (e: Exception) {
+                reusedExitPreviewFallbackUsed = true
+                com.example.data.AppLogger.warn(
+                    "WEB-A3",
+                    "Reuse-webview threw (${com.example.data.AppLogger.shortThrowable(e)}) -> fallback recreate-webview"
+                )
+                recreateWebViewForClassic(targetClassicUrl, "$triggerReason:reuse-ex")
+            }
+        } else {
+            com.example.data.AppLogger.info(
+                "WEB-A3",
+                "Commit path=recreate-webview reason=${reuseFailReasons.joinToString(",")} src=$triggerReason target=$targetSafe"
+            )
+            recreateWebViewForClassic(targetClassicUrl, triggerReason)
+        }
     }
 
     LaunchedEffect(config.xboxWebUiMode) {
@@ -1505,8 +1837,54 @@ fun CloudBrowserScreen(
                             }
                         }
 
+                        if (sig == "EXIT_PREVIEW_NET") {
+                            val rawNetPath = payload.substringBefore("|").trim()
+                            val netStatus = payload.substringAfter("|", "?").trim()
+                            val safeNet = com.example.data.AppLogger.safeUrlHostPath(
+                                if (rawNetPath.startsWith("http://", true) || rawNetPath.startsWith("https://", true)) rawNetPath else "https://$rawNetPath"
+                            )
+                            com.example.data.AppLogger.info("WEB-A3-NET", "ExitNet: $safeNet http=$netStatus")
+                            return@setExitPreviewSignalListener
+                        }
+
+                        if (sig == "EXIT_PREVIEW_CKMETA") {
+                            val phase = payload.substringBefore("|").trim().uppercase()
+                            val rawMeta = payload.substringAfter("|", "")
+                            val parsed = parseCookieStoreMetaPayload(rawMeta)
+                            if (phase == "BEFORE") {
+                                a3CookieMetaBefore = parsed
+                            } else if (phase == "AFTER") {
+                                a3CookieMetaAfter = parsed
+                            }
+                            return@setExitPreviewSignalListener
+                        }
+
                         if (sig == "EXIT_PREVIEW_MANUAL_CLICK") {
                             captureActiveGameContext()
+                            a3CookieSnapBefore = snapshotXboxCookieSignatures()
+                            a3CookieMetaBefore = emptyMap()
+                            a3CookieMetaAfter = emptyMap()
+                            a3CookieDiffPending = true
+                            a3CookieDiffAfterLogged = false
+                            val thisSeq = a3CookieSessionSeq + 1
+                            a3CookieSessionSeq = thisSeq
+                            com.example.data.AppLogger.info(
+                                "WEB-A3-CK",
+                                "CkSnap(BEFORE manual): cnt=${a3CookieSnapBefore.size} autoExit=${SettingsRepository.config.value.autoExitPreviewHandlerEnabled}"
+                            )
+                            this.postDelayed({
+                                if (a3CookieSessionSeq == thisSeq && a3CookieDiffPending && !a3CookieDiffAfterLogged) {
+                                    this.evaluateJavascript(
+                                        "if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('AFTER');",
+                                        null
+                                    )
+                                    this.postDelayed({
+                                        if (a3CookieSessionSeq == thisSeq && a3CookieDiffPending && !a3CookieDiffAfterLogged) {
+                                            logExitPreviewCookieDiff("manual-settle", true)
+                                        }
+                                    }, 250L)
+                                }
+                            }, 6000L)
                             if (!SettingsRepository.config.value.autoExitPreviewHandlerEnabled) {
                                 com.example.data.AppLogger.info(
                                     "WEB-UI",
@@ -1524,6 +1902,8 @@ fun CloudBrowserScreen(
                         ) {
                             exitPreviewArmedAtMs = 0L
                             exitPreviewOptOutStartedAtMs = 0L
+                            exitPreviewSawClassicNav = false
+                            exitPreviewSettleCheckPending = false
                             com.example.data.AppLogger.info(
                                 "WEB-UI",
                                 "Bridge exit-preview ($sig): SKIP (autoExit=${curCfg.autoExitPreviewHandlerEnabled} mode=${curCfg.xboxWebUiMode.name} stopped=$classicBounceLoopStopped stream=${isStreamActiveNow(curWebUrl)})"
@@ -1535,7 +1915,18 @@ fun CloudBrowserScreen(
                             "EXIT_PREVIEW_ARMED" -> {
                                 exitPreviewArmedAtMs = nowElapsed
                                 exitPreviewOptOutStartedAtMs = 0L
+                                exitPreviewSawClassicNav = false
+                                exitPreviewSettleCheckPending = false
+                                a3CookieSnapBefore = snapshotXboxCookieSignatures()
+                                a3CookieMetaAfter = emptyMap()
+                                a3CookieDiffPending = true
+                                a3CookieDiffAfterLogged = false
+                                a3CookieSessionSeq += 1
                                 captureActiveGameContext()
+                                com.example.data.AppLogger.info(
+                                    "WEB-A3-CK",
+                                    "CkSnap(BEFORE armed): cnt=${a3CookieSnapBefore.size}"
+                                )
                                 com.example.data.AppLogger.info(
                                     "WEB-UI",
                                     "Exit preview clicked -> waiting opt-out (autoExit=${SettingsRepository.config.value.autoExitPreviewHandlerEnabled} game=${com.example.data.AppLogger.safeUrlHostPath(exitPreviewSavedGameUrl)})"
@@ -1544,12 +1935,21 @@ fun CloudBrowserScreen(
                             "EXIT_PREVIEW_OPT_OUT_STARTED" -> {
                                 if (exitPreviewArmedAtMs == 0L) exitPreviewArmedAtMs = nowElapsed
                                 exitPreviewOptOutStartedAtMs = nowElapsed
+                                exitPreviewSawClassicNav = false
+                                exitPreviewSettleCheckPending = false
+                                if (!a3CookieDiffPending) {
+                                    a3CookieSnapBefore = snapshotXboxCookieSignatures()
+                                    a3CookieMetaAfter = emptyMap()
+                                    a3CookieDiffPending = true
+                                    a3CookieDiffAfterLogged = false
+                                    a3CookieSessionSeq += 1
+                                }
                                 if (exitPreviewSavedGameUrl.isBlank() || payloadUrl.isNotBlank()) {
                                     captureActiveGameContext()
                                 }
                                 com.example.data.AppLogger.info(
                                     "WEB-UI",
-                                    "Exit preview confirmed -> awaiting Xbox opt-out (~3.6s)"
+                                    "Exit preview confirmed -> awaiting Classic nav + fetch idle (max 5s)"
                                 )
                             }
                             "EXIT_PREVIEW_COMMIT" -> {
@@ -1591,26 +1991,87 @@ fun CloudBrowserScreen(
                         }
                     }
 
+                    hasDocumentStartScriptAttached = hasDocumentStartScript
                     var injectedForCurrentPage = false
                     var lastLoggedScriptInjectedHostPath = ""
 
+                    fun maybeHandleOptOutNavigation(view: WebView?, url: String, navSource: String): Boolean {
+                        val liveCfg = SettingsRepository.config.value
+                        if (exitPreviewOptOutStartedAtMs <= 0L ||
+                            !liveCfg.autoExitPreviewHandlerEnabled ||
+                            liveCfg.xboxWebUiMode != com.example.data.XboxWebUiMode.CLASSIC ||
+                            classicBounceLoopStopped ||
+                            isStreamActiveNow(url)
+                        ) {
+                            return false
+                        }
+                        val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
+                        val isMigrateStep = url.contains("/migrate", ignoreCase = true)
+                        if (isMigrateStep) return false
+                        val navHost = try { android.net.Uri.parse(url).host?.lowercase() } catch (_: Exception) { null }
+                        val isClassicHost = navHost == "www.xbox.com" || navHost == "xbox.com"
+
+                        if (isClassicHost) {
+                            exitPreviewSawClassicNav = true
+                            if (!exitPreviewSettleCheckPending) {
+                                exitPreviewSettleCheckPending = true
+                                val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
+                                com.example.data.AppLogger.info(
+                                    "WEB-A3",
+                                    "Opt-out saw Classic nav ($navSource -> $safeHp, optDt=${optElapsed}ms), checking fetch idle"
+                                )
+                                fun checkIdleAndCommit(attempt: Int) {
+                                    if (exitPreviewOptOutStartedAtMs <= 0L) {
+                                        exitPreviewSettleCheckPending = false
+                                        return
+                                    }
+                                    val wvCheck = view ?: webViewInstance
+                                    if (wvCheck == null) {
+                                        exitPreviewSettleCheckPending = false
+                                        commitExitPreviewToClassicUi("real-nav($navSource)")
+                                        return
+                                    }
+                                    wvCheck.evaluateJavascript(
+                                        "(function(){ return Number(window.__cpExitPreviewInFlightFetches || 0); })()"
+                                    ) { rawCnt ->
+                                        val inFlight = rawCnt?.trim()?.removeSurrounding("\"")?.toIntOrNull() ?: 0
+                                        if (inFlight <= 0 || attempt >= 4) {
+                                            wvCheck.evaluateJavascript(
+                                                "if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('AFTER');",
+                                                null
+                                            )
+                                            wvCheck.postDelayed({
+                                                exitPreviewSettleCheckPending = false
+                                                if (exitPreviewOptOutStartedAtMs > 0L) {
+                                                    commitExitPreviewToClassicUi("real-nav($navSource,inFlight=$inFlight)")
+                                                }
+                                            }, 350L)
+                                        } else {
+                                            wvCheck.postDelayed({ checkIdleAndCommit(attempt + 1) }, 200L)
+                                        }
+                                    }
+                                }
+                                (view ?: webViewInstance)?.postDelayed({ checkIdleAndCommit(0) }, 150L)
+                                    ?: run {
+                                        exitPreviewSettleCheckPending = false
+                                        commitExitPreviewToClassicUi("real-nav($navSource)")
+                                    }
+                            }
+                            return false
+                        }
+
+                        // Giới hạn an toàn tối đa (5s..16s) nếu Xbox không tự điều hướng về www.xbox.com
+                        if (optElapsed in 5000L..16000L) {
+                            commitExitPreviewToClassicUi("timeout-$navSource(${com.example.data.AppLogger.safeUrlHostPath(url)})")
+                            return true
+                        }
+                        return false
+                    }
+
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            val liveCfg = SettingsRepository.config.value
-                            if (url != null &&
-                                exitPreviewOptOutStartedAtMs > 0L &&
-                                liveCfg.autoExitPreviewHandlerEnabled &&
-                                liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                                !classicBounceLoopStopped &&
-                                !isStreamActiveNow(url)
-                            ) {
-                                val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
-                                val isMigrateStep = url.contains("/migrate", ignoreCase = true)
-                                // Chỉ cho phép cắt dự phòng sau >= 3800ms để không làm đứt Giai đoạn 1 (vòng xoay lưu opt-out ~3.2s)
-                                if (optElapsed in 3800L..16000L && !isMigrateStep) {
-                                    commitExitPreviewToClassicUi("onPageStarted(${com.example.data.AppLogger.safeUrlHostPath(url)})")
-                                    return
-                                }
+                            if (url != null && maybeHandleOptOutNavigation(view, url, "onPageStarted")) {
+                                return
                             }
                             isPageLoading = true
                             XboxBridge.resetNativeGyroSupport()
@@ -1634,6 +2095,18 @@ fun CloudBrowserScreen(
                         }
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
+                            val commitHost = try { android.net.Uri.parse(url.orEmpty()).host?.lowercase() } catch (_: Exception) { null }
+                            if (commitHost == "www.xbox.com" || commitHost == "xbox.com") {
+                                awaitingReusedExitPreviewLoad = false
+                                if (!a3ClassicCommitLogged) {
+                                    a3ClassicCommitLogged = true
+                                    val dt = android.os.SystemClock.elapsedRealtime() - browserSessionOpenElapsedMs
+                                    com.example.data.AppLogger.info(
+                                        "WEB-A3",
+                                        "t3_commit=classicVisible +${dt}ms url=${com.example.data.AppLogger.safeUrlHostPath(url)}"
+                                    )
+                                }
+                            }
                             if (suppressLoadingOverlayAfterExitPreview) {
                                 isPageLoading = false
                             }
@@ -1682,13 +2155,8 @@ fun CloudBrowserScreen(
                                     liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
                                     !classicBounceLoopStopped &&
                                     !isStreamActiveNow(targetUrl)
-                                if (exitPreviewOptOutStartedAtMs > 0L && isClassicAutoExitActive) {
-                                    val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
-                                    val isMigrateStep = targetUrl.contains("/migrate", ignoreCase = true)
-                                    if (optElapsed in 3800L..16000L && !isMigrateStep) {
-                                        commitExitPreviewToClassicUi("shouldOverride(${com.example.data.AppLogger.safeUrlHostPath(targetUrl)})")
-                                        return true
-                                    }
+                                if (maybeHandleOptOutNavigation(view, targetUrl, "shouldOverride")) {
+                                    return true
                                 }
                                 if (isClassicAutoExitActive) {
                                     val prevHost = try { android.net.Uri.parse(currentMainFrameUrl).host?.lowercase() } catch (_: Exception) { null }
@@ -1701,6 +2169,9 @@ fun CloudBrowserScreen(
                                         resolveActiveSessionGameClassicUrl()
                                     } else null
                                     if (directClassicGameUrl != null) {
+                                        if (a3CookieDiffPending && !a3CookieDiffAfterLogged) {
+                                            logExitPreviewCookieDiff("direct-classic-game-redirect", true)
+                                        }
                                         applyClassicPreviewOptOutCookies()
                                         val gameKey = resolveBounceGameIdentity(
                                             listOf(directClassicGameUrl, exitPreviewSavedGameUrl, lastVisitedGameUrl, currentMainFrameUrl, initialUrl)
@@ -1718,6 +2189,8 @@ fun CloudBrowserScreen(
                                         lastClassicSwitchElapsedMs = nowElapsed
                                         exitPreviewArmedAtMs = 0L
                                         exitPreviewOptOutStartedAtMs = 0L
+                                        exitPreviewSawClassicNav = false
+                                        exitPreviewSettleCheckPending = false
                                         exitPreviewSavedGameUrl = ""
                                         exitPreviewSavedGameTitle = ""
                                         pendingAppNavReason = "redirect-game-classic"
@@ -1744,20 +2217,8 @@ fun CloudBrowserScreen(
 
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
-                            val liveCfg = SettingsRepository.config.value
-                            if (url != null &&
-                                exitPreviewOptOutStartedAtMs > 0L &&
-                                liveCfg.autoExitPreviewHandlerEnabled &&
-                                liveCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC &&
-                                !classicBounceLoopStopped &&
-                                !isStreamActiveNow(url)
-                            ) {
-                                val optElapsed = android.os.SystemClock.elapsedRealtime() - exitPreviewOptOutStartedAtMs
-                                val isMigrateStep = url.contains("/migrate", ignoreCase = true)
-                                if (optElapsed in 3800L..16000L && !isMigrateStep) {
-                                    commitExitPreviewToClassicUi("historyUpdate(${com.example.data.AppLogger.safeUrlHostPath(url)})")
-                                    return
-                                }
+                            if (url != null && maybeHandleOptOutNavigation(view, url, "historyUpdate")) {
+                                return
                             }
                             bridge.updateCurrentUrl(url)
                             url?.let {
@@ -1787,6 +2248,19 @@ fun CloudBrowserScreen(
                                     "WEBVIEW",
                                     "Page err ($safeHp): code=$code desc=$desc"
                                 )
+                                if (awaitingReusedExitPreviewLoad && !reusedExitPreviewFallbackUsed) {
+                                    awaitingReusedExitPreviewLoad = false
+                                    reusedExitPreviewFallbackUsed = true
+                                    com.example.data.AppLogger.warn(
+                                        "WEB-A3",
+                                        "Reuse-webview load failed ($safeHp code=$code) -> fallback recreate-webview"
+                                    )
+                                    recreateWebViewForClassic(
+                                        reusedExitPreviewTargetUrl.ifBlank { resolveTargetGameClassicUrl() },
+                                        "reuse-err($code)"
+                                    )
+                                    return
+                                }
                                 val isProxyErr = desc.contains("ERR_PROXY", ignoreCase = true) ||
                                     desc.contains("ERR_TUNNEL", ignoreCase = true)
                                 if (isProxyErr && !proxyErrorAutoReloadUsedThisSession) {
@@ -1920,6 +2394,13 @@ fun CloudBrowserScreen(
                         "WEB-UI",
                         "Init WebView (#$webViewSessionKey): ${com.example.data.AppLogger.safeUrlHostPath(formattedInitialUrl)} mode=${initCfg.xboxWebUiMode.name} autoExit=${initCfg.autoExitPreviewHandlerEnabled} ua=$initUaMode mkt=$initLocale"
                     )
+                    if (webViewSessionKey == 0) {
+                        val t0Dt = android.os.SystemClock.elapsedRealtime() - browserSessionOpenElapsedMs
+                        com.example.data.AppLogger.info(
+                            "WEB-A3",
+                            "t0=browserOpen +${t0Dt}ms init=${com.example.data.AppLogger.safeUrlHostPath(formattedInitialUrl)} mode=${initCfg.xboxWebUiMode.name} autoExit=${initCfg.autoExitPreviewHandlerEnabled}"
+                        )
+                    }
                     VpnManager.ensureWebViewProxyCleanIfNotProxyEngine()
                     loadUrl(formattedInitialUrl, customHeaders)
                     webViewInstance = this

@@ -462,6 +462,52 @@ class XboxBridge(
                     window.__cpExitPreviewStage = window.__cpExitPreviewStage || 'IDLE';
                     window.__cpExitPreviewInFlightFetches = 0;
                     window.__cpExitPreviewCompletedFetches = 0;
+                    window.__cpExitPreviewLastFetchDoneAt = 0;
+                    window.__cpExitPreviewObserveUntil = 0;
+                    window.__cpExitPreviewNetLogCount = 0;
+                    window.__cpExitPreviewNavToClassic = false;
+                    window.__cpLastManualExitEmitAt = 0;
+
+                    window.__cpEmitExitPreviewNet = function(rawUrl, statusCode) {
+                        try {
+                            if ((window.__cpExitPreviewNetLogCount || 0) >= 25) return;
+                            const u = new URL(String(rawUrl || ''), location.href);
+                            const p = (u.pathname || '/').toLowerCase();
+                            if (p.endsWith('.png') || p.endsWith('.jpg') || p.endsWith('.jpeg') || p.endsWith('.webp') ||
+                                p.endsWith('.svg') || p.endsWith('.gif') || p.endsWith('.ico') ||
+                                p.endsWith('.woff') || p.endsWith('.woff2') || p.endsWith('.ttf') ||
+                                p.endsWith('.css') || p.endsWith('.js')) {
+                                return;
+                            }
+                            window.__cpExitPreviewNetLogCount = (window.__cpExitPreviewNetLogCount || 0) + 1;
+                            const safeHostPath = (u.host || '') + (u.pathname || '/');
+                            const st = (statusCode === undefined || statusCode === null) ? 'ERR' : String(statusCode);
+                            notify('onRegionUnlockSignal', 'EXIT_PREVIEW_NET|' + safeHostPath + '|' + st);
+                        } catch (e) {}
+                    };
+
+                    window.__cpEmitExitPreviewCkMeta = function(phaseTag) {
+                        try {
+                            if (!window.cookieStore || typeof window.cookieStore.getAll !== 'function') return;
+                            window.cookieStore.getAll().then(function(list) {
+                                try {
+                                    if (!Array.isArray(list)) return;
+                                    const out = [];
+                                    for (let i = 0; i < list.length && out.length < 40; i++) {
+                                        const c = list[i];
+                                        if (!c || !c.name) continue;
+                                        const nm = String(c.name).replace(/[|;,=\s]/g, '');
+                                        if (!nm) continue;
+                                        const dom = String(c.domain || location.hostname || '').replace(/[|;,=\s]/g, '');
+                                        const path = String(c.path || '/').replace(/[|;,=\s]/g, '');
+                                        const hasExp = (c.expires !== null && c.expires !== undefined) ? '1' : '0';
+                                        out.push(nm + '@' + dom + '^' + path + '^' + hasExp);
+                                    }
+                                    notify('onRegionUnlockSignal', 'EXIT_PREVIEW_CKMETA|' + phaseTag + '|' + out.join(';'));
+                                } catch (e2) {}
+                            }).catch(function() {});
+                        } catch (e) {}
+                    };
 
                     function isFortniteSession() {
                         const h = (location.href || '').toLowerCase();
@@ -752,7 +798,9 @@ class XboxBridge(
                             }
 
                             let response;
-                            const trackExitFetch = (window.__cpExitPreviewStage === 'MODAL_OPENING' || window.__cpExitPreviewStage === 'OPTING_OUT');
+                            const trackExitFetch = (window.__cpExitPreviewStage === 'MODAL_OPENING' ||
+                                window.__cpExitPreviewStage === 'OPTING_OUT' ||
+                                (window.__cpExitPreviewObserveUntil && Date.now() < window.__cpExitPreviewObserveUntil));
                             if (trackExitFetch) {
                                 window.__cpExitPreviewInFlightFetches = (window.__cpExitPreviewInFlightFetches || 0) + 1;
                             }
@@ -767,6 +815,8 @@ class XboxBridge(
                                         if (trackExitFetch) {
                                             window.__cpExitPreviewInFlightFetches = Math.max(0, (window.__cpExitPreviewInFlightFetches || 1) - 1);
                                             window.__cpExitPreviewCompletedFetches = (window.__cpExitPreviewCompletedFetches || 0) + 1;
+                                            window.__cpExitPreviewLastFetchDoneAt = Date.now();
+                                            if (window.__cpEmitExitPreviewNet) window.__cpEmitExitPreviewNet(url, 'ERR');
                                         }
                                         throw retryErr;
                                     }
@@ -774,6 +824,8 @@ class XboxBridge(
                                     if (trackExitFetch) {
                                         window.__cpExitPreviewInFlightFetches = Math.max(0, (window.__cpExitPreviewInFlightFetches || 1) - 1);
                                         window.__cpExitPreviewCompletedFetches = (window.__cpExitPreviewCompletedFetches || 0) + 1;
+                                        window.__cpExitPreviewLastFetchDoneAt = Date.now();
+                                        if (window.__cpEmitExitPreviewNet) window.__cpEmitExitPreviewNet(url, 'ERR');
                                     }
                                     throw err;
                                 }
@@ -781,6 +833,8 @@ class XboxBridge(
                             if (trackExitFetch) {
                                 window.__cpExitPreviewInFlightFetches = Math.max(0, (window.__cpExitPreviewInFlightFetches || 1) - 1);
                                 window.__cpExitPreviewCompletedFetches = (window.__cpExitPreviewCompletedFetches || 0) + 1;
+                                window.__cpExitPreviewLastFetchDoneAt = Date.now();
+                                if (window.__cpEmitExitPreviewNet) window.__cpEmitExitPreviewNet(url, response ? response.status : 'NO_RES');
                             }
 
                             // Instant network-layer unlock detection on /v2/login/user
@@ -2263,6 +2317,7 @@ class XboxBridge(
                             clearInterval(exitPreviewWatcherId);
                             exitPreviewWatcherId = null;
                         }
+                        if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('AFTER');
                         try {
                             window.stop();
                         } catch (e) {}
@@ -2278,6 +2333,9 @@ class XboxBridge(
                         window.__cpExitPreviewSawSpinner = false;
                         window.__cpExitPreviewInFlightFetches = 0;
                         window.__cpExitPreviewCompletedFetches = 0;
+                        window.__cpExitPreviewLastFetchDoneAt = Date.now();
+                        window.__cpExitPreviewNavToClassic = false;
+                        window.__cpExitPreviewObserveUntil = Date.now() + 15000;
                         notify('onRegionUnlockSignal', 'EXIT_PREVIEW_OPT_OUT_STARTED|' + getBestExitPreviewGamePayload());
                     }
 
@@ -2288,6 +2346,11 @@ class XboxBridge(
                         window.__cpExitPreviewArmedAt = Date.now();
                         window.__cpExitPreviewInFlightFetches = 0;
                         window.__cpExitPreviewCompletedFetches = 0;
+                        window.__cpExitPreviewLastFetchDoneAt = Date.now();
+                        window.__cpExitPreviewNetLogCount = 0;
+                        window.__cpExitPreviewNavToClassic = false;
+                        window.__cpExitPreviewObserveUntil = Date.now() + 15000;
+                        if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('BEFORE');
                         notify('onRegionUnlockSignal', 'EXIT_PREVIEW_ARMED|' + getBestExitPreviewGamePayload());
                         ensureExitPreviewWatcher();
                     }
@@ -2361,39 +2424,22 @@ class XboxBridge(
 
                                 if (stage === 'OPTING_OUT') {
                                     const optElapsed = now - (window.__cpExitPreviewOptOutStartedAt || now);
-                                    if (optElapsed < 500) return;
+                                    if (optElapsed < 350) return;
 
-                                    const interactives = document.querySelectorAll('header button, nav button, nav a, a[href="/"], [role="navigation"] a, [role="navigation"] button');
-                                    let visibleNavCount = 0;
-                                    for (let i = 0; i < interactives.length && visibleNavCount < 5; i++) {
-                                        const r = interactives[i].getBoundingClientRect ? interactives[i].getBoundingClientRect() : null;
-                                        if (r && r.width > 10 && r.height > 10) visibleNavCount++;
-                                    }
-                                    if (!feedbackDialog && visibleNavCount <= 1) {
-                                        window.__cpExitPreviewSawSpinner = true;
+                                    const curHost = String(location.hostname || '').toLowerCase();
+                                    const curPath = String(location.pathname || '').toLowerCase();
+                                    if ((curHost === 'www.xbox.com' || curHost === 'xbox.com') && curPath.indexOf('/migrate') === -1) {
+                                        window.__cpExitPreviewNavToClassic = true;
                                     }
 
-                                    const gamerpics = document.querySelectorAll('img[src*="xboxlive.com"], img[src*="ssl-images-microsoft.com"], img[alt*="gamerpic" i]');
-                                    let hasVisibleGamerpic = false;
-                                    for (let g = 0; g < gamerpics.length; g++) {
-                                        const gr = gamerpics[g].getBoundingClientRect ? gamerpics[g].getBoundingClientRect() : null;
-                                        if (gr && gr.width > 12 && gr.height > 12 && gr.top < 120) {
-                                            hasVisibleGamerpic = true;
-                                            break;
-                                        }
-                                    }
-
-                                    const skeletonReadyAfterSpinner = !feedbackDialog &&
-                                        optElapsed >= 3600 &&
+                                    const quietMs = now - (window.__cpExitPreviewLastFetchDoneAt || window.__cpExitPreviewOptOutStartedAt || now);
+                                    const realNavAndIdleReady = !feedbackDialog &&
+                                        window.__cpExitPreviewNavToClassic &&
                                         window.__cpExitPreviewInFlightFetches === 0 &&
-                                        (visibleNavCount >= 2 || window.__cpExitPreviewSawSpinner) &&
-                                        !hasVisibleGamerpic;
-                                    const safePhase2WindowCommit = !feedbackDialog &&
-                                        optElapsed >= 4200 &&
-                                        window.__cpExitPreviewInFlightFetches === 0;
+                                        quietMs >= 350;
                                     const hardPhase2Deadline = !feedbackDialog && optElapsed >= 5000;
 
-                                    if (skeletonReadyAfterSpinner || safePhase2WindowCommit || hardPhase2Deadline) {
+                                    if (realNavAndIdleReady || hardPhase2Deadline) {
                                         commitExitPreviewNow();
                                     }
                                 }
@@ -2485,11 +2531,25 @@ class XboxBridge(
                         return false;
                     }
 
+                    function emitManualExitPreviewObservation() {
+                        const nowMs = Date.now();
+                        if (nowMs - (window.__cpLastManualExitEmitAt || 0) < 800) return;
+                        window.__cpLastManualExitEmitAt = nowMs;
+                        window.__cpExitPreviewNetLogCount = 0;
+                        window.__cpExitPreviewObserveUntil = nowMs + 15000;
+                        if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('BEFORE');
+                        notify('onRegionUnlockSignal', 'EXIT_PREVIEW_MANUAL_CLICK|' + getBestExitPreviewGamePayload());
+                    }
+
                     document.addEventListener('pointerdown', function(e) {
-                        if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) return;
+                        if (isGameplayStreamActiveNow()) return;
                         const target = e.target;
                         if (checkTargetForExitPreviewRow(target)) {
-                            armExitPreviewModalWatcher();
+                            if (window.__autoExitPreviewEnabled) {
+                                armExitPreviewModalWatcher();
+                            } else {
+                                emitManualExitPreviewObservation();
+                            }
                         }
                     }, true);
 
@@ -2497,10 +2557,14 @@ class XboxBridge(
                         if (isGameplayStreamActiveNow()) return;
                         const target = e.target;
                         if (target) {
-                            if (window.__autoExitPreviewEnabled && location.hostname === 'play.xbox.com') {
+                            if (location.hostname === 'play.xbox.com') {
                                 if (checkTargetForExitPreviewRow(target)) {
-                                    armExitPreviewModalWatcher();
-                                } else if (window.__cpExitPreviewStage === 'MODAL_OPENING') {
+                                    if (window.__autoExitPreviewEnabled) {
+                                        armExitPreviewModalWatcher();
+                                    } else {
+                                        emitManualExitPreviewObservation();
+                                    }
+                                } else if (window.__autoExitPreviewEnabled && window.__cpExitPreviewStage === 'MODAL_OPENING') {
                                     const dlgBtn = target.closest('[role="dialog"] button, [aria-modal="true"] button, button, [role="button"]');
                                     if (dlgBtn && findExitPreviewFeedbackDialog()) {
                                         const bTxt = ((dlgBtn.textContent || '').trim()).toLowerCase();
