@@ -2296,21 +2296,30 @@ class XboxBridge(
 
                     let exitPreviewWatcherId = null;
 
-                    function findExitPreviewFeedbackDialog() {
+                    function findExitPreviewFeedbackDialog(allowGenericDuringArmed) {
                         const dialogs = document.querySelectorAll('[role="dialog"], [aria-modal="true"]');
+                        let genericCandidate = null;
                         for (let d = 0; d < dialogs.length; d++) {
                             const dlg = dialogs[d];
                             const r = dlg.getBoundingClientRect ? dlg.getBoundingClientRect() : null;
                             if (r && (r.width < 40 || r.height < 40)) continue;
                             const dTxt = (dlg.textContent || '').toLowerCase();
-                            // Loại trừ tuyệt đối bảng menu Tài khoản (Profile menu) vốn chứa "Thoát khỏi chế độ xem trước" / "Đăng xuất"
-                            const isProfileMenuDrawer = dTxt.includes('sign out') ||
+                            // Loại trừ tuyệt đối bảng menu Tài khoản (Profile menu) và hộp thoại đăng nhập
+                            const isExcludedDrawer = dTxt.includes('sign out') ||
                                 dTxt.includes('đăng xuất') ||
                                 dTxt.includes('exit preview') ||
                                 dTxt.includes('thoát khỏi chế độ xem trước') ||
                                 dTxt.includes('thoat khoi che do xem truoc') ||
-                                dTxt.includes('leave preview');
-                            if (isProfileMenuDrawer) continue;
+                                dTxt.includes('leave preview') ||
+                                dTxt.includes('accessories & remote play') ||
+                                dTxt.includes('phụ kiện & chơi từ xa') ||
+                                dTxt.includes('my profile') ||
+                                dTxt.includes('hồ sơ của tôi') ||
+                                dTxt.includes('switch account') ||
+                                dTxt.includes('chuyển tài khoản') ||
+                                dTxt.includes('enter password') ||
+                                dTxt.includes('nhập mật khẩu');
+                            if (isExcludedDrawer) continue;
 
                             const hasTextarea = !!dlg.querySelector('textarea');
                             const hasFeedbackText = dTxt.includes('give feedback') ||
@@ -2322,8 +2331,22 @@ class XboxBridge(
                             if (hasFeedbackText && (hasTextarea || hasCancelAndSubmit)) {
                                 return dlg;
                             }
+
+                            if (allowGenericDuringArmed && !genericCandidate) {
+                                const btns = dlg.querySelectorAll('button, [role="button"]');
+                                for (let bi = 0; bi < btns.length; bi++) {
+                                    const bTxt = ((btns[bi].innerText || btns[bi].textContent || '').trim()).toLowerCase();
+                                    const bAria = (btns[bi].getAttribute('aria-label') || '').toLowerCase();
+                                    if (bTxt === 'close' || bTxt === 'đóng' || bTxt === 'cancel' || bTxt === 'hủy' || bTxt === 'huỷ' ||
+                                        bTxt === 'skip' || bTxt === 'bỏ qua' || bTxt === '✕' || bTxt === '×' ||
+                                        bAria.includes('close') || bAria.includes('đóng') || bAria === 'cancel' || bAria === 'hủy') {
+                                        genericCandidate = dlg;
+                                        break;
+                                    }
+                                }
+                            }
                         }
-                        return null;
+                        return genericCandidate;
                     }
 
                     function getBestExitPreviewGamePayload() {
@@ -2378,7 +2401,7 @@ class XboxBridge(
 
                     function armExitPreviewModalWatcher() {
                         if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) return;
-                        if (window.__cpExitPreviewStage === 'OPTING_OUT' || window.__cpExitPreviewStage === 'COMMITTED') return;
+                        if (window.__cpExitPreviewStage !== 'IDLE') return;
                         window.__cpExitPreviewStage = 'MODAL_OPENING';
                         window.__cpExitPreviewArmedAt = Date.now();
                         window.__cpExitPreviewInFlightFetches = 0;
@@ -2425,7 +2448,7 @@ class XboxBridge(
                                     try { activeEl.blur(); } catch (e) {}
                                 }
 
-                                const feedbackDialog = findExitPreviewFeedbackDialog();
+                                const feedbackDialog = findExitPreviewFeedbackDialog(stage === 'MODAL_OPENING');
 
                                 if (stage === 'MODAL_OPENING') {
                                     if (!feedbackDialog && !dlgProbed && (now - (window.__cpExitPreviewArmedAt || now) >= 1200)) {
@@ -2460,7 +2483,8 @@ class XboxBridge(
                                     }
                                     if (feedbackDialog) {
                                         if (modalFoundAt === 0) modalFoundAt = now;
-                                        if (!autoClickedCancel && (now - modalFoundAt >= 280)) {
+                                        const foundElapsed = now - modalFoundAt;
+                                        if (!autoClickedCancel && foundElapsed >= 280) {
                                             const btns = feedbackDialog.querySelectorAll('button, [role="button"]');
                                             let cancelBtn = null;
                                             let closeBtn = null;
@@ -2468,15 +2492,18 @@ class XboxBridge(
                                                 const btn = btns[b];
                                                 const bTxt = ((btn.innerText || btn.textContent || '').trim()).toLowerCase();
                                                 const bAria = (btn.getAttribute('aria-label') || '').toLowerCase();
-                                                if (bTxt === 'cancel' || bTxt === 'hủy' || bTxt === 'huỷ' || bAria === 'cancel' || bAria === 'hủy') {
+                                                if (bTxt === 'cancel' || bTxt === 'hủy' || bTxt === 'huỷ' || bTxt === 'skip' || bTxt === 'bỏ qua' ||
+                                                    bAria === 'cancel' || bAria === 'hủy' || bAria === 'skip') {
                                                     cancelBtn = btn;
                                                     break;
                                                 }
-                                                if (bAria.includes('close') || bAria.includes('đóng') || bTxt === '✕' || bTxt === '×') {
+                                                if (bTxt === 'close' || bTxt === 'đóng' || bTxt === '✕' || bTxt === '×' ||
+                                                    bAria.includes('close') || bAria.includes('đóng')) {
                                                     closeBtn = btn;
                                                 }
                                             }
-                                            const targetBtn = cancelBtn || closeBtn;
+                                            // Nếu có nút Cancel/Hủy thì bấm ngay; nếu chỉ thấy nút Close của khung OCV đang tải thì đợi 1.8s cho OCV gắn handler xong rồi bấm Close
+                                            const targetBtn = cancelBtn || (foundElapsed >= 1800 ? closeBtn : null);
                                             if (targetBtn) {
                                                 autoClickedCancel = true;
                                                 startExitPreviewOptOutPhase();
@@ -2527,7 +2554,7 @@ class XboxBridge(
                             if (isGameplayStreamActiveNow()) return;
                             if (location.hostname !== 'play.xbox.com') return;
                             if (window.__cpExitPreviewStage === 'IDLE') {
-                                const dlg = findExitPreviewFeedbackDialog();
+                                const dlg = findExitPreviewFeedbackDialog(false);
                                 if (dlg) {
                                     armExitPreviewModalWatcher();
                                 }
@@ -2561,6 +2588,89 @@ class XboxBridge(
                             } catch (e) {
                                 location.href = targetClassicUrl;
                             }
+                        }
+                    };
+
+                    // Điều hướng nội bộ trong SPA của Giao diện cũ (www.xbox.com/play) để mở trang chi tiết game
+                    // mà KHÔNG gửi HTTP GET lạnh tới /play/games/... (vốn dễ bị máy chủ Xbox 302 ngược sang play.xbox.com)
+                    window.__cpOpenClassicGameSpa = function(targetPath, productId) {
+                        try {
+                            if (isGameplayStreamActiveNow()) return 'SKIP_STREAM';
+                            const h = String(location.hostname || '').toLowerCase();
+                            if (h !== 'www.xbox.com' && h !== 'xbox.com') return 'SKIP_HOST:' + h;
+                            const rawPath = String(targetPath || '').trim();
+                            if (!rawPath || rawPath.charAt(0) !== '/') return 'SKIP_PATH';
+                            const pid = String(productId || '').trim().toUpperCase();
+                            const curPath = String(location.pathname || '/');
+                            if (pid && curPath.toUpperCase().indexOf('/' + pid) !== -1) {
+                                window.__cpLastSpaNavResult = 'ALREADY_ON_GAME:' + curPath;
+                                return 'ALREADY_ON_GAME';
+                            }
+                            const liveLocMatch = curPath.match(/^\/([a-z]{2}-[a-z]{2})\//i);
+                            const liveLoc = liveLocMatch ? liveLocMatch[1] : '';
+                            let localizedPath = rawPath;
+                            if (liveLoc) {
+                                if (/^\/[a-z]{2}-[a-z]{2}\//i.test(localizedPath)) {
+                                    localizedPath = '/' + liveLoc + localizedPath.replace(/^\/[a-z]{2}-[a-z]{2}/i, '');
+                                } else if (localizedPath.toLowerCase().indexOf('/play/') === 0) {
+                                    localizedPath = '/' + liveLoc + localizedPath;
+                                }
+                            }
+                            if (window.__cpSpaNavTimer) {
+                                clearTimeout(window.__cpSpaNavTimer);
+                                window.__cpSpaNavTimer = null;
+                            }
+                            window.__cpLastSpaNavResult = 'PENDING:' + localizedPath;
+                            const tryNavigate = function(attempt) {
+                                try {
+                                    if (isGameplayStreamActiveNow()) {
+                                        window.__cpLastSpaNavResult = 'ABORT_STREAM';
+                                        return;
+                                    }
+                                    const ch = String(location.hostname || '').toLowerCase();
+                                    if (ch !== 'www.xbox.com' && ch !== 'xbox.com') {
+                                        window.__cpLastSpaNavResult = 'ABORT_HOST:' + ch;
+                                        return;
+                                    }
+                                    const cp = String(location.pathname || '/');
+                                    if (pid && cp.toUpperCase().indexOf('/' + pid) !== -1) {
+                                        window.__cpLastSpaNavResult = 'ALREADY_ON_GAME:' + cp;
+                                        return;
+                                    }
+                                    if (pid) {
+                                        const anchors = document.querySelectorAll('a[href]');
+                                        for (let i = 0; i < anchors.length; i++) {
+                                            const href = String(anchors[i].getAttribute('href') || '');
+                                            const upHref = href.toUpperCase();
+                                            if (upHref.indexOf('/PLAY/GAMES/') !== -1 && upHref.indexOf(pid) !== -1) {
+                                                anchors[i].click();
+                                                window.__cpLastSpaNavResult = 'DOM_CLICK:' + localizedPath + ':att=' + attempt;
+                                                return;
+                                            }
+                                        }
+                                    }
+                                    const hasAppShell = !!document.querySelector('main, #PageContent, a[href*="/play/games/"], [role="main"]');
+                                    if (!hasAppShell && attempt < 8) {
+                                        window.__cpSpaNavTimer = setTimeout(function() { tryNavigate(attempt + 1); }, 350);
+                                        return;
+                                    }
+                                    window.history.pushState(window.history.state || {}, '', localizedPath);
+                                    try {
+                                        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+                                    } catch (pe) {
+                                        const ev = document.createEvent('Event');
+                                        ev.initEvent('popstate', true, true);
+                                        window.dispatchEvent(ev);
+                                    }
+                                    window.__cpLastSpaNavResult = 'PUSH_STATE:' + localizedPath + ':att=' + attempt;
+                                } catch (navErr) {
+                                    window.__cpLastSpaNavResult = 'ERR:' + localizedPath;
+                                }
+                            };
+                            tryNavigate(0);
+                            return 'SCHEDULED:' + localizedPath;
+                        } catch (e) {
+                            return 'ERR';
                         }
                     };
 
