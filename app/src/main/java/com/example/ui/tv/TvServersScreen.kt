@@ -1,7 +1,7 @@
 package com.example.ui.tv
 
-import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,23 +9,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,23 +35,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.AppConfig
+import com.example.ui.components.GamepadUiNavigation
+import com.example.ui.components.NoticeCenter
 import com.example.ui.components.gamepadClickable
 import com.example.ui.tabs.ServerDetailDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.vpn.DEFAULT_SERVERS
+import com.example.vpn.EndpointPingMeasurement
 import com.example.vpn.NetworkMode
 import com.example.vpn.RegionUnlockStatus
 import com.example.vpn.RegionalProbeTester
+import com.example.vpn.RemoteServerCatalog
+import com.example.vpn.ServerKind
 import com.example.vpn.ServerLocation
+import com.example.vpn.ServerPingStatus
 import com.example.vpn.VpnManager
 
 @Composable
@@ -61,6 +70,7 @@ internal fun TvServersScreen(
     isTabActive: Boolean,
     scale: Float,
     defaultFocusRequester: FocusRequester? = null,
+    onRememberFocus: (FocusRequester) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -71,11 +81,16 @@ internal fun TvServersScreen(
     val isEn = config.isEnglishUI()
 
     var selectedCategory by rememberSaveable { mutableStateOf("ALL") }
+    var inspectedServerId by rememberSaveable { mutableStateOf(currentServer.id) }
     var detailServer by remember { mutableStateOf<ServerLocation?>(null) }
+
+    val detailPrimaryFocusRequester = remember { FocusRequester() }
+    val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     val allServers = remember(vpnState.remoteBypassServers) {
         VpnManager.getBypassServers()
     }
+    val hasCustomServers = remember(allServers) { allServers.any { it.isCustom } }
 
     val serverPings = vpnState.serverPings
     val serverMeasurements = vpnState.serverMeasurements
@@ -120,17 +135,17 @@ internal fun TvServersScreen(
                 val serverLabel = "${best.flag} ${best.name}"
                 val msg = if (bestPing > 0) {
                     context.getString(
-                        com.example.R.string.notice_selected_best_server,
+                        R.string.notice_selected_best_server,
                         serverLabel,
                         "${bestPing}ms$distSuffix"
                     )
                 } else {
                     context.getString(
-                        com.example.R.string.notice_selected_optimal_server,
+                        R.string.notice_selected_optimal_server,
                         "$serverLabel$distSuffix"
                     )
                 }
-                com.example.ui.components.NoticeCenter.success(msg)
+                NoticeCenter.success(msg)
             }
         )
     }
@@ -179,71 +194,111 @@ internal fun TvServersScreen(
             )?.id
     }
 
+    val inspectedServer = remember(inspectedServerId, filteredServers, currentServer) {
+        filteredServers.firstOrNull { it.id == inspectedServerId }
+            ?: filteredServers.firstOrNull { it.id == currentServer.id }
+            ?: filteredServers.firstOrNull()
+            ?: currentServer
+    }
+
+    val moveFocusBackToLeftList: () -> Unit = {
+        val targetReq = rowFocusRequesters[inspectedServer.id] ?: defaultFocusRequester
+        runCatching { targetReq?.requestFocus() }
+    }
+
+    // Dữ liệu thời điểm cập nhật danh sách (S1)
+    val tvFormattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+        RemoteServerCatalog.formatUpdatedAtForDisplay(
+            vpnState.remoteCatalogUpdatedAt,
+            vpnState.lastRemoteCatalogSyncMs
+        )
+    }
+    val tvCatalogAgeMinutes = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+        RemoteServerCatalog.getCatalogAgeMinutes(
+            vpnState.remoteCatalogUpdatedAt,
+            vpnState.lastRemoteCatalogSyncMs
+        )
+    }
+    val tvIsStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+        RemoteServerCatalog.isCatalogStale(
+            vpnState.remoteCatalogUpdatedAt,
+            vpnState.lastRemoteCatalogSyncMs
+        )
+    }
+    val tvAgeText = when {
+        tvCatalogAgeMinutes < 0L -> null
+        tvCatalogAgeMinutes < 1L -> stringResource(R.string.server_catalog_age_just_now)
+        tvCatalogAgeMinutes < 60L -> stringResource(R.string.server_catalog_age_minutes, tvCatalogAgeMinutes.toInt())
+        else -> stringResource(R.string.server_catalog_age_hours, (tvCatalogAgeMinutes / 60L).toInt())
+    }
+    val tvDisplayStamp = when {
+        tvFormattedUpdatedAt == null -> stringResource(R.string.server_catalog_default_list)
+        tvAgeText != null -> "$tvFormattedUpdatedAt • $tvAgeText"
+        else -> tvFormattedUpdatedAt
+    }
+
+    val categories = buildList {
+        add("ALL" to stringResource(R.string.tv_srv_all_count, allServers.size))
+        add("JP" to "🇯🇵 ${stringResource(R.string.tv_srv_japan)}")
+        add("KR" to "🇰🇷 ${stringResource(R.string.tv_srv_korea)}")
+        add("US" to "🇺🇸 ${stringResource(R.string.tv_srv_usa)}")
+        if (hasCustomServers) {
+            add("CUSTOM" to stringResource(R.string.tv_srv_custom))
+        }
+    }
+    val modeShortName = stringResource(R.string.vpn_mode_bypass)
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .testTag("tv_servers_screen"),
         verticalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp))
     ) {
-        // 1. Header (#s-srv .top in tv-mockup.html)
+        // 1. Hàng lọc quốc gia + Tự chọn tốt nhất + Bật/Tắt Bypass
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp))
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = config.tr("Máy chủ", "Servers"),
-                    color = TvInk,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = (22f * scale).coerceAtLeast(16.5f).sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
-                )
-                TvPill(
-                    text = "${config.tr("Đang dùng", "Active")}: ${currentServer.flag} ${currentServer.name}",
-                    scale = scale,
-                    tone = TvPillTone.GREEN
-                )
+                items(categories, key = { "tv_srv_cat_${it.first}" }) { (code, label) ->
+                    TvChip(
+                        text = label,
+                        selected = selectedCategory == code,
+                        scale = scale,
+                        onClick = { selectedCategory = code },
+                        modifier = Modifier.testTag("tv_server_category_${code.lowercase()}")
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp))
             ) {
                 TvChip(
-                    text = if (isTestingAll) {
-                        config.tr("Đang đo ping...", "Testing...")
-                    } else {
-                        config.tr("Đo lại ping (X)", "Re-test ping (X)")
-                    },
-                    selected = isTestingAll,
-                    scale = scale * 0.92f,
-                    onClick = { if (!isTestingAll) triggerPingTest(autoPickBest = false) },
-                    modifier = Modifier.testTag("tv_servers_retest_ping_btn")
-                )
-
-                TvChip(
-                    text = config.tr("Tự chọn tốt nhất", "Auto-select Best"),
+                    text = stringResource(R.string.tv_srv_auto_best),
                     selected = false,
-                    scale = scale * 0.92f,
+                    scale = scale * 0.94f,
                     onClick = { if (!isTestingAll) triggerPingTest(autoPickBest = true) },
                     modifier = Modifier.testTag("tv_servers_auto_best_btn")
                 )
 
-                val modeShortName = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_mode_bypass)
                 TvButton(
                     text = if (isVpnActive) {
-                        "${config.tr("Tắt", "Off")} $modeShortName"
+                        stringResource(R.string.tv_home_turn_off_bypass, modeShortName)
                     } else {
-                        "${config.tr("Bật", "On")} $modeShortName"
+                        stringResource(R.string.tv_home_turn_on_bypass, modeShortName)
                     },
                     variant = if (isVpnActive) TvButtonVariant.DANGER else TvButtonVariant.PRIMARY,
-                    scale = scale * 0.9f,
-                    heightDp = (32.dp * scale).coerceAtLeast(28.dp),
+                    scale = scale * 0.92f,
+                    heightDp = (34.dp * scale).coerceAtLeast(28.dp),
                     onClick = {
                         if (isVpnActive) VpnManager.disconnect(context) else VpnManager.connect(context)
                     },
@@ -252,173 +307,109 @@ internal fun TvServersScreen(
             }
         }
 
-        // 2. Country / Category Filter Chips + GitHub Catalog Sync (Bypass-only)
-        val categories = listOf(
-            "ALL" to config.tr("Tất cả (${allServers.size})", "All (${allServers.size})"),
-            "JP" to config.tr("🇯🇵 Nhật Bản", "🇯🇵 Japan"),
-            "KR" to config.tr("🇰🇷 Hàn Quốc", "🇰🇷 Korea"),
-            "US" to config.tr("🇺🇸 Hoa Kỳ", "🇺🇸 USA")
-        )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp)),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            item(key = "tv_srv_github_sync") {
-                TvChip(
-                    text = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_github_sync_btn),
-                    selected = vpnState.isSyncingRemoteCatalog,
-                    scale = scale * 0.94f,
-                    onClick = {
-                        if (!vpnState.isSyncingRemoteCatalog) {
-                            VpnManager.syncRemoteCatalogIfNeeded(
-                                context = context,
-                                force = true,
-                                userInitiated = true
-                            )
-                        }
-                    },
-                    modifier = Modifier.testTag("tv_server_github_sync_chip")
-                )
-            }
-            items(categories, key = { "tv_srv_cat_${it.first}" }) { (code, label) ->
-                TvChip(
-                    text = label,
-                    selected = selectedCategory == code,
-                    scale = scale,
-                    onClick = { selectedCategory = code },
-                    modifier = Modifier.testTag("tv_server_category_${code.lowercase()}")
-                )
-            }
-        }
-
-        // 2b. Last updated timestamp + relative age + sync diff + stale warning (>4h)
-        val tvFormattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-            com.example.vpn.RemoteServerCatalog.formatUpdatedAtForDisplay(
-                vpnState.remoteCatalogUpdatedAt,
-                vpnState.lastRemoteCatalogSyncMs
-            )
-        }
-        val tvCatalogAgeMinutes = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-            com.example.vpn.RemoteServerCatalog.getCatalogAgeMinutes(
-                vpnState.remoteCatalogUpdatedAt,
-                vpnState.lastRemoteCatalogSyncMs
-            )
-        }
-        val tvIsStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-            com.example.vpn.RemoteServerCatalog.isCatalogStale(
-                vpnState.remoteCatalogUpdatedAt,
-                vpnState.lastRemoteCatalogSyncMs
-            )
-        }
-        val tvAgeText = when {
-            tvCatalogAgeMinutes < 0L -> null
-            tvCatalogAgeMinutes < 1L -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_age_just_now)
-            tvCatalogAgeMinutes < 60L -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_age_minutes, tvCatalogAgeMinutes.toInt())
-            else -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_age_hours, (tvCatalogAgeMinutes / 60L).toInt())
-        }
-        val tvDisplayStamp = when {
-            tvFormattedUpdatedAt == null -> androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_default_list)
-            tvAgeText != null -> "$tvFormattedUpdatedAt • $tvAgeText"
-            else -> tvFormattedUpdatedAt
-        }
-        val tvSyncDiff = vpnState.lastCatalogSyncDiff
+        // 2. Hai khung: Trái danh sách máy chủ — Phải chi tiết của dòng đang chọn
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("tv_servers_catalog_updated_meta"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((10.dp * scale).coerceAtLeast(6.dp))
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy((16.dp * scale).coerceAtLeast(10.dp))
         ) {
-            Text(
-                text = androidx.compose.ui.res.stringResource(
-                    com.example.R.string.server_catalog_last_updated,
-                    tvDisplayStamp
-                ),
-                color = if (tvIsStaleCatalog) TvWarn else TvMuted,
-                fontFamily = SpaceGroteskFontFamily,
-                fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (tvSyncDiff != null) {
-                val tvDiffLine = if (tvSyncDiff.hasChanges) {
-                    androidx.compose.ui.res.stringResource(
-                        com.example.R.string.server_catalog_diff_summary,
-                        tvSyncDiff.addedCount,
-                        tvSyncDiff.changedCount,
-                        tvSyncDiff.removedCount
-                    )
-                } else {
-                    androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_diff_unchanged)
-                }
-                Text(
-                    text = "• $tvDiffLine",
-                    color = if (tvSyncDiff.hasChanges) TvAccent else TvMuted,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (tvIsStaleCatalog) {
-                Text(
-                    text = "• ${androidx.compose.ui.res.stringResource(com.example.R.string.server_catalog_stale_hint)}",
-                    color = TvWarn,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-            }
-        }
+            // KHUNG TRÁI: Danh sách máy chủ
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1.08f)
+                    .fillMaxHeight()
+                    .testTag("tv_servers_list"),
+                verticalArrangement = Arrangement.spacedBy((9.dp * scale).coerceAtLeast(7.dp)),
+                contentPadding = PaddingValues(bottom = (10.dp * scale).coerceAtLeast(6.dp))
+            ) {
+                itemsIndexed(
+                    items = filteredServers,
+                    key = { _, srv -> "tv_srv_row_${srv.id}" }
+                ) { index, srv ->
+                    val isActive = srv.id == currentServer.id
+                    val isRecommended = srv.id == recommendedServerId
+                    val isInspected = srv.id == inspectedServer.id
+                    val measuredPing = serverPings[srv.id] ?: -1
 
-        // 3. Server List (.list -> .row in tv-mockup.html)
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .testTag("tv_servers_list"),
-            verticalArrangement = Arrangement.spacedBy((10.dp * scale).coerceAtLeast(7.dp)),
-            contentPadding = PaddingValues(bottom = (10.dp * scale).coerceAtLeast(6.dp))
-        ) {
-            itemsIndexed(
-                items = filteredServers,
-                key = { _, srv -> "tv_srv_row_${srv.id}" }
-            ) { index, srv ->
-                val isSelected = srv.id == currentServer.id
-                val isRecommended = srv.id == recommendedServerId
-                val measuredPing = serverPings[srv.id] ?: -1
-                val unlockStatus = VpnManager.getServerUnlockStatus(srv, vpnState.unlockRecords)
-                val distKm = remember(srv.id, vpnState.detectedGeoIp) {
-                    RegionalProbeTester.getServerDistanceKm(
+                    val rowReq = remember(srv.id) { FocusRequester() }
+                    val effectiveReq = if (index == 0 && defaultFocusRequester != null) {
+                        defaultFocusRequester
+                    } else {
+                        rowReq
+                    }
+                    rowFocusRequesters[srv.id] = effectiveReq
+
+                    TvServerListRow(
                         server = srv,
+                        isActive = isActive,
+                        isRecommended = isRecommended,
+                        isInspected = isInspected,
+                        measuredPingMs = measuredPing,
+                        isTestingAll = isTestingAll,
+                        scale = scale,
+                        focusRequester = effectiveReq,
+                        onFocused = {
+                            inspectedServerId = srv.id
+                            onRememberFocus(effectiveReq)
+                        },
+                        onMoveRightToDetail = {
+                            inspectedServerId = srv.id
+                            runCatching { detailPrimaryFocusRequester.requestFocus() }
+                        },
+                        onSelect = {
+                            inspectedServerId = srv.id
+                            onSelectServer(srv)
+                        }
+                    )
+                }
+            }
+
+            // KHUNG PHẢI: Chi tiết dòng đang chọn + nút hành động + thời điểm cập nhật S1
+            TvServerDetailPane(
+                server = inspectedServer,
+                isActive = inspectedServer.id == currentServer.id,
+                isRecommended = inspectedServer.id == recommendedServerId,
+                measuredPingMs = serverPings[inspectedServer.id] ?: -1,
+                measurement = serverMeasurements[inspectedServer.id],
+                distanceKm = remember(inspectedServer.id, vpnState.detectedGeoIp) {
+                    RegionalProbeTester.getServerDistanceKm(
+                        server = inspectedServer,
                         geo = vpnState.detectedGeoIp,
                         allowTimezoneFallback = true
                     )
-                }
-
-                TvServerRow(
-                    server = srv,
-                    config = config,
-                    isSelected = isSelected,
-                    isRecommended = isRecommended,
-                    measuredPingMs = measuredPing,
-                    distanceKm = distKm,
-                    unlockStatus = unlockStatus,
-                    isTestingAll = isTestingAll,
-                    scale = scale,
-                    focusRequester = if (index == 0) defaultFocusRequester else null,
-                    onSelect = { onSelectServer(srv) },
-                    onShowDetails = { detailServer = srv },
-                    onDeleteCustom = if (srv.isCustom) {
-                        { VpnManager.removeCustomServer(srv.id) }
-                    } else null
-                )
-            }
+                },
+                unlockStatus = VpnManager.getServerUnlockStatus(inspectedServer, vpnState.unlockRecords),
+                isEn = isEn,
+                isTestingAll = isTestingAll,
+                isSyncingCatalog = vpnState.isSyncingRemoteCatalog,
+                displayStamp = tvDisplayStamp,
+                isStaleCatalog = tvIsStaleCatalog,
+                syncDiff = vpnState.lastCatalogSyncDiff,
+                scale = scale,
+                primaryActionFocusRequester = detailPrimaryFocusRequester,
+                onMoveLeftToList = moveFocusBackToLeftList,
+                onUseThisServer = { onSelectServer(inspectedServer) },
+                onRetestPing = { if (!isTestingAll) triggerPingTest(autoPickBest = false) },
+                onUpdateList = {
+                    if (!vpnState.isSyncingRemoteCatalog) {
+                        VpnManager.syncRemoteCatalogIfNeeded(
+                            context = context,
+                            force = true,
+                            userInitiated = true
+                        )
+                    }
+                },
+                onShowFullDetails = { detailServer = inspectedServer },
+                onDeleteCustom = if (inspectedServer.isCustom) {
+                    { VpnManager.removeCustomServer(inspectedServer.id) }
+                } else {
+                    null
+                },
+                modifier = Modifier
+                    .weight(0.92f)
+                    .fillMaxHeight()
+            )
         }
     }
 
@@ -438,162 +429,566 @@ internal fun TvServersScreen(
 }
 
 @Composable
-private fun TvServerRow(
+private fun TvServerListRow(
     server: ServerLocation,
-    config: AppConfig,
-    isSelected: Boolean,
+    isActive: Boolean,
     isRecommended: Boolean,
+    isInspected: Boolean,
     measuredPingMs: Int,
-    distanceKm: Int?,
-    unlockStatus: RegionUnlockStatus,
     isTestingAll: Boolean,
     scale: Float,
-    focusRequester: FocusRequester? = null,
-    onSelect: () -> Unit,
-    onShowDetails: () -> Unit,
-    onDeleteCustom: (() -> Unit)?
+    focusRequester: FocusRequester,
+    onFocused: () -> Unit,
+    onMoveRightToDetail: () -> Unit,
+    onSelect: () -> Unit
 ) {
-    val isEn = config.isEnglishUI()
-    val corner = (16.dp * scale).coerceAtLeast(12.dp)
-    val rowBg = if (isSelected) Color(0xFF12261D) else TvSurface
+    var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused && (GamepadUiNavigation.isGamepadModeActive || GamepadUiNavigation.keepFocusVisibleInTvMode)
+    val corner = (14.dp * scale).coerceAtLeast(10.dp)
+    val shape = RoundedCornerShape(corner)
 
-    val distPart = if (distanceKm != null && distanceKm > 0) " · ~${distanceKm} km" else ""
-    val unlockPart = when (unlockStatus) {
-        RegionUnlockStatus.UNLOCKED -> " · ${config.tr("Đã mở khóa vùng", "Region Unlocked")}"
-        RegionUnlockStatus.FAILED -> " · ${config.tr("Lỗi mở khóa", "Unlock Failed")}"
-        RegionUnlockStatus.WRONG_REGION -> " · ${config.tr("Sai vùng", "Wrong Region")}"
-        RegionUnlockStatus.UNTESTED -> ""
+    val rowBg = when {
+        showFocus -> TvSel
+        isActive -> Color(0xFF11281E)
+        isInspected -> TvSurface2
+        else -> TvSurface
     }
-    val subtitleText = "${server.localizedDescription(isEn)}$distPart$unlockPart"
+    val borderColor = when {
+        showFocus -> TvAccent
+        isActive -> TvAccent.copy(alpha = 0.55f)
+        isInspected -> TvLine
+        else -> TvLine
+    }
+
+    val kindLabel = when {
+        server.isCustom -> stringResource(R.string.tv_srv_custom)
+        server.kind == ServerKind.BYPASS -> stringResource(R.string.vpn_mode_bypass)
+        else -> "Proxy"
+    }
 
     val pingText = when {
         measuredPingMs > 0 -> "$measuredPingMs ms"
         isTestingAll -> "..."
         else -> "--"
     }
-    val pingColor = when {
-        measuredPingMs in 1..75 -> TvAccent
-        measuredPingMs in 76..140 -> TvCyan
-        measuredPingMs > 140 -> TvWarn
-        else -> TvMuted
-    }
+    val pingColor = tvPingColor(measuredPingMs.takeIf { it > 0 })
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (50.dp * scale).coerceAtLeast(40.dp))
-            .clip(RoundedCornerShape(corner))
+            .defaultMinSize(minHeight = (54.dp * scale).coerceAtLeast(44.dp))
+            .clip(shape)
             .background(rowBg)
+            .border(if (showFocus) TvFocusBorderWidth else 1.dp, borderColor, shape)
+            .onFocusChanged { state ->
+                isFocused = state.isFocused
+                if (state.isFocused) onFocused()
+            }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = TvAccent,
                 focusRequester = focusRequester,
+                onStepHorizontalConsumed = { dir ->
+                    if (dir > 0) {
+                        onMoveRightToDetail()
+                        true
+                    } else {
+                        false
+                    }
+                },
                 onClick = onSelect
             )
             .padding(
-                horizontal = (15.dp * scale).coerceAtLeast(11.dp),
-                vertical = (8.dp * scale).coerceAtLeast(6.dp)
+                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
+                vertical = (9.dp * scale).coerceAtLeast(6.dp)
             )
             .testTag("tv_server_row_${server.id}"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy((2.dp * scale).coerceAtLeast(1.dp))
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
-            ) {
-                Text(
-                    text = "${server.flag} ${server.name}",
-                    color = TvInk,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = (14.5f * scale).coerceAtLeast(12f).sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                if (isSelected) {
-                    TvPill(
-                        text = config.tr("Đang dùng", "Active"),
-                        scale = scale * 0.85f,
-                        tone = TvPillTone.GREEN
-                    )
-                } else if (isRecommended) {
-                    TvPill(
-                        text = config.tr("Khuyên dùng", "Recommended"),
-                        scale = scale * 0.85f,
-                        tone = TvPillTone.CYAN
-                    )
-                }
-            }
-
-            Text(
-                text = subtitleText,
-                color = TvMuted,
-                fontSize = (11.5f * scale).coerceAtLeast(9.5f).sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
-
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(5.dp))
+            horizontalArrangement = Arrangement.spacedBy((10.dp * scale).coerceAtLeast(7.dp))
         ) {
-            Text(
-                text = pingText,
-                color = pingColor,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = (15f * scale).coerceAtLeast(12f).sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-
+            // Mã nước + cờ
             Box(
                 modifier = Modifier
-                    .size((32.dp * scale).coerceAtLeast(26.dp))
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape((8.dp * scale).coerceAtLeast(6.dp)))
                     .background(TvSurface2)
-                    .gamepadClickable(
-                        cornerRadius = 99.dp,
-                        onClick = onShowDetails
+                    .border(1.dp, TvLine, RoundedCornerShape((8.dp * scale).coerceAtLeast(6.dp)))
+                    .padding(
+                        horizontal = (8.dp * scale).coerceAtLeast(6.dp),
+                        vertical = (4.dp * scale).coerceAtLeast(3.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "ℹ",
-                    color = TvMuted,
-                    fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
-                    fontWeight = FontWeight.Bold
+                    text = "${server.flag} ${server.countryCode.uppercase()}",
+                    color = TvInk,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
                 )
             }
 
-            if (onDeleteCustom != null) {
-                Box(
-                    modifier = Modifier
-                        .size((32.dp * scale).coerceAtLeast(26.dp))
-                        .clip(CircleShape)
-                        .background(TvDangerBg)
-                        .gamepadClickable(
-                            cornerRadius = 99.dp,
-                            onClick = onDeleteCustom
-                        ),
-                    contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy((2.dp * scale).coerceAtLeast(1.dp))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
                 ) {
                     Text(
-                        text = "✕",
-                        color = TvDanger,
-                        fontSize = (13f * scale).coerceAtLeast(11f).sp,
+                        text = server.name,
+                        color = if (showFocus) TvAccent else TvInk,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = (15f * scale).coerceAtLeast(12.5f).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isActive) {
+                        TvPill(
+                            text = stringResource(R.string.server_active),
+                            scale = scale * 0.86f,
+                            tone = TvPillTone.GREEN
+                        )
+                    } else if (isRecommended) {
+                        TvPill(
+                            text = stringResource(R.string.tv_srv_recommended),
+                            scale = scale * 0.86f,
+                            tone = TvPillTone.CYAN
+                        )
+                    }
+                }
+                Text(
+                    text = "$kindLabel · ${server.protocol}",
+                    color = TvMuted,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (12f * scale).coerceAtLeast(10.5f).sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
+
+        Text(
+            text = pingText,
+            color = pingColor,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = (15.5f * scale).coerceAtLeast(12.5f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun TvServerDetailPane(
+    server: ServerLocation,
+    isActive: Boolean,
+    isRecommended: Boolean,
+    measuredPingMs: Int,
+    measurement: EndpointPingMeasurement?,
+    distanceKm: Int?,
+    unlockStatus: RegionUnlockStatus,
+    isEn: Boolean,
+    isTestingAll: Boolean,
+    isSyncingCatalog: Boolean,
+    displayStamp: String,
+    isStaleCatalog: Boolean,
+    syncDiff: com.example.vpn.ServerCatalogSyncDiff?,
+    scale: Float,
+    primaryActionFocusRequester: FocusRequester,
+    onMoveLeftToList: () -> Unit,
+    onUseThisServer: () -> Unit,
+    onRetestPing: () -> Unit,
+    onUpdateList: () -> Unit,
+    onShowFullDetails: () -> Unit,
+    onDeleteCustom: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val panelCorner = (16.dp * scale).coerceAtLeast(12.dp)
+    val panelShape = RoundedCornerShape(panelCorner)
+
+    val pingDisplay = when {
+        measuredPingMs > 0 -> "$measuredPingMs ms"
+        isTestingAll -> "..."
+        else -> "--"
+    }
+    val pingColor = tvPingColor(measuredPingMs.takeIf { it > 0 })
+
+    val (stabilityText, stabilitySub, stabilityColor) = when {
+        measurement == null -> Triple(stringResource(R.string.tv_srv_stability_untested), null, TvMuted)
+        measurement.status == ServerPingStatus.UNREACHABLE -> Triple(
+            stringResource(R.string.tv_srv_stability_unreachable),
+            null,
+            TvDanger
+        )
+        measurement.isUnstable -> Triple(
+            stringResource(R.string.tv_srv_stability_unstable),
+            if (measurement.minRttMs > 0 && measurement.maxRttMs > measurement.minRttMs) {
+                "${measurement.minRttMs}–${measurement.maxRttMs}ms"
+            } else null,
+            TvWarn
+        )
+        measurement.isFallbackPortOnly -> Triple(
+            stringResource(R.string.tv_srv_stability_fallback),
+            null,
+            TvCyan
+        )
+        measurement.isPrimaryPortAlive -> Triple(
+            stringResource(R.string.tv_srv_stability_good),
+            if (measurement.minRttMs > 0 && measurement.maxRttMs > measurement.minRttMs) {
+                "${measurement.minRttMs}–${measurement.maxRttMs}ms"
+            } else null,
+            TvAccent
+        )
+        else -> Triple(stringResource(R.string.tv_srv_stability_untested), null, TvMuted)
+    }
+
+    val kindLabel = when {
+        server.isCustom -> stringResource(R.string.tv_srv_custom)
+        server.kind == ServerKind.BYPASS -> stringResource(R.string.vpn_mode_bypass)
+        else -> "Proxy"
+    }
+
+    val stepLeftHandler: (Int) -> Boolean = { dir ->
+        if (dir < 0) {
+            onMoveLeftToList()
+            true
+        } else {
+            false
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .clip(panelShape)
+            .background(TvSurface)
+            .border(1.dp, TvLine, panelShape)
+            .verticalScroll(rememberScrollState())
+            .padding((18.dp * scale).coerceAtLeast(13.dp))
+            .testTag("tv_server_detail_pane"),
+        verticalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp))
+    ) {
+        // Tiêu đề máy chủ đang xem
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy((4.dp * scale).coerceAtLeast(2.dp))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(5.dp))
+                ) {
+                    Text(
+                        text = "${server.flag} ${server.name}",
+                        color = TvInk,
+                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = (20f * scale).coerceAtLeast(16f).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = server.countryCode.uppercase(),
+                        color = TvMuted,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
+
+                val distSuffix = if (distanceKm != null && distanceKm > 0) " · ~${distanceKm} km" else ""
+                Text(
+                    text = "${server.localizedDescription(isEn)}$distSuffix",
+                    color = TvMuted,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (13f * scale).coerceAtLeast(11f).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+
+            if (isActive) {
+                TvPill(
+                    text = stringResource(R.string.server_active),
+                    scale = scale,
+                    tone = TvPillTone.GREEN
+                )
+            } else if (isRecommended) {
+                TvPill(
+                    text = stringResource(R.string.tv_srv_recommended),
+                    scale = scale,
+                    tone = TvPillTone.CYAN
+                )
+            }
+        }
+
+        // 3 chỉ số chính: Ping / Ổn định / Loại
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp))
+        ) {
+            TvServerMetricTile(
+                label = stringResource(R.string.tv_srv_metric_ping),
+                value = pingDisplay,
+                subValue = null,
+                valueColor = pingColor,
+                scale = scale,
+                modifier = Modifier.weight(1f)
+            )
+            TvServerMetricTile(
+                label = stringResource(R.string.tv_srv_metric_stability),
+                value = stabilityText,
+                subValue = stabilitySub,
+                valueColor = stabilityColor,
+                scale = scale,
+                modifier = Modifier.weight(1f)
+            )
+            TvServerMetricTile(
+                label = stringResource(R.string.tv_srv_metric_type),
+                value = kindLabel,
+                subValue = server.protocol,
+                valueColor = TvInk,
+                scale = scale,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Trạng thái mở khóa vùng (nếu đã kiểm tra)
+        if (unlockStatus != RegionUnlockStatus.UNTESTED) {
+            val (unlockLabel, unlockTone) = when (unlockStatus) {
+                RegionUnlockStatus.UNLOCKED -> stringResource(R.string.tv_srv_unlock_unlocked) to TvPillTone.GREEN
+                RegionUnlockStatus.FAILED -> stringResource(R.string.tv_srv_unlock_failed) to TvPillTone.WARN
+                RegionUnlockStatus.WRONG_REGION -> stringResource(R.string.tv_srv_unlock_wrong_region) to TvPillTone.WARN
+                RegionUnlockStatus.UNTESTED -> "" to TvPillTone.NEUTRAL
+            }
+            TvPill(
+                text = unlockLabel,
+                scale = scale,
+                tone = unlockTone
+            )
+        }
+
+        // Ghi chú ngắn: chỉ đổi đường đi mạng, không ép/chặn vùng
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape((10.dp * scale).coerceAtLeast(8.dp)))
+                .background(TvSurface2)
+                .border(1.dp, TvLine, RoundedCornerShape((10.dp * scale).coerceAtLeast(8.dp)))
+                .padding((11.dp * scale).coerceAtLeast(8.dp))
+        ) {
+            Text(
+                text = stringResource(R.string.tv_srv_route_note),
+                color = TvMuted,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Nút chính: Dùng máy chủ này
+        TvButton(
+            text = if (isActive) {
+                stringResource(R.string.tv_srv_in_use)
+            } else {
+                stringResource(R.string.tv_srv_use_this)
+            },
+            variant = if (isActive) TvButtonVariant.DEFAULT else TvButtonVariant.PRIMARY,
+            scale = scale,
+            focusRequester = primaryActionFocusRequester,
+            onStepHorizontalConsumed = stepLeftHandler,
+            onClick = onUseThisServer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tv_srv_use_this_btn")
+        )
+
+        // Hai nút hành động: Đo lại ping + Cập nhật danh sách
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp))
+        ) {
+            TvButton(
+                text = if (isTestingAll) {
+                    stringResource(R.string.tv_srv_updating_list)
+                } else {
+                    stringResource(R.string.tv_srv_retest_ping)
+                },
+                variant = TvButtonVariant.DEFAULT,
+                scale = scale * 0.94f,
+                onStepHorizontalConsumed = stepLeftHandler,
+                onClick = onRetestPing,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tv_servers_retest_ping_btn")
+            )
+
+            TvButton(
+                text = if (isSyncingCatalog) {
+                    stringResource(R.string.tv_srv_updating_list)
+                } else {
+                    stringResource(R.string.tv_srv_update_list)
+                },
+                variant = TvButtonVariant.DEFAULT,
+                scale = scale * 0.94f,
+                onClick = onUpdateList,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tv_server_github_sync_chip")
+            )
+        }
+
+        // Nút phụ: Chi tiết kỹ thuật (+ Xóa nếu là máy chủ tùy chỉnh)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp))
+        ) {
+            TvButton(
+                text = stringResource(R.string.tv_srv_details_btn),
+                variant = TvButtonVariant.DEFAULT,
+                scale = scale * 0.92f,
+                heightDp = (34.dp * scale).coerceAtLeast(30.dp),
+                onStepHorizontalConsumed = stepLeftHandler,
+                onClick = onShowFullDetails,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("tv_srv_open_detail_dialog_btn")
+            )
+
+            if (onDeleteCustom != null) {
+                TvButton(
+                    text = stringResource(R.string.btn_delete),
+                    variant = TvButtonVariant.DANGER,
+                    scale = scale * 0.92f,
+                    heightDp = (34.dp * scale).coerceAtLeast(30.dp),
+                    onClick = onDeleteCustom,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("tv_srv_delete_custom_btn")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height((2.dp * scale).coerceAtLeast(1.dp)))
+
+        // Thời điểm cập nhật danh sách (dữ liệu S1)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tv_servers_catalog_updated_meta"),
+            verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
+        ) {
+            Text(
+                text = stringResource(R.string.server_catalog_last_updated, displayStamp),
+                color = if (isStaleCatalog) TvWarn else TvMuted,
+                fontFamily = SpaceGroteskFontFamily,
+                fontSize = (12f * scale).coerceAtLeast(10.5f).sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (syncDiff != null) {
+                val diffLine = if (syncDiff.hasChanges) {
+                    stringResource(
+                        R.string.server_catalog_diff_summary,
+                        syncDiff.addedCount,
+                        syncDiff.changedCount,
+                        syncDiff.removedCount
+                    )
+                } else {
+                    stringResource(R.string.server_catalog_diff_unchanged)
+                }
+                Text(
+                    text = diffLine,
+                    color = if (syncDiff.hasChanges) TvAccent else TvMuted,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (isStaleCatalog) {
+                Text(
+                    text = stringResource(R.string.server_catalog_stale_hint),
+                    color = TvWarn,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvServerMetricTile(
+    label: String,
+    value: String,
+    subValue: String?,
+    valueColor: Color,
+    scale: Float,
+    modifier: Modifier = Modifier
+) {
+    val corner = (10.dp * scale).coerceAtLeast(8.dp)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(corner))
+            .background(TvSurface2)
+            .border(1.dp, TvLine, RoundedCornerShape(corner))
+            .padding(
+                horizontal = (10.dp * scale).coerceAtLeast(8.dp),
+                vertical = (9.dp * scale).coerceAtLeast(7.dp)
+            ),
+        verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
+    ) {
+        Text(
+            text = label,
+            color = TvMuted,
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = (11.5f * scale).coerceAtLeast(10f).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = (14.5f * scale).coerceAtLeast(12f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!subValue.isNullOrBlank()) {
+            Text(
+                text = subValue,
+                color = TvMuted,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = (10.5f * scale).coerceAtLeast(9.5f).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

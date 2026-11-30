@@ -97,14 +97,14 @@ import com.example.vpn.VpnEngine
 import com.example.vpn.VpnManager
 import kotlin.math.roundToInt
 
-private enum class TvSettingsCategory(val titleVi: String, val titleEn: String) {
-    GRAPHICS("Hình ảnh & FPS", "Display & FPS"),
-    NETWORK("Mạng & VPN", "Network & VPN"),
-    CONTROLS("Tay cầm & Cảm ứng", "Controller & Touch"),
-    LANGUAGE("Ngôn ngữ & Dịch", "Language & Translate"),
-    RECORDING("Quay màn hình", "Recording"),
-    ADVANCED("Chế độ nâng cao", "Advanced Mode"),
-    INFO("Thông tin & Tài khoản", "Info & Account")
+private enum class TvSettingsCategory(val titleResId: Int) {
+    GRAPHICS(R.string.tv_set_cat_graphics),
+    NETWORK(R.string.tv_set_cat_network),
+    CONTROLS(R.string.tv_set_cat_controls),
+    LANGUAGE(R.string.tv_set_cat_language),
+    RECORDING(R.string.tv_set_cat_recording),
+    ADVANCED(R.string.tv_set_cat_advanced),
+    INFO(R.string.tv_set_cat_info)
 }
 
 @Composable
@@ -114,6 +114,9 @@ internal fun TvSettingsScreen(
     scale: Float,
     defaultFocusRequester: FocusRequester? = null,
     onMoveLeftToRail: (() -> Unit)? = null,
+    onRememberFocus: (FocusRequester) -> Unit = {},
+    onRegisterSubBackHandler: (((() -> Boolean)?)) -> Unit = {},
+    onRequestSwitchToPhoneUi: () -> Unit = { SettingsRepository.updateAppUiMode(AppUiMode.PHONE) },
     onOpenGuide: (GuideSection) -> Unit,
     onClearCookies: () -> Unit,
     modifier: Modifier = Modifier
@@ -121,6 +124,7 @@ internal fun TvSettingsScreen(
     val context = LocalContext.current
     val isEn = config.isSettingsEnglishUI()
     var selectedCat by rememberSaveable { mutableStateOf(TvSettingsCategory.GRAPHICS) }
+    var isFocusInRightPane by remember { mutableStateOf(false) }
     val categoryFocusRequesters = remember {
         TvSettingsCategory.entries.associateWith { FocusRequester() }
     }
@@ -130,6 +134,21 @@ internal fun TvSettingsScreen(
         val moved = runCatching { catReq?.requestFocus() }.isSuccess
         if (!moved) {
             runCatching { defaultFocusRequester?.requestFocus() }
+        }
+    }
+
+    // Nhấn B khi đang ở cột phải sẽ lùi về nhóm đang chọn bên trái trước khi về thanh điều hướng
+    DisposableEffect(selectedCat) {
+        onRegisterSubBackHandler {
+            if (isFocusInRightPane) {
+                moveFocusToCategory()
+                true
+            } else {
+                false
+            }
+        }
+        onDispose {
+            onRegisterSubBackHandler(null)
         }
     }
 
@@ -216,75 +235,103 @@ internal fun TvSettingsScreen(
             .testTag("tv_settings_screen"),
         verticalArrangement = Arrangement.spacedBy((12.dp * scale).coerceAtLeast(8.dp))
     ) {
-        // 1. Header (#s-set .top in tv-mockup.html) + Quick UI Mode bar
+        // 1. Thanh chọn nhanh chế độ giao diện (an toàn: chuyển sang Điện thoại luôn qua xác nhận)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = config.tr("Cài đặt", "Settings"),
-                color = TvInk,
-                fontFamily = SpaceGroteskFontFamily,
-                fontSize = (22f * scale).coerceAtLeast(16.5f).sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-
             val uiModes = AppUiMode.entries
             val selectedUiIdx = uiModes.indexOf(config.appUiMode).coerceAtLeast(0)
+            val uiModeLabels = listOf(
+                stringResource(R.string.tv_set_ui_mode_auto),
+                stringResource(R.string.tv_set_ui_mode_phone),
+                stringResource(R.string.tv_set_ui_mode_tv)
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
+                horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp))
             ) {
                 Text(
-                    text = config.tr("Giao diện:", "Interface:"),
+                    text = stringResource(R.string.tv_set_interface_label),
                     color = TvMuted,
-                    fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontSize = (13f * scale).coerceAtLeast(11f).sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 TvSegmentedControl(
-                    options = uiModes.map { config.tr(it.titleVi, it.titleEn) },
+                    options = uiModes.mapIndexed { i, mode ->
+                        uiModeLabels.getOrElse(i) { config.tr(mode.titleVi, mode.titleEn) }
+                    },
                     selectedIndex = selectedUiIdx,
                     onSelect = { idx ->
-                        uiModes.getOrNull(idx)?.let { SettingsRepository.updateAppUiMode(it) }
+                        val picked = uiModes.getOrNull(idx) ?: return@TvSegmentedControl
+                        if (picked == AppUiMode.PHONE && config.appUiMode != AppUiMode.PHONE) {
+                            onRequestSwitchToPhoneUi()
+                        } else {
+                            SettingsRepository.updateAppUiMode(picked)
+                        }
                     },
-                    scale = scale * 0.9f,
+                    scale = scale * 0.94f,
                     modifier = Modifier.testTag("tv_settings_header_ui_mode_segment")
                 )
             }
         }
 
-        // 2. Two-Column Layout (.set-wrap -> .set-cats + .set-pane in tv-mockup.html)
+        // 2. Hai cột: Trái danh sách nhóm — Phải dòng cài đặt cao đều, viền xanh dày khi chọn
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy((14.dp * scale).coerceAtLeast(9.dp))
+            horizontalArrangement = Arrangement.spacedBy((16.dp * scale).coerceAtLeast(10.dp))
         ) {
-            // Left Category Column (.set-cats)
-            val catWidth = (182.dp * scale).coerceIn(136.dp, 218.dp)
+            val catWidth = (206.dp * scale).coerceIn(154.dp, 240.dp)
             Column(
                 modifier = Modifier
                     .width(catWidth)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState())
                     .testTag("tv_settings_categories_column"),
-                verticalArrangement = Arrangement.spacedBy((4.dp * scale).coerceAtLeast(3.dp))
+                verticalArrangement = Arrangement.spacedBy((6.dp * scale).coerceAtLeast(4.dp))
             ) {
                 TvSettingsCategory.entries.forEach { cat ->
                     val isCurrent = selectedCat == cat
-                    val itemCorner = (10.dp * scale).coerceAtLeast(8.dp)
+                    var isFocused by remember { mutableStateOf(false) }
+                    val showFocus = isFocused &&
+                        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+                            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
+                    val itemCorner = (11.dp * scale).coerceAtLeast(8.dp)
+                    val itemShape = RoundedCornerShape(itemCorner)
                     val catRequester = categoryFocusRequesters.getValue(cat)
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = (36.dp * scale).coerceAtLeast(30.dp))
-                            .clip(RoundedCornerShape(itemCorner))
-                            .background(if (isCurrent) TvSurface2 else Color.Transparent)
+                            .defaultMinSize(minHeight = (46.dp * scale).coerceAtLeast(38.dp))
+                            .clip(itemShape)
+                            .background(
+                                when {
+                                    isCurrent -> TvSel
+                                    showFocus -> TvSurface2
+                                    else -> TvSurface
+                                }
+                            )
+                            .border(
+                                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                                color = when {
+                                    showFocus -> TvAccent
+                                    isCurrent -> TvAccent.copy(alpha = 0.5f)
+                                    else -> TvLine
+                                },
+                                shape = itemShape
+                            )
                             .focusRequester(catRequester)
+                            .onFocusChanged { state ->
+                                isFocused = state.isFocused
+                                if (state.isFocused) onRememberFocus(catRequester)
+                            }
                             .gamepadClickable(
                                 cornerRadius = itemCorner,
+                                focusBorderColor = TvAccent,
                                 focusRequester = if (isCurrent) defaultFocusRequester else null,
                                 onFocused = { selectedCat = cat },
                                 onStepHorizontalConsumed = { dir ->
@@ -305,18 +352,26 @@ internal fun TvSettingsScreen(
                                 }
                             )
                             .padding(
-                                horizontal = (11.dp * scale).coerceAtLeast(8.dp),
-                                vertical = (6.dp * scale).coerceAtLeast(4.dp)
+                                horizontal = (12.dp * scale).coerceAtLeast(9.dp),
+                                vertical = (8.dp * scale).coerceAtLeast(6.dp)
                             )
                             .testTag("tv_settings_cat_${cat.name.lowercase()}"),
-                        contentAlignment = Alignment.CenterStart
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(6.dp))
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width((3.dp * scale).coerceAtLeast(2.5.dp))
+                                .height((18.dp * scale).coerceAtLeast(14.dp))
+                                .clip(CircleShape)
+                                .background(if (isCurrent) TvAccent else Color.Transparent)
+                        )
                         Text(
-                            text = config.tr(cat.titleVi, cat.titleEn),
-                            color = if (isCurrent) TvAccent else TvMuted,
+                            text = stringResource(cat.titleResId),
+                            color = if (isCurrent || showFocus) TvInk else TvMuted,
                             fontFamily = SpaceGroteskFontFamily,
-                            fontSize = (13.5f * scale).coerceAtLeast(11f).sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                            fontSize = (14.5f * scale).coerceAtLeast(12f).sp,
+                            fontWeight = if (isCurrent || showFocus) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -329,9 +384,10 @@ internal fun TvSettingsScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .onFocusChanged { state -> isFocusInRightPane = state.hasFocus }
                     .testTag("tv_settings_pane_${selectedCat.name.lowercase()}"),
-                verticalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(5.dp)),
-                contentPadding = PaddingValues(bottom = (10.dp * scale).coerceAtLeast(6.dp))
+                verticalArrangement = Arrangement.spacedBy((9.dp * scale).coerceAtLeast(6.dp)),
+                contentPadding = PaddingValues(bottom = (12.dp * scale).coerceAtLeast(8.dp))
             ) {
                 when (selectedCat) {
                     TvSettingsCategory.GRAPHICS -> {
@@ -1700,17 +1756,27 @@ private fun TvSettingToggleRow(
     testTag: String
 ) {
     val corner = (12.dp * scale).coerceAtLeast(9.dp)
+    val rowShape = RoundedCornerShape(corner)
     var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused &&
+        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (48.dp * scale).coerceAtLeast(38.dp))
-            .clip(RoundedCornerShape(corner))
-            .background(if (isFocused) TvSel else TvSurface)
+            .defaultMinSize(minHeight = (58.dp * scale).coerceAtLeast(48.dp))
+            .clip(rowShape)
+            .background(if (showFocus) TvSel else TvSurface)
+            .border(
+                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                color = if (showFocus) TvAccent else TvLine,
+                shape = rowShape
+            )
             .let { mod -> if (focusRequester != null) mod.focusRequester(focusRequester) else mod }
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = TvAccent,
                 onStepHorizontalConsumed = { dir ->
                     if (dir < 0) {
                         if (checked) {
@@ -1732,8 +1798,8 @@ private fun TvSettingToggleRow(
                 onClick = { onCheckedChange(!checked) }
             )
             .padding(
-                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
-                vertical = (8.dp * scale).coerceAtLeast(6.dp)
+                horizontal = (16.dp * scale).coerceAtLeast(12.dp),
+                vertical = (10.dp * scale).coerceAtLeast(8.dp)
             )
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1741,13 +1807,13 @@ private fun TvSettingToggleRow(
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy((2.dp * scale).coerceAtLeast(1.dp))
+            verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
         ) {
             Text(
                 text = title,
-                color = if (isFocused) TvAccent else TvInk,
+                color = if (showFocus) TvAccent else TvInk,
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
+                fontSize = (15f * scale).coerceAtLeast(12.5f).sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1755,14 +1821,14 @@ private fun TvSettingToggleRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    color = TvMuted,
-                    fontSize = (11f * scale).coerceAtLeast(9.5f).sp,
+                    color = if (showFocus) TvInk.copy(alpha = 0.85f) else TvMuted,
+                    fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
+        Spacer(modifier = Modifier.width((12.dp * scale).coerceAtLeast(8.dp)))
         TvSwitch(checked = checked, scale = scale)
     }
 }
@@ -1780,17 +1846,27 @@ private fun TvSettingSegmentRow(
     testTag: String
 ) {
     val corner = (12.dp * scale).coerceAtLeast(9.dp)
+    val rowShape = RoundedCornerShape(corner)
     var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused &&
+        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (48.dp * scale).coerceAtLeast(38.dp))
-            .clip(RoundedCornerShape(corner))
-            .background(if (isFocused) TvSel else TvSurface)
+            .defaultMinSize(minHeight = (58.dp * scale).coerceAtLeast(48.dp))
+            .clip(rowShape)
+            .background(if (showFocus) TvSel else TvSurface)
+            .border(
+                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                color = if (showFocus) TvAccent else TvLine,
+                shape = rowShape
+            )
             .let { mod -> if (focusRequester != null) mod.focusRequester(focusRequester) else mod }
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = TvAccent,
                 onStepHorizontalConsumed = { dir ->
                     if (dir < 0 && selectedIndex <= 0) {
                         if (onMoveLeftToCategory != null) {
@@ -1811,8 +1887,8 @@ private fun TvSettingSegmentRow(
                 }
             )
             .padding(
-                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
-                vertical = (8.dp * scale).coerceAtLeast(6.dp)
+                horizontal = (16.dp * scale).coerceAtLeast(12.dp),
+                vertical = (10.dp * scale).coerceAtLeast(8.dp)
             )
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1820,13 +1896,13 @@ private fun TvSettingSegmentRow(
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy((2.dp * scale).coerceAtLeast(1.dp))
+            verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
         ) {
             Text(
                 text = title,
-                color = if (isFocused) TvAccent else TvInk,
+                color = if (showFocus) TvAccent else TvInk,
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
+                fontSize = (15f * scale).coerceAtLeast(12.5f).sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1834,14 +1910,14 @@ private fun TvSettingSegmentRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    color = TvMuted,
-                    fontSize = (11f * scale).coerceAtLeast(9.5f).sp,
+                    color = if (showFocus) TvInk.copy(alpha = 0.85f) else TvMuted,
+                    fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
+        Spacer(modifier = Modifier.width((12.dp * scale).coerceAtLeast(8.dp)))
         TvSegmentedControl(
             options = options,
             selectedIndex = selectedIndex,
@@ -1866,17 +1942,27 @@ private fun TvSettingSliderRow(
     testTag: String
 ) {
     val corner = (12.dp * scale).coerceAtLeast(9.dp)
+    val rowShape = RoundedCornerShape(corner)
     var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused &&
+        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (48.dp * scale).coerceAtLeast(38.dp))
-            .clip(RoundedCornerShape(corner))
-            .background(if (isFocused) TvSel else TvSurface)
+            .defaultMinSize(minHeight = (58.dp * scale).coerceAtLeast(48.dp))
+            .clip(rowShape)
+            .background(if (showFocus) TvSel else TvSurface)
+            .border(
+                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                color = if (showFocus) TvAccent else TvLine,
+                shape = rowShape
+            )
             .let { mod -> if (focusRequester != null) mod.focusRequester(focusRequester) else mod }
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = TvAccent,
                 onStepHorizontalConsumed = { dir ->
                     if (dir < 0 && fraction <= 0.001f && onMoveLeftToCategory != null) {
                         onMoveLeftToCategory()
@@ -1889,8 +1975,8 @@ private fun TvSettingSliderRow(
                 onClick = { onStep(1) }
             )
             .padding(
-                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
-                vertical = (8.dp * scale).coerceAtLeast(6.dp)
+                horizontal = (16.dp * scale).coerceAtLeast(12.dp),
+                vertical = (10.dp * scale).coerceAtLeast(8.dp)
             )
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1898,13 +1984,13 @@ private fun TvSettingSliderRow(
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy((2.dp * scale).coerceAtLeast(1.dp))
+            verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
         ) {
             Text(
                 text = title,
-                color = if (isFocused) TvAccent else TvInk,
+                color = if (showFocus) TvAccent else TvInk,
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
+                fontSize = (15f * scale).coerceAtLeast(12.5f).sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1912,14 +1998,14 @@ private fun TvSettingSliderRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    color = TvMuted,
-                    fontSize = (11f * scale).coerceAtLeast(9.5f).sp,
+                    color = if (showFocus) TvInk.copy(alpha = 0.85f) else TvMuted,
+                    fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
+        Spacer(modifier = Modifier.width((12.dp * scale).coerceAtLeast(8.dp)))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy((8.dp * scale).coerceAtLeast(5.dp))
@@ -1943,7 +2029,7 @@ private fun TvSettingSliderRow(
                 text = valueText,
                 color = TvInk,
                 fontFamily = JetBrainsMonoFontFamily,
-                fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
+                fontSize = (13f * scale).coerceAtLeast(11f).sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
             )
@@ -1964,17 +2050,27 @@ private fun TvSettingActionRow(
     testTag: String
 ) {
     val corner = (12.dp * scale).coerceAtLeast(9.dp)
+    val rowShape = RoundedCornerShape(corner)
     var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused &&
+        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (48.dp * scale).coerceAtLeast(38.dp))
-            .clip(RoundedCornerShape(corner))
-            .background(if (isFocused) TvSel else TvSurface)
+            .defaultMinSize(minHeight = (58.dp * scale).coerceAtLeast(48.dp))
+            .clip(rowShape)
+            .background(if (showFocus) TvSel else TvSurface)
+            .border(
+                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                color = if (showFocus) (if (titleColor == TvDanger) TvDanger else TvAccent) else TvLine,
+                shape = rowShape
+            )
             .let { mod -> if (focusRequester != null) mod.focusRequester(focusRequester) else mod }
             .onFocusChanged { isFocused = it.isFocused }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = if (titleColor == TvDanger) TvDanger else TvAccent,
                 onStepHorizontalConsumed = { dir ->
                     if (dir < 0 && onMoveLeftToCategory != null) {
                         onMoveLeftToCategory()
@@ -1986,8 +2082,8 @@ private fun TvSettingActionRow(
                 onClick = onClick
             )
             .padding(
-                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
-                vertical = (8.dp * scale).coerceAtLeast(6.dp)
+                horizontal = (16.dp * scale).coerceAtLeast(12.dp),
+                vertical = (10.dp * scale).coerceAtLeast(8.dp)
             )
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1995,13 +2091,13 @@ private fun TvSettingActionRow(
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy((2.dp * scale).coerceAtLeast(1.dp))
+            verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
         ) {
             Text(
                 text = title,
-                color = if (isFocused && titleColor == TvInk) TvAccent else titleColor,
+                color = if (showFocus && titleColor == TvInk) TvAccent else titleColor,
                 fontFamily = SpaceGroteskFontFamily,
-                fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
+                fontSize = (15f * scale).coerceAtLeast(12.5f).sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -2009,17 +2105,17 @@ private fun TvSettingActionRow(
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
-                    color = TvMuted,
-                    fontSize = (11f * scale).coerceAtLeast(9.5f).sp,
+                    color = if (showFocus) TvInk.copy(alpha = 0.85f) else TvMuted,
+                    fontSize = (12.5f * scale).coerceAtLeast(10.5f).sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(modifier = Modifier.width((10.dp * scale).coerceAtLeast(6.dp)))
+        Spacer(modifier = Modifier.width((12.dp * scale).coerceAtLeast(8.dp)))
         TvPill(
             text = actionLabel,
-            scale = scale * 0.92f,
+            scale = scale * 0.94f,
             tone = if (titleColor == TvDanger) TvPillTone.WARN else TvPillTone.GREEN
         )
     }

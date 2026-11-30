@@ -1,9 +1,6 @@
 package com.example.ui.tv
 
-import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,37 +15,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.cloudplay.NetworkOptimizer
-import com.example.data.AppLanguage
+import com.example.cloudplay.RemotePadTvServer
 import com.example.data.AppLogger
 import com.example.data.AppUiMode
 import com.example.data.GameLibraryRepository
@@ -56,18 +43,24 @@ import com.example.data.PerfScenario
 import com.example.data.PerformanceMonitor
 import com.example.data.SessionHistoryRepository
 import com.example.data.SettingsRepository
+import com.example.data.UpdateCheckState
+import com.example.data.UpdateChecker
 import com.example.ui.DashboardTab
+import com.example.ui.components.AdaptiveConfirmPopupDialog
+import com.example.ui.components.AdaptiveLanguagePickerDialog
 import com.example.ui.components.GamepadSurfaceController
+import com.example.ui.components.GamepadUiNavigation
 import com.example.ui.components.GuideSection
 import com.example.ui.components.HowToUseGuideDialog
+import com.example.ui.components.NoticeCenter
 import com.example.ui.components.SmartTranslatorDialog
 import com.example.ui.components.WebDownloadPortalDialog
-import com.example.ui.components.gamepadClickable
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import com.example.ui.theme.SpaceGroteskFontFamily
+import com.example.vpn.NetworkMode
 import com.example.vpn.ServerLocation
 import com.example.vpn.VpnManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun TvDashboardScreen(
@@ -86,28 +79,29 @@ fun TvDashboardScreen(
     val config by SettingsRepository.config.collectAsState()
     val allGames by GameLibraryRepository.games.collectAsState()
     val recentSessions by SessionHistoryRepository.sessions.collectAsState()
+    val updateState by UpdateChecker.state.collectAsState()
     val streamRttMs by remember {
         NetworkOptimizer.telemetry.map { it.rttMs }.distinctUntilChanged()
     }.collectAsState(initial = NetworkOptimizer.telemetry.value.rttMs)
 
-    androidx.compose.runtime.DisposableEffect(context) {
-        com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode = true
-        com.example.ui.components.GamepadUiNavigation.onGamepadInteraction()
-        com.example.cloudplay.RemotePadTvServer.startServerIfNeeded(context)
-        com.example.cloudplay.RemotePadTvServer.onRemotePadButton = { buttonIndex, pressed, _ ->
-            com.example.ui.components.GamepadUiNavigation.dispatchRemotePadButton(buttonIndex, pressed)
+    DisposableEffect(context) {
+        GamepadUiNavigation.keepFocusVisibleInTvMode = true
+        GamepadUiNavigation.onGamepadInteraction()
+        RemotePadTvServer.startServerIfNeeded(context)
+        RemotePadTvServer.onRemotePadButton = { buttonIndex, pressed, _ ->
+            GamepadUiNavigation.dispatchRemotePadButton(buttonIndex, pressed)
         }
-        com.example.cloudplay.RemotePadTvServer.onRemotePadStick = { xAxisIndex, xVal, yAxisIndex, yVal ->
+        RemotePadTvServer.onRemotePadStick = { xAxisIndex, xVal, yAxisIndex, yVal ->
             if (xAxisIndex == 0 && yAxisIndex == 1) {
-                com.example.ui.components.GamepadUiNavigation.dispatchRemotePadStick(xVal, yVal)
+                GamepadUiNavigation.dispatchRemotePadStick(xVal, yVal)
             }
         }
-        com.example.cloudplay.RemotePadTvServer.onRemotePadReleaseAll = {
-            com.example.ui.components.GamepadUiNavigation.releaseAllRemotePadInputs()
+        RemotePadTvServer.onRemotePadReleaseAll = {
+            GamepadUiNavigation.releaseAllRemotePadInputs()
         }
         onDispose {
-            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode = false
-            com.example.ui.components.GamepadUiNavigation.releaseAllRemotePadInputs()
+            GamepadUiNavigation.keepFocusVisibleInTvMode = false
+            GamepadUiNavigation.releaseAllRemotePadInputs()
         }
     }
 
@@ -122,6 +116,7 @@ fun TvDashboardScreen(
         ?: lastSessionPing
 
     var currentTab by rememberSaveable { mutableStateOf(DashboardTab.HOME) }
+    var isFocusInLeftRail by remember { mutableStateOf(false) }
 
     var showGuideDialog by remember { mutableStateOf(false) }
     var guideInitialSection by remember { mutableStateOf(GuideSection.QUICK_START) }
@@ -129,8 +124,9 @@ fun TvDashboardScreen(
     var showWebPortalDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showRemotePadDialog by rememberSaveable { mutableStateOf(false) }
-    val remotePadServerState by com.example.cloudplay.RemotePadTvServer.state.collectAsState()
-    var lastHandledPairPromptTick by rememberSaveable { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var showSwitchToPhoneConfirm by remember { mutableStateOf(false) }
+    val remotePadServerState by RemotePadTvServer.state.collectAsState()
+    var lastHandledPairPromptTick by rememberSaveable { mutableLongStateOf(0L) }
 
     LaunchedEffect(remotePadServerState.pairPromptTick) {
         val tick = remotePadServerState.pairPromptTick
@@ -145,6 +141,11 @@ fun TvDashboardScreen(
     val serversPrimaryFocusRequester = remember { FocusRequester() }
     val settingsPrimaryFocusRequester = remember { FocusRequester() }
     val activeRailFocusRequester = remember { FocusRequester() }
+
+    // Ghi nhớ vị trí focus gần nhất bên trong từng tab để phím ▶ từ thanh trái đi đúng lại chỗ cũ
+    val rememberedTabFocusRequesters = remember { mutableMapOf<DashboardTab, FocusRequester>() }
+    var activeSubBackHandler by remember { mutableStateOf<(() -> Boolean)?>(null) }
+
     var librarySearchFocusTick by remember { mutableIntStateOf(0) }
     var libraryFavoriteToggleTick by remember { mutableIntStateOf(0) }
 
@@ -155,9 +156,22 @@ fun TvDashboardScreen(
         DashboardTab.SETTINGS -> settingsPrimaryFocusRequester
     }
 
+    fun requestFocusIntoTab(tab: DashboardTab) {
+        val remembered = rememberedTabFocusRequesters[tab]
+        val restored = if (remembered != null) {
+            runCatching { remembered.requestFocus() }.isSuccess
+        } else {
+            false
+        }
+        if (!restored) {
+            runCatching { primaryRequesterForTab(tab).requestFocus() }
+        }
+    }
+
     fun switchTab(newTab: DashboardTab, reason: String = "") {
-        com.example.ui.components.GamepadUiNavigation.onGamepadInteraction()
+        GamepadUiNavigation.onGamepadInteraction()
         if (currentTab != newTab) {
+            activeSubBackHandler = null
             val nextScenario = when (newTab) {
                 DashboardTab.HOME -> PerfScenario.HOME
                 DashboardTab.LIBRARY -> PerfScenario.LIBRARY
@@ -169,12 +183,28 @@ fun TvDashboardScreen(
             AppLogger.info("UI", "TV tab: ${currentTab.name} -> ${newTab.name}$suffix")
             currentTab = newTab
         } else {
-            runCatching { primaryRequesterForTab(newTab).requestFocus() }
+            requestFocusIntoTab(newTab)
         }
     }
 
-    val isAnyDialogOpen = showGuideDialog || showTranslatorDialog || showWebPortalDialog || showLanguageDialog || showRemotePadDialog
+    val isAnyDialogOpen = showGuideDialog ||
+        showTranslatorDialog ||
+        showWebPortalDialog ||
+        showLanguageDialog ||
+        showRemotePadDialog ||
+        showSwitchToPhoneConfirm
     val activeTabPrimaryFocusRequester = primaryRequesterForTab(currentTab)
+
+    val isPhonePadConnected = remotePadServerState.connectedDeviceId.isNotBlank() ||
+        remotePadServerState.connectedDeviceName.isNotBlank()
+    val availableUpdate = updateState as? UpdateCheckState.UpdateAvailable
+
+    val currentTabTitle = when (currentTab) {
+        DashboardTab.HOME -> stringResource(R.string.tab_home)
+        DashboardTab.LIBRARY -> stringResource(R.string.tab_library)
+        DashboardTab.SERVERS -> stringResource(R.string.tab_servers)
+        DashboardTab.SETTINGS -> stringResource(R.string.tab_settings)
+    }
 
     GamepadSurfaceController(
         enabled = !isAnyDialogOpen,
@@ -190,8 +220,17 @@ fun TvDashboardScreen(
             switchTab(tabs[nextIdx], "RB")
         },
         onBackPress = {
-            if (currentTab != DashboardTab.HOME) {
-                switchTab(DashboardTab.HOME, "nút B")
+            // B luôn lùi đúng một cấp: nội bộ tab -> thanh trái -> Trang chủ
+            val handledInsideTab = activeSubBackHandler?.invoke() == true
+            if (!handledInsideTab) {
+                if (!isFocusInLeftRail) {
+                    val movedToRail = runCatching { activeRailFocusRequester.requestFocus() }.isSuccess
+                    if (!movedToRail && currentTab != DashboardTab.HOME) {
+                        switchTab(DashboardTab.HOME, "nút B")
+                    }
+                } else if (currentTab != DashboardTab.HOME) {
+                    switchTab(DashboardTab.HOME, "nút B")
+                }
             }
         },
         onSecondaryX = {
@@ -241,23 +280,22 @@ fun TvDashboardScreen(
         ) {
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val scale = computeTvScale(maxWidth, maxHeight, fontScale)
-            val safePadH = (22.dp * scale).coerceIn(12.dp, 32.dp)
-            val safePadV = (16.dp * scale).coerceIn(10.dp, 24.dp)
-            val railGap = (18.dp * scale).coerceIn(10.dp, 24.dp)
+            // Vùng an toàn TV (overscan safe area ~3-4%) tránh bị mép TV cắt
+            val safePadH = (28.dp * scale).coerceIn(16.dp, 38.dp)
+            val safePadV = (20.dp * scale).coerceIn(12.dp, 28.dp)
+            val railGap = (20.dp * scale).coerceIn(12.dp, 26.dp)
 
             LaunchedEffect(currentTab) {
-                com.example.ui.components.GamepadUiNavigation.onGamepadInteraction()
-                kotlinx.coroutines.delay(24)
-                runCatching { primaryRequesterForTab(currentTab).requestFocus() }
+                GamepadUiNavigation.onGamepadInteraction()
+                delay(28)
+                requestFocusIntoTab(currentTab)
             }
 
-            // Vùng an toàn ở mép màn hình (.safe)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = safePadH, vertical = safePadV)
             ) {
-                // Phần thân trên: Thanh bên trái (.rail) + Vùng nội dung chính (.main)
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -271,9 +309,9 @@ fun TvDashboardScreen(
                         scale = scale,
                         activeRailFocusRequester = activeRailFocusRequester,
                         onSelectTab = { switchTab(it) },
-                        onMoveRightIntoTab = {
-                            runCatching { activeTabPrimaryFocusRequester.requestFocus() }
-                        },
+                        onMoveRightIntoTab = { requestFocusIntoTab(currentTab) },
+                        onRailFocusChanged = { hasFocus -> isFocusInLeftRail = hasFocus },
+                        onRequestSwitchToPhoneUi = { showSwitchToPhoneConfirm = true },
                         onVpnChipClick = { switchTab(DashboardTab.SERVERS, "bấm chip VPN") }
                     )
 
@@ -283,94 +321,139 @@ fun TvDashboardScreen(
                         { srv: ServerLocation -> VpnManager.selectServer(srv, context) }
                     }
 
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                     ) {
-                        when (currentTab) {
-                            DashboardTab.HOME -> {
-                                TvHomeScreen(
-                                    config = config,
-                                    vpnState = vpnState,
-                                    measuredPingMs = measuredPingMs,
-                                    featuredGames = allGames,
-                                    scale = scale,
-                                    defaultFocusRequester = homePrimaryFocusRequester,
-                                    onOpenXboxCloud = { onLaunchUrl(config.targetRegionUrl) },
-                                    onLaunchGame = { rawUrl ->
-                                        onLaunchUrl(
-                                            SettingsRepository.formatXboxUrlWithLocale(
-                                                rawUrl,
-                                                config.getEffectiveLocale(),
-                                                config.xboxWebUiMode
+                        // Đầu trang thống nhất: Tiêu đề màn + MỘT dải trạng thái ở góc phải
+                        TvTopStatusHeader(
+                            title = currentTabTitle,
+                            vpnState = vpnState,
+                            measuredPingMs = measuredPingMs,
+                            isPhonePadConnected = isPhonePadConnected,
+                            availableUpdate = availableUpdate,
+                            scale = scale,
+                            onOpenServers = { switchTab(DashboardTab.SERVERS, "dải trạng thái") },
+                            onToggleBypass = {
+                                if (vpnState.mode != NetworkMode.DISCONNECTED) {
+                                    VpnManager.disconnect(context)
+                                } else {
+                                    VpnManager.connect(context)
+                                }
+                            },
+                            onOpenRemotePad = { showRemotePadDialog = true },
+                            onRequestSwitchToPhoneUi = { showSwitchToPhoneConfirm = true }
+                        )
+
+                        Spacer(modifier = Modifier.height((14.dp * scale).coerceAtLeast(10.dp)))
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            when (currentTab) {
+                                DashboardTab.HOME -> {
+                                    TvHomeScreen(
+                                        config = config,
+                                        vpnState = vpnState,
+                                        featuredGames = allGames,
+                                        scale = scale,
+                                        defaultFocusRequester = homePrimaryFocusRequester,
+                                        onRememberFocus = { req ->
+                                            rememberedTabFocusRequesters[DashboardTab.HOME] = req
+                                        },
+                                        onOpenXboxCloud = { onLaunchUrl(config.targetRegionUrl) },
+                                        onLaunchGame = { rawUrl ->
+                                            onLaunchUrl(
+                                                SettingsRepository.formatXboxUrlWithLocale(
+                                                    rawUrl,
+                                                    config.getEffectiveLocale(),
+                                                    config.xboxWebUiMode
+                                                )
                                             )
-                                        )
-                                    },
-                                    onConnectVpn = { VpnManager.connect(context) },
-                                    onDisconnectVpn = { VpnManager.disconnect(context) },
-                                    onNavigateToLibrary = { switchTab(DashboardTab.LIBRARY, "từ Trang chủ TV") },
-                                    onNavigateToServers = { switchTab(DashboardTab.SERVERS, "từ Trang chủ TV") },
-                                    onOpenLanguagePicker = { showLanguageDialog = true },
-                                    onOpenTranslator = { showTranslatorDialog = true },
-                                    onOpenWebPortal = { showWebPortalDialog = true },
-                                    onOpenRemotePad = { showRemotePadDialog = true },
-                                    onOpenGuide = { section ->
-                                        guideInitialSection = section
-                                        showGuideDialog = true
-                                    }
-                                )
-                            }
-                            DashboardTab.LIBRARY -> {
-                                TvLibraryScreen(
-                                    config = config,
-                                    games = allGames,
-                                    scale = scale,
-                                    defaultFocusRequester = libraryPrimaryFocusRequester,
-                                    focusSearchTrigger = librarySearchFocusTick,
-                                    favoriteToggleTrigger = libraryFavoriteToggleTick,
-                                    onLaunchGame = { rawUrl ->
-                                        onLaunchUrl(
-                                            SettingsRepository.formatXboxUrlWithLocale(
-                                                rawUrl,
-                                                config.getEffectiveLocale(),
-                                                config.xboxWebUiMode
+                                        },
+                                        onConnectVpn = { VpnManager.connect(context) },
+                                        onDisconnectVpn = { VpnManager.disconnect(context) },
+                                        onNavigateToLibrary = { switchTab(DashboardTab.LIBRARY, "từ Trang chủ TV") },
+                                        onOpenLanguagePicker = { showLanguageDialog = true },
+                                        onOpenTranslator = { showTranslatorDialog = true },
+                                        onOpenWebPortal = { showWebPortalDialog = true },
+                                        onOpenGuide = { section ->
+                                            guideInitialSection = section
+                                            showGuideDialog = true
+                                        },
+                                        onRequestSwitchToPhoneUi = { showSwitchToPhoneConfirm = true }
+                                    )
+                                }
+                                DashboardTab.LIBRARY -> {
+                                    TvLibraryScreen(
+                                        config = config,
+                                        games = allGames,
+                                        scale = scale,
+                                        defaultFocusRequester = libraryPrimaryFocusRequester,
+                                        focusSearchTrigger = librarySearchFocusTick,
+                                        favoriteToggleTrigger = libraryFavoriteToggleTick,
+                                        onRememberFocus = { req ->
+                                            rememberedTabFocusRequesters[DashboardTab.LIBRARY] = req
+                                        },
+                                        onRegisterSubBackHandler = { handler ->
+                                            activeSubBackHandler = handler
+                                        },
+                                        onLaunchGame = { rawUrl ->
+                                            onLaunchUrl(
+                                                SettingsRepository.formatXboxUrlWithLocale(
+                                                    rawUrl,
+                                                    config.getEffectiveLocale(),
+                                                    config.xboxWebUiMode
+                                                )
                                             )
-                                        )
-                                    }
-                                )
-                            }
-                            DashboardTab.SERVERS -> {
-                                TvServersScreen(
-                                    config = config,
-                                    currentServer = vpnState.currentServer,
-                                    onSelectServer = onSelectServerStable,
-                                    isTabActive = true,
-                                    scale = scale,
-                                    defaultFocusRequester = serversPrimaryFocusRequester
-                                )
-                            }
-                            DashboardTab.SETTINGS -> {
-                                TvSettingsScreen(
-                                    config = config,
-                                    vpnState = vpnState,
-                                    scale = scale,
-                                    defaultFocusRequester = settingsPrimaryFocusRequester,
-                                    onMoveLeftToRail = {
-                                        runCatching { activeRailFocusRequester.requestFocus() }
-                                    },
-                                    onOpenGuide = { section ->
-                                        guideInitialSection = section
-                                        showGuideDialog = true
-                                    },
-                                    onClearCookies = {
-                                        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                                        android.webkit.WebStorage.getInstance().deleteAllData()
-                                        com.example.ui.components.NoticeCenter.success(
-                                            context.getString(com.example.R.string.notice_cleared_xbox_login)
-                                        )
-                                    }
-                                )
+                                        }
+                                    )
+                                }
+                                DashboardTab.SERVERS -> {
+                                    TvServersScreen(
+                                        config = config,
+                                        currentServer = vpnState.currentServer,
+                                        onSelectServer = onSelectServerStable,
+                                        isTabActive = true,
+                                        scale = scale,
+                                        defaultFocusRequester = serversPrimaryFocusRequester,
+                                        onRememberFocus = { req ->
+                                            rememberedTabFocusRequesters[DashboardTab.SERVERS] = req
+                                        }
+                                    )
+                                }
+                                DashboardTab.SETTINGS -> {
+                                    TvSettingsScreen(
+                                        config = config,
+                                        vpnState = vpnState,
+                                        scale = scale,
+                                        defaultFocusRequester = settingsPrimaryFocusRequester,
+                                        onMoveLeftToRail = {
+                                            runCatching { activeRailFocusRequester.requestFocus() }
+                                        },
+                                        onRememberFocus = { req ->
+                                            rememberedTabFocusRequesters[DashboardTab.SETTINGS] = req
+                                        },
+                                        onRegisterSubBackHandler = { handler ->
+                                            activeSubBackHandler = handler
+                                        },
+                                        onRequestSwitchToPhoneUi = { showSwitchToPhoneConfirm = true },
+                                        onOpenGuide = { section ->
+                                            guideInitialSection = section
+                                            showGuideDialog = true
+                                        },
+                                        onClearCookies = {
+                                            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                                            android.webkit.WebStorage.getInstance().deleteAllData()
+                                            NoticeCenter.success(
+                                                context.getString(R.string.notice_cleared_xbox_login)
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -378,33 +461,55 @@ fun TvDashboardScreen(
 
                 Spacer(modifier = Modifier.height((10.dp * scale).coerceAtLeast(6.dp)))
 
-                // Thanh gợi ý phím ở đáy (.keys)
-                val bottomHints = remember(currentTab, config.appLanguage) {
+                val hintSelect = stringResource(R.string.tv_hint_select)
+                val hintBack = stringResource(R.string.tv_hint_back)
+                val hintSwitchTab = stringResource(R.string.tv_hint_switch_tab)
+                val hintXboxBrowser = stringResource(R.string.tv_hint_xbox_browser)
+                val hintPlay = stringResource(R.string.tv_hint_play)
+                val hintSearch = stringResource(R.string.tv_hint_search)
+                val hintFavorite = stringResource(R.string.tv_hint_favorite)
+                val hintRetestPing = stringResource(R.string.tv_hint_retest_ping)
+                val hintSelectToggle = stringResource(R.string.tv_hint_select_toggle)
+                val hintAdjust = stringResource(R.string.tv_hint_adjust)
+
+                val bottomHints = remember(
+                    currentTab,
+                    hintSelect,
+                    hintBack,
+                    hintSwitchTab,
+                    hintXboxBrowser,
+                    hintPlay,
+                    hintSearch,
+                    hintFavorite,
+                    hintRetestPing,
+                    hintSelectToggle,
+                    hintAdjust
+                ) {
                     when (currentTab) {
                         DashboardTab.HOME -> listOf(
-                            TvKeyHint(listOf("A" to TvKeyABg), config.tr("Chọn", "Select")),
-                            TvKeyHint(listOf("B" to TvKeyBBg), config.tr("Quay lại", "Back")),
-                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), config.tr("Đổi mục", "Switch Tab")),
-                            TvKeyHint(listOf("Y" to TvKeyYBg), config.tr("Trình duyệt Xbox", "Xbox Browser"))
+                            TvKeyHint(listOf("A" to TvKeyABg), hintSelect),
+                            TvKeyHint(listOf("B" to TvKeyBBg), hintBack),
+                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), hintSwitchTab),
+                            TvKeyHint(listOf("Y" to TvKeyYBg), hintXboxBrowser)
                         )
                         DashboardTab.LIBRARY -> listOf(
-                            TvKeyHint(listOf("A" to TvKeyABg), config.tr("Chơi", "Play")),
-                            TvKeyHint(listOf("B" to TvKeyBBg), config.tr("Quay lại", "Back")),
-                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), config.tr("Đổi mục", "Switch Tab")),
-                            TvKeyHint(listOf("X" to TvKeyXBg), config.tr("Tìm kiếm", "Search")),
-                            TvKeyHint(listOf("Y" to TvKeyYBg), config.tr("Yêu thích", "Favorite"))
+                            TvKeyHint(listOf("A" to TvKeyABg), hintPlay),
+                            TvKeyHint(listOf("B" to TvKeyBBg), hintBack),
+                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), hintSwitchTab),
+                            TvKeyHint(listOf("X" to TvKeyXBg), hintSearch),
+                            TvKeyHint(listOf("Y" to TvKeyYBg), hintFavorite)
                         )
                         DashboardTab.SERVERS -> listOf(
-                            TvKeyHint(listOf("A" to TvKeyABg), config.tr("Chọn", "Select")),
-                            TvKeyHint(listOf("B" to TvKeyBBg), config.tr("Quay lại", "Back")),
-                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), config.tr("Đổi mục", "Switch Tab")),
-                            TvKeyHint(listOf("X" to TvKeyXBg), config.tr("Đo lại ping", "Re-test Ping"))
+                            TvKeyHint(listOf("A" to TvKeyABg), hintSelect),
+                            TvKeyHint(listOf("B" to TvKeyBBg), hintBack),
+                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), hintSwitchTab),
+                            TvKeyHint(listOf("X" to TvKeyXBg), hintRetestPing)
                         )
                         DashboardTab.SETTINGS -> listOf(
-                            TvKeyHint(listOf("A" to TvKeyABg), config.tr("Chọn / Bật tắt", "Select / Toggle")),
-                            TvKeyHint(listOf("B" to TvKeyBBg), config.tr("Quay lại", "Back")),
-                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), config.tr("Đổi mục", "Switch Tab")),
-                            TvKeyHint(listOf("←" to TvSurface2, "→" to TvSurface2), config.tr("Đổi giá trị", "Adjust"))
+                            TvKeyHint(listOf("A" to TvKeyABg), hintSelectToggle),
+                            TvKeyHint(listOf("B" to TvKeyBBg), hintBack),
+                            TvKeyHint(listOf("LB" to TvSurface2, "RB" to TvSurface2), hintSwitchTab),
+                            TvKeyHint(listOf("←" to TvSurface2, "→" to TvSurface2), hintAdjust)
                         )
                     }
                 }
@@ -417,19 +522,36 @@ fun TvDashboardScreen(
         }
     }
 
+    if (showSwitchToPhoneConfirm) {
+        AdaptiveConfirmPopupDialog(
+            title = stringResource(R.string.confirm_switch_phone_title),
+            message = stringResource(R.string.confirm_switch_phone_msg),
+            confirmText = stringResource(R.string.confirm_switch_phone_btn),
+            dismissText = stringResource(R.string.btn_cancel),
+            onConfirm = {
+                showSwitchToPhoneConfirm = false
+                AppLogger.info("UI", "TV dashboard: Confirmed switch to Phone UI")
+                SettingsRepository.updateAppUiMode(AppUiMode.PHONE)
+            },
+            onDismiss = { showSwitchToPhoneConfirm = false },
+            dialogTestTag = "confirm_switch_phone_dialog",
+            confirmButtonTestTag = "confirm_switch_phone_ok_button",
+            dismissButtonTestTag = "confirm_switch_phone_cancel_button",
+            defaultFocusOnDismiss = true
+        )
+    }
+
     if (showLanguageDialog) {
         val isEnUi = config.isEnglishUI()
-        com.example.ui.components.AdaptiveLanguagePickerDialog(
+        AdaptiveLanguagePickerDialog(
             currentLanguage = config.appLanguage,
             isEnUi = isEnUi,
-            titleText = androidx.compose.ui.res.stringResource(com.example.R.string.menu_app_language_title),
-            closeText = androidx.compose.ui.res.stringResource(com.example.R.string.notice_btn_dismiss),
+            titleText = stringResource(R.string.menu_app_language_title),
+            closeText = stringResource(R.string.notice_btn_dismiss),
             onSelectLanguage = { langOption ->
                 showLanguageDialog = false
                 SettingsRepository.updateAppLanguage(langOption)
-                com.example.ui.components.NoticeCenter.success(
-                    "✓ ${langOption.flag} ${langOption.title}"
-                )
+                NoticeCenter.success("✓ ${langOption.flag} ${langOption.title}")
             },
             onDismiss = { showLanguageDialog = false }
         )

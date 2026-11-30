@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -576,14 +577,26 @@ private fun TvHudToggleRow(
     onToggle: () -> Unit,
     testTag: String
 ) {
+    var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused &&
+        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
+    val rowShape = RoundedCornerShape(corner)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (42.dp * scale).coerceAtLeast(36.dp))
-            .clip(RoundedCornerShape(corner))
-            .background(TvSurface2)
+            .defaultMinSize(minHeight = (46.dp * scale).coerceAtLeast(38.dp))
+            .clip(rowShape)
+            .background(if (showFocus) TvSel else TvSurface2)
+            .border(
+                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                color = if (showFocus) TvAccent else TvLine,
+                shape = rowShape
+            )
+            .onFocusChanged { isFocused = it.isFocused }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = TvAccent,
                 focusRequester = focusRequester,
                 onStepHorizontal = { dir ->
                     val wantOn = dir > 0
@@ -592,8 +605,8 @@ private fun TvHudToggleRow(
                 onClick = onToggle
             )
             .padding(
-                horizontal = (13.dp * scale).coerceAtLeast(10.dp),
-                vertical = (7.dp * scale).coerceAtLeast(5.dp)
+                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
+                vertical = (8.dp * scale).coerceAtLeast(6.dp)
             )
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -601,9 +614,9 @@ private fun TvHudToggleRow(
     ) {
         Text(
             text = title,
-            color = TvInk,
+            color = if (showFocus) TvAccent else TvInk,
             fontFamily = SpaceGroteskFontFamily,
-            fontSize = (13.5f * scale).coerceAtLeast(11f).sp,
+            fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -625,19 +638,32 @@ private fun TvHudActionRow(
     onClick: () -> Unit,
     testTag: String
 ) {
+    var isFocused by remember { mutableStateOf(false) }
+    val showFocus = isFocused &&
+        (com.example.ui.components.GamepadUiNavigation.isGamepadModeActive ||
+            com.example.ui.components.GamepadUiNavigation.keepFocusVisibleInTvMode)
+    val rowShape = RoundedCornerShape(corner)
+    val activeBorderColor = if (titleColor == TvDanger) TvDanger else TvAccent
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = (42.dp * scale).coerceAtLeast(36.dp))
-            .clip(RoundedCornerShape(corner))
-            .background(TvSurface2)
+            .defaultMinSize(minHeight = (46.dp * scale).coerceAtLeast(38.dp))
+            .clip(rowShape)
+            .background(if (showFocus) TvSel else TvSurface2)
+            .border(
+                width = if (showFocus) TvFocusBorderWidth else 1.dp,
+                color = if (showFocus) activeBorderColor else TvLine,
+                shape = rowShape
+            )
+            .onFocusChanged { isFocused = it.isFocused }
             .gamepadClickable(
                 cornerRadius = corner,
+                focusBorderColor = activeBorderColor,
                 onClick = onClick
             )
             .padding(
-                horizontal = (13.dp * scale).coerceAtLeast(10.dp),
-                vertical = (7.dp * scale).coerceAtLeast(5.dp)
+                horizontal = (14.dp * scale).coerceAtLeast(10.dp),
+                vertical = (8.dp * scale).coerceAtLeast(6.dp)
             )
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -645,9 +671,9 @@ private fun TvHudActionRow(
     ) {
         Text(
             text = title,
-            color = titleColor,
+            color = if (showFocus && titleColor == TvInk) TvAccent else titleColor,
             fontFamily = SpaceGroteskFontFamily,
-            fontSize = (13.5f * scale).coerceAtLeast(11f).sp,
+            fontSize = (14f * scale).coerceAtLeast(11.5f).sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -656,9 +682,9 @@ private fun TvHudActionRow(
         Spacer(modifier = Modifier.width((8.dp * scale).coerceAtLeast(5.dp)))
         Text(
             text = trailingText,
-            color = trailingColor,
+            color = if (showFocus && trailingColor == TvMuted) TvAccent else trailingColor,
             fontFamily = SpaceGroteskFontFamily,
-            fontSize = (13f * scale).coerceAtLeast(10.5f).sp,
+            fontSize = (13.5f * scale).coerceAtLeast(11f).sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1
         )
