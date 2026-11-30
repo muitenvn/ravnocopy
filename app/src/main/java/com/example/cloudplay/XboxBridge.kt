@@ -2319,7 +2319,10 @@ class XboxBridge(
                         }
                         if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('AFTER');
                         try {
-                            window.stop();
+                            const h = String(location.hostname || '').toLowerCase();
+                            if (h === 'play.xbox.com') {
+                                window.stop();
+                            }
                         } catch (e) {}
                         notify('onRegionUnlockSignal', 'EXIT_PREVIEW_COMMIT|' + getBestExitPreviewGamePayload());
                     }
@@ -2476,25 +2479,16 @@ class XboxBridge(
                                 for (let i = 0; i < store.length; i++) {
                                     const k = store.key(i) || '';
                                     const kl = k.toLowerCase();
-                                    if (kl.indexOf('migrate') !== -1 || kl.indexOf('takahashi') !== -1) {
+                                    if (kl.indexOf('migrate') !== -1 || kl.indexOf('takahashi') !== -1 || kl.indexOf('xcloud_preview_optout') !== -1) {
                                         keysToRemove.push(k);
                                     }
                                 }
                                 for (let j = 0; j < keysToRemove.length; j++) {
                                     try { store.removeItem(keysToRemove[j]); } catch (e) {}
                                 }
-                                try {
-                                    store.setItem('TakahashiOptOut', 'true');
-                                    store.setItem('xcloud_preview_optout', 'true');
-                                } catch (e) {}
                             };
                             applyClassicStorageFlags(window.localStorage);
                             applyClassicStorageFlags(window.sessionStorage);
-
-                            try {
-                                document.cookie = 'TakahashiOptOut=true;domain=.xbox.com;path=/;max-age=31536000;SameSite=Lax';
-                                document.cookie = 'xcloud_preview_optout=true;domain=.xbox.com;path=/;max-age=31536000;SameSite=Lax';
-                            } catch (e) {}
                         } catch (e) {}
                         if (targetClassicUrl && typeof targetClassicUrl === 'string') {
                             try {
