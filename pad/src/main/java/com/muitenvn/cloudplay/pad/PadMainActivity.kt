@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,21 +22,30 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Warning
@@ -43,14 +53,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -67,7 +80,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +87,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.muitenvn.cloudplay.protocol.AuthFailReason
 import com.muitenvn.cloudplay.protocol.RemotePadRelayCrypto
 import com.muitenvn.cloudplay.protocol.TvServiceStatus
@@ -145,7 +159,7 @@ internal data class PadResponsiveMetrics(
 internal fun rememberPadMetrics(maxWidth: Dp, maxHeight: Dp): PadResponsiveMetrics {
     val density = LocalDensity.current
     return remember(maxWidth, maxHeight, density.density, density.fontScale) {
-        val minSide = minOf(maxWidth, maxHeight)
+        val minSide = minOf(maxWidth, maxHeight).coerceAtLeast(320.dp)
         val unit = minSide * 0.01f
         with(density) {
             PadResponsiveMetrics(
@@ -211,7 +225,7 @@ fun CloudPlayPadRootScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(PadBg)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
             .testTag("cloudplay_pad_root")
     ) {
         val m = rememberPadMetrics(maxWidth, maxHeight)
@@ -324,7 +338,7 @@ fun CloudPlayPadRootScreen(
  * - Tên TV tự động xuống dòng, không bao giờ bị cắt chữ.
  * - Hỗ trợ Quét lại và Nhập IP thủ công.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun PadFindTvScreen(
     state: PadClientUiState,
@@ -344,14 +358,38 @@ private fun PadFindTvScreen(
     var remoteCode by remember { mutableStateOf("") }
     var showManualIpRow by remember { mutableStateOf(false) }
     var manualAdvancedTab by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val scrollState = rememberScrollState()
+    val manualInputBringIntoView = remember { BringIntoViewRequester() }
+    val coroutineScope = rememberCoroutineScope()
 
-    Column(
+    LaunchedEffect(isImeVisible, showManualIpRow, manualAdvancedTab) {
+        if (isImeVisible && showManualIpRow) {
+            delay(80L)
+            runCatching { manualInputBringIntoView.bringIntoView() }
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(m.outerPad)
-            .testTag("pad_find_tv_screen"),
-        verticalArrangement = Arrangement.SpaceBetween
+            .imePadding()
     ) {
+        val useScrollableLayout = isImeVisible || maxHeight < 520.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (useScrollableLayout) Modifier.verticalScroll(scrollState) else Modifier)
+                .padding(m.outerPad)
+                .testTag("pad_find_tv_screen"),
+            verticalArrangement = if (useScrollableLayout) {
+                Arrangement.spacedBy(m.itemGap)
+            } else {
+                Arrangement.SpaceBetween
+            }
+        ) {
         // 1. Thanh trên cùng: Biểu tượng + Ravno Pad + IP LAN + Nút ngôn ngữ
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -424,13 +462,15 @@ private fun PadFindTvScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(m.sectionGap * 0.8f))
+        if (!useScrollableLayout) {
+            Spacer(modifier = Modifier.height(m.sectionGap * 0.8f))
+        }
 
         // 2. Danh sách TV tìm thấy
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .then(if (!useScrollableLayout) Modifier.weight(1f) else Modifier),
             verticalArrangement = Arrangement.spacedBy(m.itemGap)
         ) {
             Text(
@@ -468,58 +508,61 @@ private fun PadFindTvScreen(
                 }
             }
 
+            val hideEmptyCardWhileTyping = isImeVisible && showManualIpRow
             if (state.discoveredTvs.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(m.cardRadius))
-                        .background(PadSurface)
-                        .border(m.strokeThin, PadBorder, RoundedCornerShape(m.cardRadius))
-                        .padding(m.cardPad * 1.4f)
-                        .testTag("pad_empty_tv_card"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
+                if (!hideEmptyCardWhileTyping) {
+                    Column(
                         modifier = Modifier
-                            .size(m.cardPad * 2.8f)
-                            .clip(RoundedCornerShape(m.buttonRadius))
-                            .background(PadSurface2),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .then(if (!useScrollableLayout) Modifier.weight(1f) else Modifier)
+                            .clip(RoundedCornerShape(m.cardRadius))
+                            .background(PadSurface)
+                            .border(m.strokeThin, PadBorder, RoundedCornerShape(m.cardRadius))
+                            .padding(m.cardPad * 1.4f)
+                            .testTag("pad_empty_tv_card"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Tv,
-                            contentDescription = null,
-                            tint = PadAccent,
-                            modifier = Modifier.size(m.cardPad * 1.45f)
+                        Box(
+                            modifier = Modifier
+                                .size(m.cardPad * 2.8f)
+                                .clip(RoundedCornerShape(m.buttonRadius))
+                                .background(PadSurface2),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tv,
+                                contentDescription = null,
+                                tint = PadAccent,
+                                modifier = Modifier.size(m.cardPad * 1.45f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(m.itemGap))
+                        Text(
+                            text = PadStrings.tr(
+                                lang = lang,
+                                vi = if (state.isScanning) "Đang tìm TV…" else "Không thấy TV",
+                                en = if (state.isScanning) "Searching for TV…" else "No TV Found"
+                            ),
+                            color = PadInk,
+                            fontSize = m.headingFont,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(m.itemGap * 0.4f))
+                        Text(
+                            text = PadStrings.tr(
+                                lang = lang,
+                                vi = "Mở Ravno trên TV (cùng mạng Wi-Fi), vào Cài đặt → Dùng điện thoại làm tay cầm.",
+                                en = "Open Ravno on your TV (same Wi-Fi), go to Settings → Use Phone as Controller."
+                            ),
+                            color = PadMuted,
+                            fontSize = m.bodyFont,
+                            textAlign = TextAlign.Center
                         )
                     }
-                    Spacer(modifier = Modifier.height(m.itemGap))
-                    Text(
-                        text = PadStrings.tr(
-                            lang = lang,
-                            vi = if (state.isScanning) "Đang tìm TV…" else "Không thấy TV",
-                            en = if (state.isScanning) "Searching for TV…" else "No TV Found"
-                        ),
-                        color = PadInk,
-                        fontSize = m.headingFont,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(m.itemGap * 0.4f))
-                    Text(
-                        text = PadStrings.tr(
-                            lang = lang,
-                            vi = "Mở Ravno trên TV (cùng mạng Wi-Fi), vào Cài đặt → Dùng điện thoại làm tay cầm.",
-                            en = "Open Ravno on your TV (same Wi-Fi), go to Settings → Use Phone as Controller."
-                        ),
-                        color = PadMuted,
-                        fontSize = m.bodyFont,
-                        textAlign = TextAlign.Center
-                    )
                 }
-            } else {
+            } else if (!useScrollableLayout) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -528,99 +571,30 @@ private fun PadFindTvScreen(
                     verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.85f)
                 ) {
                     itemsIndexed(state.discoveredTvs, key = { _, item -> item.tvId }) { idx, tv ->
-                        val isBusy = tv.status == TvServiceStatus.BUSY
-                        val chipLabel = when {
-                            tv.hasRememberToken -> PadStrings.tr(lang, "Đã nhớ", "Remembered")
-                            tv.status == TvServiceStatus.HAS_CONTROLLER -> PadStrings.tr(lang, "Đang có tay cầm", "Connected")
-                            tv.status == TvServiceStatus.BUSY -> PadStrings.tr(lang, "Đang bận", "Busy")
-                            else -> PadStrings.tr(lang, "Sẵn sàng", "Ready")
-                        }
-                        val chipColor = when {
-                            tv.hasRememberToken -> PadCyan
-                            tv.status == TvServiceStatus.WAITING_FOR_PAIR -> PadAccent
-                            tv.status == TvServiceStatus.HAS_CONTROLLER -> PadWarn
-                            else -> PadMuted
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(m.cardRadius))
-                                .background(if (tv.hasRememberToken) PadSelected else PadSurface)
-                                .border(
-                                    if (tv.hasRememberToken) m.strokeFocus else m.strokeThin,
-                                    if (tv.hasRememberToken) PadAccent else PadBorder,
-                                    RoundedCornerShape(m.cardRadius)
-                                )
-                                .clickable(enabled = !isBusy) { onSelectTv(tv) }
-                                .padding(m.cardPad)
-                                .testTag("pad_tv_card_$idx"),
-                            horizontalArrangement = Arrangement.spacedBy(m.itemGap),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Icon TV
-                            Box(
-                                modifier = Modifier
-                                    .size(m.cardPad * 2.2f)
-                                    .clip(RoundedCornerShape(m.buttonRadius))
-                                    .background(PadSurface2),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tv,
-                                    contentDescription = null,
-                                    tint = if (tv.hasRememberToken) PadAccent else PadCyan,
-                                    modifier = Modifier.size(m.cardPad * 1.25f)
-                                )
-                            }
-
-                            // Tên TV (tự xuống dòng, không cắt) + IP + Chip trạng thái
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.35f)
-                            ) {
-                                Text(
-                                    text = tv.tvName,
-                                    color = if (isBusy) PadMuted else PadInk,
-                                    fontSize = m.bodyFont,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(m.itemGap * 0.6f),
-                                    verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.3f)
-                                ) {
-                                    Text(
-                                        text = tv.hostAddress,
-                                        color = PadMuted,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = m.captionFont
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(PadSurface2)
-                                            .padding(
-                                                horizontal = m.cardPad * 0.55f,
-                                                vertical = m.cardPad * 0.16f
-                                            )
-                                    ) {
-                                        Text(
-                                            text = chipLabel,
-                                            color = chipColor,
-                                            fontSize = m.captionFont,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            Text(
-                                text = if (isBusy) "—" else "→",
-                                color = if (isBusy) PadMuted else PadAccent,
-                                fontSize = m.headingFont,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
+                        PadDiscoveredTvCard(
+                            idx = idx,
+                            tv = tv,
+                            lang = lang,
+                            m = m,
+                            onSelectTv = onSelectTv
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pad_tv_list"),
+                    verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.85f)
+                ) {
+                    state.discoveredTvs.forEachIndexed { idx, tv ->
+                        PadDiscoveredTvCard(
+                            idx = idx,
+                            tv = tv,
+                            lang = lang,
+                            m = m,
+                            onSelectTv = onSelectTv
+                        )
                     }
                 }
             }
@@ -629,6 +603,7 @@ private fun PadFindTvScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewRequester(manualInputBringIntoView)
                         .clip(RoundedCornerShape(m.cardRadius))
                         .background(PadSurface)
                         .border(m.strokeThin, PadBorder, RoundedCornerShape(m.cardRadius))
@@ -718,13 +693,28 @@ private fun PadFindTvScreen(
                                     value = manualIp,
                                     onValueChange = { manualIp = it },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Uri,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { onProbeManualIp(manualIp) }
+                                    ),
                                     textStyle = TextStyle(
                                         color = PadInk,
                                         fontSize = m.bodyFont,
                                         fontFamily = FontFamily.Monospace
                                     ),
                                     cursorBrush = SolidColor(PadAccent),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { focusState ->
+                                            if (focusState.isFocused) {
+                                                coroutineScope.launch {
+                                                    runCatching { manualInputBringIntoView.bringIntoView() }
+                                                }
+                                            }
+                                        }
                                 )
                             }
                             Box(
@@ -802,7 +792,15 @@ private fun PadFindTvScreen(
                                         fontWeight = FontWeight.Bold
                                     ),
                                     cursorBrush = SolidColor(PadCyan),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { focusState ->
+                                            if (focusState.isFocused) {
+                                                coroutineScope.launch {
+                                                    runCatching { manualInputBringIntoView.bringIntoView() }
+                                                }
+                                            }
+                                        }
                                 )
                             }
                             Box(
@@ -865,7 +863,9 @@ private fun PadFindTvScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(m.sectionGap * 0.8f))
+        if (!useScrollableLayout) {
+            Spacer(modifier = Modifier.height(m.sectionGap * 0.8f))
+        }
 
         // 3. Thanh nút hành động dưới cùng: Quét lại + Nhập IP
         Column(
@@ -1044,6 +1044,109 @@ private fun PadFindTvScreen(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PadDiscoveredTvCard(
+    idx: Int,
+    tv: DiscoveredTvDevice,
+    lang: PadLanguage,
+    m: PadResponsiveMetrics,
+    onSelectTv: (DiscoveredTvDevice) -> Unit
+) {
+    val isBusy = tv.status == TvServiceStatus.BUSY
+    val chipLabel = when {
+        tv.hasRememberToken -> PadStrings.tr(lang, "Đã nhớ", "Remembered")
+        tv.status == TvServiceStatus.HAS_CONTROLLER -> PadStrings.tr(lang, "Đang có tay cầm", "Connected")
+        tv.status == TvServiceStatus.BUSY -> PadStrings.tr(lang, "Đang bận", "Busy")
+        else -> PadStrings.tr(lang, "Sẵn sàng", "Ready")
+    }
+    val chipColor = when {
+        tv.hasRememberToken -> PadCyan
+        tv.status == TvServiceStatus.WAITING_FOR_PAIR -> PadAccent
+        tv.status == TvServiceStatus.HAS_CONTROLLER -> PadWarn
+        else -> PadMuted
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(m.cardRadius))
+            .background(if (tv.hasRememberToken) PadSelected else PadSurface)
+            .border(
+                if (tv.hasRememberToken) m.strokeFocus else m.strokeThin,
+                if (tv.hasRememberToken) PadAccent else PadBorder,
+                RoundedCornerShape(m.cardRadius)
+            )
+            .clickable(enabled = !isBusy) { onSelectTv(tv) }
+            .padding(m.cardPad)
+            .testTag("pad_tv_card_$idx"),
+        horizontalArrangement = Arrangement.spacedBy(m.itemGap),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(m.cardPad * 2.2f)
+                .clip(RoundedCornerShape(m.buttonRadius))
+                .background(PadSurface2),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Tv,
+                contentDescription = null,
+                tint = if (tv.hasRememberToken) PadAccent else PadCyan,
+                modifier = Modifier.size(m.cardPad * 1.25f)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.35f)
+        ) {
+            Text(
+                text = tv.tvName,
+                color = if (isBusy) PadMuted else PadInk,
+                fontSize = m.bodyFont,
+                fontWeight = FontWeight.Bold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(m.itemGap * 0.6f),
+                verticalArrangement = Arrangement.spacedBy(m.itemGap * 0.3f)
+            ) {
+                Text(
+                    text = tv.hostAddress,
+                    color = PadMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = m.captionFont
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(PadSurface2)
+                        .padding(
+                            horizontal = m.cardPad * 0.55f,
+                            vertical = m.cardPad * 0.16f
+                        )
+                ) {
+                    Text(
+                        text = chipLabel,
+                        color = chipColor,
+                        fontSize = m.captionFont,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = if (isBusy) "—" else "→",
+            color = if (isBusy) PadMuted else PadAccent,
+            fontSize = m.headingFont,
+            fontWeight = FontWeight.ExtraBold
+        )
     }
 }
 

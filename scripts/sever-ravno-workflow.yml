@@ -100,7 +100,8 @@ jobs:
           assert data.get("schemaVersion") == 1, "Invalid schemaVersion"
           assert isinstance(servers, list) and len(servers) >= 15, f"Too few bypassServers: {len(servers)}"
           assert data.get("proxyServers") == [], "proxyServers must stay empty"
-          print(f"Validated docs/servers.json cleanly: {len(servers)} verified Bypass servers (updatedAt={data.get(\"updatedAt\")}).")
+          updated_at = data.get("updatedAt")
+          print(f"Validated docs/servers.json cleanly: {len(servers)} verified Bypass servers (updatedAt={updated_at}).")
           '
 
       - name: Commit & Push Updated Server List
@@ -115,17 +116,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/servers.json
           COMMIT_SUMMARY=$(python3 -c '
-import json
-d = json.load(open("docs/servers.json", encoding="utf-8"))
-cnt = len(d.get("bypassServers", []))
-st = d.get("huntStats") or {}
-added = st.get("addedCount")
-removed = st.get("removedCount")
-if isinstance(added, int) and isinstance(removed, int):
-    print(f"{cnt} verified bypass servers (+{added}/-{removed})")
-else:
-    print(f"{cnt} verified bypass servers")
-')
+          import json
+          with open("docs/servers.json", encoding="utf-8") as f:
+              d = json.load(f)
+          cnt = len(d.get("bypassServers", []))
+          st = d.get("huntStats") or {}
+          added = st.get("addedCount")
+          removed = st.get("removedCount")
+          if isinstance(added, int) and isinstance(removed, int):
+              print(f"{cnt} verified bypass servers (+{added}/-{removed})")
+          else:
+              print(f"{cnt} verified bypass servers")
+          ')
           git commit -m "chore(servers): update ${COMMIT_SUMMARY}"
           for attempt in 1 2; do
             if git push origin "HEAD:${DEFAULT_BRANCH}"; then
