@@ -55,8 +55,8 @@ object TvTransitionVideoCache {
     private const val CACHE_FILE_NAME = "ravno_tv_transition.mp4"
     private const val TEMP_FILE_NAME = "ravno_tv_transition.mp4.tmp"
 
-    private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
-    private const val OFFLINE_RETRY_COOLDOWN_MS = 5L * 60L * 1000L // 5 min RAM-only backoff if offline with no cache
+    private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours (when valid cache exists)
+    private const val NO_CACHE_RETRY_COOLDOWN_MS = 2L * 60L * 1000L // 2 min RAM-only cooldown when no cache yet
     private const val CONNECT_TIMEOUT_MS = 6_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_REDIRECTS = 3
@@ -67,7 +67,7 @@ object TvTransitionVideoCache {
     private val isSyncing = AtomicBoolean(false)
 
     @Volatile
-    private var lastOfflineFailElapsedMs: Long = 0L
+    private var lastNoCacheFailElapsedMs: Long = 0L
 
     /**
      * Fast, non-blocking local cache lookup used when switching to TV UI.
@@ -111,13 +111,13 @@ object TvTransitionVideoCache {
 
                 val nowMs = System.currentTimeMillis()
                 val lastCheckMs = prefs.getLong(KEY_LAST_CHECK_AT_MS, 0L)
-                if (lastCheckMs > 0L && (nowMs - lastCheckMs) in 0L until CHECK_INTERVAL_MS) {
+                if (hasValidCache && lastCheckMs > 0L && (nowMs - lastCheckMs) in 0L until CHECK_INTERVAL_MS) {
                     return@launch
                 }
 
                 val nowElapsed = android.os.SystemClock.elapsedRealtime()
-                if (!hasValidCache && lastOfflineFailElapsedMs > 0L &&
-                    (nowElapsed - lastOfflineFailElapsedMs) in 0L until OFFLINE_RETRY_COOLDOWN_MS
+                if (!hasValidCache && lastNoCacheFailElapsedMs > 0L &&
+                    (nowElapsed - lastNoCacheFailElapsedMs) in 0L until NO_CACHE_RETRY_COOLDOWN_MS
                 ) {
                     return@launch
                 }
@@ -126,7 +126,6 @@ object TvTransitionVideoCache {
                 val cachedSourceUrl = prefs.getString(KEY_CACHED_SOURCE_URL, null)
                 val cachedSizeBytes = prefs.getLong(KEY_CACHED_SIZE_BYTES, -1L)
 
-                var sawHttpResponse = false
                 var completed = false
 
                 for (sourceUrl in SOURCE_URLS) {
@@ -148,7 +147,7 @@ object TvTransitionVideoCache {
                                 .putString(KEY_CACHED_SOURCE_URL, sourceUrl)
                                 .putLong(KEY_CACHED_SIZE_BYTES, outcome.bytes)
                                 .apply()
-                            lastOfflineFailElapsedMs = 0L
+                            lastNoCacheFailElapsedMs = 0L
                             AppLogger.info(LOG_TAG, "result=updated http=${outcome.httpCode} bytes=${outcome.bytes}")
                             completed = true
                             break
@@ -157,7 +156,7 @@ object TvTransitionVideoCache {
                             prefs.edit()
                                 .putLong(KEY_LAST_CHECK_AT_MS, nowMs)
                                 .apply()
-                            lastOfflineFailElapsedMs = 0L
+                            lastNoCacheFailElapsedMs = 0L
                             AppLogger.detail(LOG_TAG, "result=not_modified http=${outcome.httpCode} bytes=${outcome.bytes}")
                             completed = true
                             break
@@ -168,7 +167,6 @@ object TvTransitionVideoCache {
                             break
                         }
                         is FetchOutcome.HttpRejected -> {
-                            sawHttpResponse = true
                             AppLogger.warn(LOG_TAG, "result=${outcome.reason} http=${outcome.httpCode} bytes=${outcome.bytes}")
                         }
                         is FetchOutcome.NetworkError -> {
@@ -178,10 +176,10 @@ object TvTransitionVideoCache {
                 }
 
                 if (!completed) {
-                    if (sawHttpResponse || hasValidCache) {
+                    if (hasValidCache) {
                         prefs.edit().putLong(KEY_LAST_CHECK_AT_MS, nowMs).apply()
                     } else {
-                        lastOfflineFailElapsedMs = android.os.SystemClock.elapsedRealtime()
+                        lastNoCacheFailElapsedMs = android.os.SystemClock.elapsedRealtime()
                     }
                 }
             } catch (ce: CancellationException) {
@@ -287,7 +285,8 @@ object TvTransitionVideoCache {
                     ?.lowercase(Locale.ROOT)
                     .orEmpty()
                 if (!isAcceptableContentType(mimeType)) {
-                    return FetchOutcome.HttpRejected("invalid_mime", httpCode, contentLength.coerceAtLeast(0L))
+                    val safeMime = mimeType.filter { it.isLetterOrDigit() || it == '/' || it == '-' || it == '.' }.take(32)
+                    return FetchOutcome.HttpRejected("invalid_mime_$safeMime", httpCode, contentLength.coerceAtLeast(0L))
                 }
 
                 val responseEtag = connection.getHeaderField("ETag")?.trim()?.takeIf { it.isNotEmpty() }

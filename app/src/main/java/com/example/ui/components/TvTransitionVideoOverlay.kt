@@ -347,6 +347,7 @@ private class TvTransitionPlayerHolder {
                     mp.setVolume(0f, 0f)
                 }
                 mp.start()
+                AppLogger.detail(TvTransitionVideoCache.LOG_TAG, "result=play_start http=0 bytes=0")
                 true
             } catch (_: Throwable) {
                 AppLogger.warn(TvTransitionVideoCache.LOG_TAG, "result=start_failed http=0 bytes=0")
