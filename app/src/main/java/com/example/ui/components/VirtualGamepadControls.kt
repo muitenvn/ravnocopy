@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.example.data.GamepadButtonPressMode
 import com.example.data.GamepadStickCurve
+import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -58,6 +59,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sqrt
+
+// Bảng alpha tối giản tối mờ (tonal flat): giữ nền cực thoáng để đỡ che hình game,
+// nhưng viền mảnh & chữ Space Grotesk vẫn đọc rất rõ ngay ở mức độ mờ 25%.
+private fun padIdleFillAlpha(opacity: Float): Float = (opacity * 0.38f).coerceIn(0.08f, 0.46f)
+private fun padIdleBorderAlpha(opacity: Float): Float = (opacity * 0.42f).coerceIn(0.15f, 0.58f)
+private fun padIdleTextAlpha(opacity: Float): Float = (opacity + 0.24f).coerceIn(0.46f, 0.96f)
 
 @Composable
 internal fun VirtualAnalogStick(
@@ -142,16 +149,16 @@ internal fun VirtualAnalogStick(
         return sign(rawNorm) * rescaled.pow(baseExp)
     }
 
-    val idleBorder = Color.White.copy(alpha = (opacity * 0.28f).coerceIn(0.08f, 0.45f))
-    val outerBgAlpha = (opacity * 0.54f).coerceIn(0.12f, 0.72f)
-    val knobBgAlpha = (opacity * 0.30f).coerceIn(0.08f, 0.48f)
-    val knobBorderAlpha = (opacity * 0.40f).coerceIn(0.10f, 0.56f)
+    val idleBorder = Color.White.copy(alpha = padIdleBorderAlpha(opacity))
+    val outerBgAlpha = (opacity * 0.28f).coerceIn(0.05f, 0.36f)
+    val knobBgAlpha = (opacity * 0.40f).coerceIn(0.10f, 0.50f)
+    val knobBorderAlpha = (opacity * 0.52f).coerceIn(0.20f, 0.70f)
 
     Box(
         modifier = Modifier
             .size(outerSizeDp)
             .clip(CircleShape)
-            .background(HudSurface.copy(alpha = outerBgAlpha))
+            .background(HudBg.copy(alpha = outerBgAlpha))
             .border(
                 width = if (isTouching) 1.5.dp else 1.dp,
                 color = when {
@@ -274,33 +281,42 @@ internal fun VirtualAnalogStick(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Custom Canvas: Outer & Inner Deadzone Rings + Active Vector Line
+        // Tối giản: 4 vạch định hướng mảnh quanh rìa + đường hướng chỉ hiện khi đang đẩy cần
         Canvas(modifier = Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(
-                color = Color.White.copy(alpha = 0.14f),
-                radius = maxRadiusPx * currentOuterDeadzone.coerceIn(0.50f, 1.0f),
-                center = c,
-                style = Stroke(width = 1.dp.toPx())
-            )
-            drawCircle(
-                color = HudCyan.copy(alpha = 0.22f),
-                radius = maxRadiusPx * currentInnerDeadzone.coerceIn(0.0f, 0.35f),
-                center = c,
-                style = Stroke(width = 1.dp.toPx())
-            )
+            val rimR = (size.minDimension / 2f) - 2.dp.toPx()
+            val tickLen = 4.5.dp.toPx()
+            val tickColor = if (isTouching) {
+                (if (isAutoSprinting) HudCyan else HudAccent).copy(alpha = 0.55f)
+            } else {
+                Color.White.copy(alpha = padIdleBorderAlpha(opacity) * 0.75f)
+            }
+            val tickW = 1.dp.toPx()
+            drawLine(tickColor, Offset(c.x, c.y - rimR), Offset(c.x, c.y - rimR + tickLen), strokeWidth = tickW, cap = StrokeCap.Round)
+            drawLine(tickColor, Offset(c.x, c.y + rimR - tickLen), Offset(c.x, c.y + rimR), strokeWidth = tickW, cap = StrokeCap.Round)
+            drawLine(tickColor, Offset(c.x - rimR, c.y), Offset(c.x - rimR + tickLen, c.y), strokeWidth = tickW, cap = StrokeCap.Round)
+            drawLine(tickColor, Offset(c.x + rimR - tickLen, c.y), Offset(c.x + rimR, c.y), strokeWidth = tickW, cap = StrokeCap.Round)
+
+            if (isEditMode) {
+                drawCircle(
+                    color = HudCyan.copy(alpha = 0.28f),
+                    radius = maxRadiusPx * currentInnerDeadzone.coerceIn(0.0f, 0.35f),
+                    center = c,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
             if (isTouching && (abs(stickX) > 2f || abs(stickY) > 2f)) {
                 drawLine(
-                    color = if (isAutoSprinting) HudCyan else HudAccent,
+                    color = (if (isAutoSprinting) HudCyan else HudAccent).copy(alpha = 0.75f),
                     start = c,
                     end = Offset(c.x + stickX, c.y + stickY),
-                    strokeWidth = 2.dp.toPx(),
+                    strokeWidth = 1.6.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
         }
 
-        // Inner thumb knob matching mockup translucent white knob
+        // Tâm cần tối giản phẳng
         Box(
             modifier = Modifier
                 .offset { IntOffset(stickX.roundToInt(), stickY.roundToInt()) }
@@ -308,9 +324,9 @@ internal fun VirtualAnalogStick(
                 .clip(CircleShape)
                 .background(
                     when {
-                        isAutoSprinting -> Color(0xFF10313A).copy(alpha = opacity.coerceAtLeast(0.85f))
-                        isTouching -> HudSelBg.copy(alpha = opacity.coerceAtLeast(0.85f))
-                        else -> Color.White.copy(alpha = knobBgAlpha)
+                        isAutoSprinting -> Color(0xFF10313A).copy(alpha = 0.82f)
+                        isTouching -> HudSelBg.copy(alpha = 0.84f)
+                        else -> HudSurface2.copy(alpha = knobBgAlpha)
                     }
                 )
                 .border(
@@ -326,8 +342,13 @@ internal fun VirtualAnalogStick(
         ) {
             Text(
                 text = label,
-                color = PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f)),
-                fontWeight = FontWeight.ExtraBold,
+                color = when {
+                    isAutoSprinting -> HudCyan
+                    isTouching -> HudAccent
+                    else -> PadBtnText.copy(alpha = padIdleTextAlpha(opacity))
+                },
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
                 fontSize = (12f * scale).sp
             )
         }
@@ -573,15 +594,10 @@ internal fun VirtualDpadCross(
         }
     }
 
-    val containerBgAlpha = (opacity * 0.48f).coerceIn(0.10f, 0.65f)
-    val borderAlpha = (opacity * 0.24f).coerceIn(0.06f, 0.40f)
-
+    // Bỏ khung vuông đặc nặng nề để 4 góc quanh chữ thập trong suốt hoàn toàn, đỡ che hình game
     Box(
         modifier = Modifier
             .size(dpadSize)
-            .clip(RoundedCornerShape(16.dp))
-            .background(HudSurface.copy(alpha = containerBgAlpha))
-            .border(1.dp, Color.White.copy(alpha = borderAlpha), RoundedCornerShape(16.dp))
             .then(
                 if (isEditMode) {
                     Modifier
@@ -636,13 +652,13 @@ internal fun VirtualDpadCross(
 
         Box(
             modifier = Modifier
-                .size((14.dp * scale))
+                .size((10.dp * scale))
                 .clip(CircleShape)
                 .background(
                     if (upPressed || downPressed || leftPressed || rightPressed) {
                         HudAccent
                     } else {
-                        Color.White.copy(alpha = (opacity * 0.25f).coerceIn(0.08f, 0.40f))
+                        Color.White.copy(alpha = padIdleBorderAlpha(opacity))
                     }
                 )
         )
@@ -784,33 +800,34 @@ internal fun DpadVisualKey(
     isPressed: Boolean,
     opacity: Float
 ) {
-    val bgAlpha = (opacity * 0.72f).coerceIn(0.16f, 0.90f)
-    val borderAlpha = (opacity * 0.28f).coerceIn(0.08f, 0.45f)
+    val bgAlpha = padIdleFillAlpha(opacity)
+    val borderAlpha = padIdleBorderAlpha(opacity)
 
     Box(
         modifier = modifier
             .size(sizeDp)
-            .padding(2.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .padding(1.5.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(
                 if (isPressed) {
-                    HudSelBg.copy(alpha = opacity.coerceAtLeast(0.85f))
+                    HudSelBg.copy(alpha = 0.80f)
                 } else {
-                    HudSurface.copy(alpha = bgAlpha)
+                    HudBg.copy(alpha = bgAlpha)
                 }
             )
             .border(
                 width = if (isPressed) 1.4.dp else 1.dp,
                 color = if (isPressed) HudAccent else Color.White.copy(alpha = borderAlpha),
-                shape = RoundedCornerShape(9.dp)
+                shape = RoundedCornerShape(8.dp)
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = symbol,
-            color = if (isPressed) HudAccent else PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f)),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold
+            color = if (isPressed) HudAccent else PadBtnText.copy(alpha = padIdleTextAlpha(opacity)),
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -887,18 +904,18 @@ internal fun GamepadTriggerButton(
         GamepadButtonPressMode.TURBO -> fingerDown || emittedPressed
     }
 
-    val bgAlpha = (opacity * 0.72f).coerceIn(0.16f, 0.90f)
-    val borderAlpha = (opacity * 0.28f).coerceIn(0.08f, 0.45f)
+    val bgAlpha = padIdleFillAlpha(opacity)
+    val borderAlpha = padIdleBorderAlpha(opacity)
 
     Box(
         modifier = Modifier
-            .size(width = (64.dp * scale * widthScale), height = (38.dp * scale * heightScale))
-            .clip(RoundedCornerShape(12.dp))
+            .size(width = (62.dp * scale * widthScale), height = (36.dp * scale * heightScale))
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 if (isPressedVisual) {
-                    HudSelBg.copy(alpha = opacity.coerceAtLeast(0.85f))
+                    HudSelBg.copy(alpha = 0.80f)
                 } else {
-                    HudSurface.copy(alpha = bgAlpha)
+                    HudBg.copy(alpha = bgAlpha)
                 }
             )
             .border(
@@ -908,7 +925,7 @@ internal fun GamepadTriggerButton(
                     isPressedVisual -> HudAccent
                     else -> Color.White.copy(alpha = borderAlpha)
                 },
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp)
             )
             .then(
                 if (isEditMode) {
@@ -970,7 +987,7 @@ internal fun GamepadTriggerButton(
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
                     .fillMaxWidth(analogLevel.coerceIn(0f, 1f))
-                    .background(HudAccent.copy(alpha = 0.25f))
+                    .background(HudAccent.copy(alpha = 0.22f))
             )
         }
         val displayText = when {
@@ -983,10 +1000,12 @@ internal fun GamepadTriggerButton(
             color = when {
                 latched -> HudCyan
                 isPressedVisual -> HudAccent
-                else -> PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f))
+                else -> PadBtnText.copy(alpha = padIdleTextAlpha(opacity))
             },
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = (12f * scale).sp
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = (11.5f * scale).sp,
+            maxLines = 1
         )
     }
 }
@@ -1022,9 +1041,9 @@ internal fun GamepadShoulderButton(
 ) {
     if (!directionalSwipe) {
         GamepadConfigurableButtonBox(
-            widthDp = 58.dp * scale * widthScale,
-            heightDp = 38.dp * scale * heightScale,
-            shape = RoundedCornerShape(12.dp),
+            widthDp = 54.dp * scale * widthScale,
+            heightDp = 34.dp * scale * heightScale,
+            shape = RoundedCornerShape(11.dp),
             opacity = opacity,
             accentColor = HudAccent,
             pressMode = pressMode,
@@ -1037,10 +1056,12 @@ internal fun GamepadShoulderButton(
                 color = when {
                     isLatched -> HudCyan
                     isActive -> HudAccent
-                    else -> PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f))
+                    else -> PadBtnText.copy(alpha = padIdleTextAlpha(opacity))
                 },
+                fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = (12f * scale).sp
+                fontSize = (11.5f * scale).sp,
+                maxLines = 1
             )
         }
         return
@@ -1143,9 +1164,9 @@ internal fun GamepadShoulderButton(
     }
     val isAnyVisualActive = isShoulderVisualActive || activeDir != ShoulderSwipeDir.NONE
 
-    val bgAlpha = (opacity * 0.72f).coerceIn(0.16f, 0.90f)
-    val borderAlpha = (opacity * 0.28f).coerceIn(0.08f, 0.45f)
-    val shape = RoundedCornerShape(12.dp)
+    val bgAlpha = padIdleFillAlpha(opacity)
+    val borderAlpha = padIdleBorderAlpha(opacity)
+    val shape = RoundedCornerShape(11.dp)
 
     val upBadge = shortDirectionBadge(swipeUpBtn)
     val downBadge = shortDirectionBadge(swipeDownBtn)
@@ -1154,13 +1175,13 @@ internal fun GamepadShoulderButton(
 
     Box(
         modifier = Modifier
-            .size(width = 58.dp * scale * widthScale, height = 38.dp * scale * heightScale)
+            .size(width = 54.dp * scale * widthScale, height = 34.dp * scale * heightScale)
             .clip(shape)
             .background(
                 if (isAnyVisualActive) {
-                    HudAccent.copy(alpha = 0.26f)
+                    HudSelBg.copy(alpha = 0.80f)
                 } else {
-                    HudSurface.copy(alpha = bgAlpha)
+                    HudBg.copy(alpha = bgAlpha)
                 }
             )
             .border(
@@ -1352,9 +1373,9 @@ internal fun GamepadThumbClickMiniButton(
     onStateChange: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
-        widthDp = 42.dp * scale * widthScale,
-        heightDp = 34.dp * scale * heightScale,
-        shape = RoundedCornerShape(10.dp),
+        widthDp = 40.dp * scale * widthScale,
+        heightDp = 30.dp * scale * heightScale,
+        shape = RoundedCornerShape(999.dp),
         opacity = opacity,
         accentColor = HudAccent,
         pressMode = pressMode,
@@ -1367,10 +1388,12 @@ internal fun GamepadThumbClickMiniButton(
             color = when {
                 isLatched -> HudCyan
                 isActive -> HudAccent
-                else -> PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f))
+                else -> PadBtnText.copy(alpha = padIdleTextAlpha(opacity))
             },
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = (10.5f * scale).sp
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = (10f * scale).sp,
+            maxLines = 1
         )
     }
 }
@@ -1390,16 +1413,16 @@ internal fun GamepadSmallButton(
 ) {
     val hasCustomDim = abs(widthScale - 1.0f) >= 0.02f || abs(heightScale - 1.0f) >= 0.02f
     GamepadConfigurableButtonBox(
-        widthDp = if (hasCustomDim) (64.dp * scale * widthScale) else null,
-        heightDp = if (hasCustomDim) (30.dp * scale * heightScale) else null,
-        shape = RoundedCornerShape(12.dp),
+        widthDp = if (hasCustomDim) (60.dp * scale * widthScale) else null,
+        heightDp = if (hasCustomDim) (28.dp * scale * heightScale) else null,
+        shape = RoundedCornerShape(999.dp),
         opacity = opacity,
         accentColor = HudAccent,
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
-        innerPaddingH = if (hasCustomDim) 4.dp else (10.dp * scale),
-        innerPaddingV = if (hasCustomDim) 2.dp else (6.dp * scale),
+        innerPaddingH = if (hasCustomDim) 4.dp else (8.dp * scale),
+        innerPaddingV = if (hasCustomDim) 2.dp else (5.dp * scale),
         onStateChange = onButton
     ) { isActive, isLatched ->
         Text(
@@ -1407,10 +1430,12 @@ internal fun GamepadSmallButton(
             color = when {
                 isLatched -> HudCyan
                 isActive -> HudAccent
-                else -> PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f))
+                else -> PadBtnText.copy(alpha = padIdleTextAlpha(opacity))
             },
-            fontSize = (11f * scale).sp,
-            fontWeight = FontWeight.Bold
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = (10.5f * scale).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }
@@ -1426,24 +1451,46 @@ internal fun GamepadXboxNexusButton(
     isEditMode: Boolean,
     onButton: (Boolean) -> Unit
 ) {
+    // Biểu tượng Guide hình học riêng của Ravno (hình thoi xoay + chấm tâm tối giản, không dùng logo Xbox hay 4 ô vuông)
     GamepadConfigurableButtonBox(
-        widthDp = 34.dp * scale * widthScale,
-        heightDp = 34.dp * scale * heightScale,
+        widthDp = 32.dp * scale * widthScale,
+        heightDp = 32.dp * scale * heightScale,
         shape = RoundedCornerShape(percent = 50),
         opacity = opacity,
         accentColor = HudAccent,
-        idleBorderOverride = HudAccent.copy(alpha = opacity.coerceIn(0.30f, 1.0f)),
+        idleBorderOverride = HudAccent.copy(alpha = (opacity * 0.55f).coerceIn(0.26f, 0.85f)),
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
         onStateChange = onButton
     ) { isActive, isLatched ->
-        Text(
-            text = "✕",
-            color = if (isLatched) HudCyan else if (isActive) Color.White else HudAccent.copy(alpha = opacity.coerceIn(0.35f, 1.0f)),
-            fontSize = (16f * scale).sp,
-            fontWeight = FontWeight.ExtraBold
-        )
+        val glyphColor = when {
+            isLatched -> HudCyan
+            isActive -> Color.White
+            else -> HudAccent.copy(alpha = padIdleTextAlpha(opacity))
+        }
+        Canvas(modifier = Modifier.size((15.dp * scale).coerceIn(11.dp, 22.dp))) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val r = size.minDimension * 0.44f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx, cy - r)
+                lineTo(cx + r, cy)
+                lineTo(cx, cy + r)
+                lineTo(cx - r, cy)
+                close()
+            }
+            drawPath(
+                path = path,
+                color = glyphColor,
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawCircle(
+                color = glyphColor,
+                radius = size.minDimension * 0.13f,
+                center = Offset(cx, cy)
+            )
+        }
     }
 }
 
@@ -1467,6 +1514,7 @@ internal fun StandaloneAbxyButton(
         shape = RoundedCornerShape(percent = 50),
         opacity = opacity,
         accentColor = accentColor,
+        idleBorderOverride = accentColor.copy(alpha = (opacity * 0.48f).coerceIn(0.18f, 0.65f)),
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
@@ -1477,10 +1525,12 @@ internal fun StandaloneAbxyButton(
             color = when {
                 isLatched -> HudCyan
                 isActive -> Color.White
-                else -> accentColor.copy(alpha = opacity.coerceIn(0.25f, 1.0f))
+                else -> accentColor.copy(alpha = padIdleTextAlpha(opacity))
             },
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = (16f * scale).sp
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = (15.5f * scale).sp,
+            maxLines = 1
         )
     }
 }
@@ -1603,8 +1653,8 @@ private fun GamepadConfigurableButtonBox(
         GamepadButtonPressMode.TURBO -> fingerDown || emittedState
     }
 
-    val bgAlpha = (opacity * 0.72f).coerceIn(0.16f, 0.90f)
-    val borderAlpha = (opacity * 0.28f).coerceIn(0.08f, 0.45f)
+    val bgAlpha = padIdleFillAlpha(opacity)
+    val borderAlpha = padIdleBorderAlpha(opacity)
 
     Box(
         modifier = Modifier
@@ -1618,9 +1668,9 @@ private fun GamepadConfigurableButtonBox(
             .clip(shape)
             .background(
                 if (isVisualActive) {
-                    accentColor.copy(alpha = 0.26f)
+                    HudSelBg.copy(alpha = 0.78f)
                 } else {
-                    HudSurface.copy(alpha = bgAlpha)
+                    HudBg.copy(alpha = bgAlpha)
                 }
             )
             .border(
@@ -1719,15 +1769,10 @@ internal fun VirtualAbxyPad(
         }
     }
 
-    val containerBgAlpha = (opacity * 0.42f).coerceIn(0.08f, 0.60f)
-    val borderAlpha = (opacity * 0.22f).coerceIn(0.06f, 0.36f)
-
+    // Bỏ đĩa nền tròn mờ nặng phía sau cụm ABXY để hình ảnh game hiện rõ qua các khe hở
     Box(
         modifier = Modifier
             .size(padSize)
-            .clip(CircleShape)
-            .background(HudSurface.copy(alpha = containerBgAlpha))
-            .border(1.dp, Color.White.copy(alpha = borderAlpha), CircleShape)
             .then(
                 if (isEditMode) {
                     Modifier
@@ -1804,8 +1849,12 @@ internal fun AbxyVisualButton(
     isPressed: Boolean,
     opacity: Float
 ) {
-    val bgAlpha = (opacity * 0.72f).coerceIn(0.16f, 0.90f)
-    val borderAlpha = (opacity * 0.28f).coerceIn(0.08f, 0.45f)
+    val bgAlpha = padIdleFillAlpha(opacity)
+    val borderColor = if (isPressed) {
+        accentColor
+    } else {
+        accentColor.copy(alpha = (opacity * 0.48f).coerceIn(0.18f, 0.65f))
+    }
 
     Box(
         modifier = modifier
@@ -1814,23 +1863,25 @@ internal fun AbxyVisualButton(
             .clip(CircleShape)
             .background(
                 if (isPressed) {
-                    accentColor.copy(alpha = 0.28f)
+                    HudSelBg.copy(alpha = 0.80f)
                 } else {
-                    HudSurface.copy(alpha = bgAlpha)
+                    HudBg.copy(alpha = bgAlpha)
                 }
             )
             .border(
                 width = if (isPressed) 1.5.dp else 1.dp,
-                color = if (isPressed) accentColor else Color.White.copy(alpha = borderAlpha),
+                color = borderColor,
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = if (isPressed) Color.White else accentColor.copy(alpha = opacity.coerceIn(0.25f, 1.0f)),
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 16.sp
+            color = if (isPressed) Color.White else accentColor.copy(alpha = padIdleTextAlpha(opacity)),
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.5.sp,
+            maxLines = 1
         )
     }
 }

@@ -381,6 +381,23 @@ enum class GamepadLayoutMode {
     PER_GAME
 }
 
+enum class GamepadFingerCount(val fingers: Int) {
+    TWO(2),
+    THREE(3),
+    FOUR(4),
+    FIVE(5);
+
+    companion object {
+        fun fromFingers(count: Int): GamepadFingerCount = when (count) {
+            2 -> TWO
+            3 -> THREE
+            4 -> FOUR
+            5 -> FIVE
+            else -> TWO
+        }
+    }
+}
+
 enum class GamepadLayoutPreset(
     val titleVi: String,
     val titleEn: String,
@@ -828,6 +845,9 @@ data class AppConfig(
     val gamepadLayoutMode: GamepadLayoutMode = GamepadLayoutMode.PER_GAME,
     val usePerGameGamepadLayout: Boolean = true,
     val perGameLayoutsJson: String = "{}",
+    val gamepadGenreFingerCountsJson: String = "{}",
+    val gamepadPerGameFingerCountsJson: String = "{}",
+    val gamepadPerGameGenresJson: String = "{}",
     val physicalGamepadButtonMap: String = "",
     val physicalCustomKeyMap: String = "",
     val controllerShortcutsEnabled: Boolean = true,
@@ -1107,6 +1127,9 @@ object SettingsRepository {
                 }
             },
             perGameLayoutsJson = sp.getString("per_game_layouts_json", "{}") ?: "{}",
+            gamepadGenreFingerCountsJson = sp.getString("gamepad_genre_finger_counts_json", "{}") ?: "{}",
+            gamepadPerGameFingerCountsJson = sp.getString("gamepad_per_game_finger_counts_json", "{}") ?: "{}",
+            gamepadPerGameGenresJson = sp.getString("gamepad_per_game_genres_json", "{}") ?: "{}",
             physicalGamepadButtonMap = sp.getString("physical_gamepad_button_map", "") ?: "",
             physicalCustomKeyMap = sp.getString("physical_custom_key_map", "") ?: "",
             controllerShortcutsEnabled = sp.getBoolean("controller_shortcuts_enabled", true),
@@ -1266,6 +1289,9 @@ object SettingsRepository {
             putString("gamepad_layout_mode", c.gamepadLayoutMode.name)
             putBoolean("use_per_game_gamepad_layout", c.gamepadLayoutMode != GamepadLayoutMode.GLOBAL)
             putString("per_game_layouts_json", c.perGameLayoutsJson)
+            putString("gamepad_genre_finger_counts_json", c.gamepadGenreFingerCountsJson)
+            putString("gamepad_per_game_finger_counts_json", c.gamepadPerGameFingerCountsJson)
+            putString("gamepad_per_game_genres_json", c.gamepadPerGameGenresJson)
             putString("physical_gamepad_button_map", c.physicalGamepadButtonMap)
             putString("physical_custom_key_map", c.physicalCustomKeyMap)
             putBoolean("controller_shortcuts_enabled", c.controllerShortcutsEnabled)
@@ -2195,6 +2221,121 @@ object SettingsRepository {
         _config.update { it.copy(perGameLayoutsJson = "{}") }
         persist(_config.value)
         AppLogger.info("UI", "Cleared all per-game gamepad layouts")
+    }
+
+    fun getFingerCountForGenre(
+        genreName: String,
+        cfg: AppConfig = _config.value
+    ): GamepadFingerCount? {
+        val key = genreName.trim().uppercase(Locale.ROOT)
+        if (key.isEmpty() || cfg.gamepadGenreFingerCountsJson.isBlank()) return null
+        return try {
+            val root = org.json.JSONObject(cfg.gamepadGenreFingerCountsJson)
+            if (!root.has(key)) return null
+            val raw = root.optInt(key, -1)
+            if (raw in 2..5) GamepadFingerCount.fromFingers(raw) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun setFingerCountForGenre(genreName: String, fingers: GamepadFingerCount) {
+        val key = genreName.trim().uppercase(Locale.ROOT)
+        if (key.isEmpty()) return
+        try {
+            val root = try {
+                org.json.JSONObject(_config.value.gamepadGenreFingerCountsJson)
+            } catch (_: Exception) {
+                org.json.JSONObject()
+            }
+            root.put(key, fingers.fingers)
+            val nextJson = root.toString()
+            _config.update { it.copy(gamepadGenreFingerCountsJson = nextJson) }
+            persist(_config.value)
+            AppLogger.info("UI", "Gamepad finger count for genre $key -> ${fingers.fingers}")
+        } catch (e: Exception) {
+            AppLogger.error("UI", "Save genre finger count err ($key): ${AppLogger.shortThrowable(e)}")
+        }
+    }
+
+    fun getPerGameFingerCount(
+        gameKey: String?,
+        cfg: AppConfig = _config.value
+    ): GamepadFingerCount? {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty() || cfg.gamepadPerGameFingerCountsJson.isBlank()) return null
+        return try {
+            val root = org.json.JSONObject(cfg.gamepadPerGameFingerCountsJson)
+            if (!root.has(normKey)) return null
+            val raw = root.optInt(normKey, -1)
+            if (raw in 2..5) GamepadFingerCount.fromFingers(raw) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun setPerGameFingerCount(gameKey: String?, fingers: GamepadFingerCount?) {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty()) return
+        try {
+            val root = try {
+                org.json.JSONObject(_config.value.gamepadPerGameFingerCountsJson)
+            } catch (_: Exception) {
+                org.json.JSONObject()
+            }
+            if (fingers == null) {
+                if (!root.has(normKey)) return
+                root.remove(normKey)
+            } else {
+                root.put(normKey, fingers.fingers)
+            }
+            val nextJson = root.toString()
+            _config.update { it.copy(gamepadPerGameFingerCountsJson = nextJson) }
+            persist(_config.value)
+            AppLogger.info("UI", "Gamepad per-game finger count ($normKey) -> ${fingers?.fingers ?: "genre_default"}")
+        } catch (e: Exception) {
+            AppLogger.error("UI", "Save per-game finger count err ($normKey): ${AppLogger.shortThrowable(e)}")
+        }
+    }
+
+    fun getPerGameGenreOverride(
+        gameKey: String?,
+        cfg: AppConfig = _config.value
+    ): String? {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty() || cfg.gamepadPerGameGenresJson.isBlank()) return null
+        return try {
+            val root = org.json.JSONObject(cfg.gamepadPerGameGenresJson)
+            val raw = root.optString(normKey, "").trim().uppercase(Locale.ROOT)
+            raw.ifEmpty { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun setPerGameGenreOverride(gameKey: String?, genreName: String?) {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty()) return
+        try {
+            val root = try {
+                org.json.JSONObject(_config.value.gamepadPerGameGenresJson)
+            } catch (_: Exception) {
+                org.json.JSONObject()
+            }
+            val cleanGenre = genreName?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            if (cleanGenre.isEmpty()) {
+                if (!root.has(normKey)) return
+                root.remove(normKey)
+            } else {
+                root.put(normKey, cleanGenre)
+            }
+            val nextJson = root.toString()
+            _config.update { it.copy(gamepadPerGameGenresJson = nextJson) }
+            persist(_config.value)
+            AppLogger.info("UI", "Gamepad per-game genre ($normKey) -> ${cleanGenre.ifEmpty { "auto" }}")
+        } catch (e: Exception) {
+            AppLogger.error("UI", "Save per-game genre err ($normKey): ${AppLogger.shortThrowable(e)}")
+        }
     }
 
     const val PHYS_STICK_L_UP = 17

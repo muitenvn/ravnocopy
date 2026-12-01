@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.DetectedGameGenre
+import com.example.data.GamepadFingerCount
 import com.example.data.GamepadHapticLevel
 import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
@@ -108,48 +110,6 @@ fun VirtualGamepadOverlay(
     val smartCatalogVersion by SmartGamepadLayoutCatalog.catalogVersion.collectAsState()
 
     val normGameKey = remember(gameKey) { SettingsRepository.normalizeGameLayoutKey(gameKey) }
-    val activeAutoProfile = remember(
-        config.gamepadLayoutMode,
-        normGameKey,
-        gameKey,
-        gameDisplayName,
-        gameUrl,
-        smartCatalogVersion
-    ) {
-        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
-            (normGameKey.isNotEmpty() || !gameDisplayName.isNullOrBlank() || !gameUrl.isNullOrBlank())
-        ) {
-            SmartGamepadLayoutCatalog.resolveAutoProfile(
-                gameKey = normGameKey.ifEmpty { gameKey },
-                gameDisplayName = gameDisplayName,
-                gameUrl = gameUrl
-            )
-        } else {
-            null
-        }
-    }
-
-    val effectivePreset = if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && activeAutoProfile != null) {
-        activeAutoProfile.basePreset
-    } else {
-        config.gamepadLayoutPreset
-    }
-
-    val effectiveOpacity = (opacity ?: config.gamepadOpacity).coerceIn(0.25f, 0.95f)
-    val presetScaleMultiplier = when (effectivePreset) {
-        GamepadLayoutPreset.STANDARD -> 1.0f
-        GamepadLayoutPreset.FPS_PRO -> 1.04f
-        GamepadLayoutPreset.RACING -> 1.02f
-        GamepadLayoutPreset.FIGHTING -> 1.06f
-        GamepadLayoutPreset.SPORTS -> 1.02f
-        GamepadLayoutPreset.COMPACT -> 0.86f
-    }
-    val effectiveScale = (config.gamepadScale * presetScaleMultiplier).coerceIn(0.70f, 1.45f)
-    val rightStickBaseScale = if (effectivePreset == GamepadLayoutPreset.FPS_PRO) {
-        (effectiveScale * 1.15f).coerceAtMost(1.50f)
-    } else {
-        effectiveScale
-    }
 
     var isEditPositionMode by remember { mutableStateOf(false) }
     var isPositionLocked by remember { mutableStateOf(false) }
@@ -166,6 +126,86 @@ fun VirtualGamepadOverlay(
     val nodeBoundsMap = remember { mutableStateMapOf<String, Rect>() }
 
     val isPortraitViewport = rootSizePx.height > rootSizePx.width && rootSizePx.width > 0
+
+    // Nhận diện thể loại tự động + ghi đè thủ công theo từng game
+    val autoDetectedGenre = remember(normGameKey, gameDisplayName, gameUrl) {
+        SmartGamepadLayoutCatalog.detectGameGenre(normGameKey, gameDisplayName, gameUrl)
+    }
+    val manualGenreOverride = remember(normGameKey, config.gamepadPerGameGenresJson) {
+        if (normGameKey.isNotEmpty()) {
+            SettingsRepository.getPerGameGenreOverride(normGameKey, config)
+                ?.let { SmartGamepadLayoutCatalog.parseGenreCode(it) }
+        } else null
+    }
+    val baseGenreForFingers = remember(
+        config.gamepadLayoutMode,
+        config.gamepadLayoutPreset,
+        manualGenreOverride,
+        autoDetectedGenre
+    ) {
+        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
+            manualGenreOverride ?: autoDetectedGenre
+        } else {
+            SmartGamepadLayoutCatalog.buildProfileForPreset(config.gamepadLayoutPreset).genre
+        }
+    }
+
+    // Số ngón tay chơi: ưu tiên riêng từng game -> nhớ theo thể loại -> mặc định của thể loại
+    val perGameFingerOverride = remember(normGameKey, config.gamepadPerGameFingerCountsJson) {
+        if (normGameKey.isNotEmpty()) {
+            SettingsRepository.getPerGameFingerCount(normGameKey, config)
+        } else null
+    }
+    val genreSavedFinger = remember(baseGenreForFingers, config.gamepadGenreFingerCountsJson) {
+        SettingsRepository.getFingerCountForGenre(baseGenreForFingers.name, config)
+    }
+    val effectiveFingerCount = perGameFingerOverride
+        ?: genreSavedFinger
+        ?: SmartGamepadLayoutCatalog.defaultFingerCountFor(baseGenreForFingers)
+
+    val activeAutoProfile = remember(
+        config.gamepadLayoutMode,
+        normGameKey,
+        gameKey,
+        gameDisplayName,
+        gameUrl,
+        manualGenreOverride,
+        effectiveFingerCount,
+        smartCatalogVersion
+    ) {
+        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+            (manualGenreOverride != null || normGameKey.isNotEmpty() || !gameDisplayName.isNullOrBlank() || !gameUrl.isNullOrBlank())
+        ) {
+            SmartGamepadLayoutCatalog.resolveAutoProfile(
+                gameKey = normGameKey.ifEmpty { gameKey },
+                gameDisplayName = gameDisplayName,
+                gameUrl = gameUrl,
+                genreOverride = manualGenreOverride,
+                fingerCount = effectiveFingerCount
+            )
+        } else {
+            null
+        }
+    }
+
+    val effectiveGenre = manualGenreOverride ?: activeAutoProfile?.genre ?: baseGenreForFingers
+
+    val effectivePreset = if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && activeAutoProfile != null) {
+        activeAutoProfile.basePreset
+    } else {
+        config.gamepadLayoutPreset
+    }
+
+    val effectiveOpacity = (opacity ?: config.gamepadOpacity).coerceIn(0.25f, 0.95f)
+    val presetScaleMultiplier = when (effectivePreset) {
+        GamepadLayoutPreset.STANDARD -> 1.0f
+        GamepadLayoutPreset.FPS_PRO -> 1.04f
+        GamepadLayoutPreset.RACING -> 1.02f
+        GamepadLayoutPreset.FIGHTING -> 1.06f
+        GamepadLayoutPreset.SPORTS -> 1.02f
+        GamepadLayoutPreset.COMPACT -> 0.88f
+    }
+    val requestedScale = (config.gamepadScale * presetScaleMultiplier).coerceIn(0.70f, 1.45f)
 
     val rawPerGameLayout = remember(normGameKey, config.gamepadLayoutMode, config.perGameLayoutsJson) {
         if (config.gamepadLayoutMode != GamepadLayoutMode.GLOBAL && normGameKey.isNotEmpty()) {
@@ -200,6 +240,8 @@ fun VirtualGamepadOverlay(
         config.gamepadButtonScales,
         config.gamepadHiddenButtons,
         config.gamepadAbxySplitMode,
+        effectiveFingerCount,
+        activeAutoProfile,
         perGameLayout,
         isPortraitViewport
     ) {
@@ -207,13 +249,17 @@ fun VirtualGamepadOverlay(
             config.gamepadButtonScales.isBlank() &&
             config.gamepadHiddenButtons.isBlank() &&
             !config.gamepadAbxySplitMode
-        if (config.gamepadLayoutMode != GamepadLayoutMode.AUTO_BY_GAME &&
+        val needsPresetOrFingerProfile = config.gamepadLayoutPreset != GamepadLayoutPreset.STANDARD ||
+            effectiveFingerCount != GamepadFingerCount.TWO
+        if (activeAutoProfile == null &&
             perGameLayout == null &&
-            config.gamepadLayoutPreset != GamepadLayoutPreset.STANDARD &&
-            noCustomGlobal
+            noCustomGlobal &&
+            needsPresetOrFingerProfile
         ) {
-            SmartGamepadLayoutCatalog.buildProfileForPreset(config.gamepadLayoutPreset)
-                .toPerGameSeed(forPortrait = isPortraitViewport)
+            SmartGamepadLayoutCatalog.buildProfileForPreset(
+                preset = config.gamepadLayoutPreset,
+                fingerCount = effectiveFingerCount
+            ).toPerGameSeed(forPortrait = false)
         } else null
     }
     val activeLayer = perGameLayout ?: autoSeed ?: legacyPresetSeed
@@ -290,6 +336,48 @@ fun VirtualGamepadOverlay(
         parseHiddenButtons(effectiveHiddenRaw)
     }
 
+    // Tự co tỉ lệ chống chồng đè nút theo kích thước khung hiển thị thực tế (cả dọc lẫn ngang)
+    val viewportWidthDp = remember(rootSizePx.width, density) {
+        if (rootSizePx.width > 0) with(density) { rootSizePx.width.toDp() } else 0.dp
+    }
+    val viewportHeightDp = remember(rootSizePx.height, density) {
+        if (rootSizePx.height > 0) with(density) { rootSizePx.height.toDp() } else 0.dp
+    }
+    val portraitShoulderScale = if (viewportWidthDp > 0.dp) {
+        ((viewportWidthDp.value - 24f) / 396f).coerceIn(0.66f, 0.98f)
+    } else 0.86f
+    val portraitSystemScale = if (viewportWidthDp > 0.dp) {
+        ((viewportWidthDp.value - 24f) / 316f).coerceIn(0.76f, 1.00f)
+    } else 0.90f
+    val landscapeTopBarScale = if (viewportWidthDp > 0.dp) {
+        ((viewportWidthDp.value - 44f) / 600f).coerceIn(0.68f, 1.06f)
+    } else 1.0f
+
+    val safeScaleCap = if (viewportWidthDp > 0.dp && viewportHeightDp > 0.dp) {
+        if (isPortraitViewport) {
+            val lowerDeckMaxHDp = (viewportHeightDp.value * 0.54f).coerceAtLeast(260f)
+            val customRowReserve = if (customButtonsList.isNotEmpty()) 50f else 0f
+            val headerReserve = 34f + 42f * portraitShoulderScale + customRowReserve + 30f
+            val widthCap = (viewportWidthDp.value - 44f) / 266f
+            val heightCap = (lowerDeckMaxHDp - headerReserve) / 268f
+            minOf(widthCap, heightCap).coerceIn(0.66f, 1.16f)
+        } else {
+            val widthCap = (viewportWidthDp.value - 52f) / 516f
+            val heightCap = (viewportHeightDp.value - 78f) / 212f
+            minOf(widthCap, heightCap).coerceIn(0.70f, 1.38f)
+        }
+    } else {
+        1.35f
+    }
+
+    val effectiveScale = minOf(requestedScale, safeScaleCap)
+    val isScaleAutoClamped = rootSizePx.width > 0 && (requestedScale > effectiveScale + 0.025f)
+    val rightStickBaseScale = if (effectivePreset == GamepadLayoutPreset.FPS_PRO) {
+        minOf(effectiveScale * 1.12f, safeScaleCap * 1.06f).coerceAtMost(1.42f)
+    } else {
+        effectiveScale
+    }
+
     fun releaseAllVirtualInputs() {
         webView?.evaluateJavascript(
             "if(window.__cpReleaseAll){window.__cpReleaseAll();}",
@@ -301,6 +389,11 @@ fun VirtualGamepadOverlay(
         if (isEditPositionMode) {
             releaseAllVirtualInputs()
         }
+    }
+
+    // Bảo toàn đối xứng nhấn/nhả khi xoay màn hình, đổi thể loại, đổi số ngón hoặc đổi chế độ bố cục
+    LaunchedEffect(isPortraitViewport, effectiveGenre, effectiveFingerCount, config.gamepadLayoutMode) {
+        releaseAllVirtualInputs()
     }
 
     val isOverlayModalOpen = showAddButtonModal || activePopoverNodeId != null || isEditPositionMode
@@ -498,7 +591,12 @@ fun VirtualGamepadOverlay(
     }
 
     fun nodeScale(nodeId: String, baseScale: Float = effectiveScale): Float {
-        val mult = customButtonScales[nodeId] ?: 1.0f
+        val rawMult = customButtonScales[nodeId] ?: 1.0f
+        val mult = if (isPortraitViewport && perGameLayout == null) {
+            rawMult.coerceIn(0.80f, 1.08f)
+        } else {
+            rawMult
+        }
         return (baseScale * mult).coerceIn(0.45f, 2.50f)
     }
 
@@ -637,11 +735,11 @@ fun VirtualGamepadOverlay(
         val w = rootSizePx.width
         val h = rootSizePx.height
         if (rawVal.isRatio) {
+            // Trên màn hình dọc, bộ khung cầm tay nửa dưới tự xếp sẵn vị trí không va chạm -> bỏ qua offset màn ngang
+            if (isPortraitViewport && !usingPortraitAutoSeed) return 0f to 0f
             if (w <= 0 || h <= 0) return 0f to 0f
-            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.72f else 1.0f
-            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.80f else 1.0f
-            val pxX = (rawVal.x * dampenX * w.toFloat()).coerceIn(-w * 0.85f, w * 0.85f)
-            val pxY = (rawVal.y * dampenY * h.toFloat()).coerceIn(-h * 0.85f, h * 0.85f)
+            val pxX = (rawVal.x * w.toFloat()).coerceIn(-w * 0.85f, w * 0.85f)
+            val pxY = (rawVal.y * h.toFloat()).coerceIn(-h * 0.85f, h * 0.85f)
             return pxX to pxY
         }
         return if (w > 0 && h > 0) {
@@ -655,11 +753,15 @@ fun VirtualGamepadOverlay(
         val cur = customOffsets[key]
         val w = rootSizePx.width
         val h = rootSizePx.height
+        if (isPortraitViewport && !usingPortraitAutoSeed) {
+            val baseX = if (cur != null && !cur.isRatio) cur.x else 0f
+            val baseY = if (cur != null && !cur.isRatio) cur.y else 0f
+            customOffsets[key] = ControlOffsetValue(baseX + dxPx, baseY + dyPx, isRatio = false)
+            return
+        }
         if (cur != null && cur.isRatio && w > 0 && h > 0) {
-            val dampenX = if (isPortraitViewport && !usingPortraitAutoSeed) 0.72f else 1.0f
-            val dampenY = if (isPortraitViewport && !usingPortraitAutoSeed) 0.80f else 1.0f
-            val nextX = (cur.x + dxPx / (w.toFloat() * dampenX)).coerceIn(-0.80f, 0.80f)
-            val nextY = (cur.y + dyPx / (h.toFloat() * dampenY)).coerceIn(-0.80f, 0.80f)
+            val nextX = (cur.x + dxPx / w.toFloat()).coerceIn(-0.80f, 0.80f)
+            val nextY = (cur.y + dyPx / h.toFloat()).coerceIn(-0.80f, 0.80f)
             customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true)
         } else if (cur == null && activeAutoProfile != null && perGameLayout == null && w > 0 && h > 0) {
             val nextX = (dxPx / w.toFloat()).coerceIn(-0.80f, 0.80f)
@@ -781,175 +883,162 @@ fun VirtualGamepadOverlay(
             }
         }
 
-        // Top Shoulder Triggers & L3/R3 Individual Draggable Buttons
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 10.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Left Shoulder Buttons: LT, LB, L3
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if ("btn_lt" !in hiddenButtons) {
-                    val ltBehavior = nodeBehavior("btn_lt")
-                    val ltAnalogDrag = ltBehavior.analogSwipe
-                        ?: (effectivePreset == GamepadLayoutPreset.RACING)
-                    Box(modifier = Modifier.draggableGamepadNode("btn_lt")) {
-                        GamepadTriggerButton(
-                            label = "LT",
-                            buttonIndex = 6,
-                            scale = nodeScale("btn_lt"),
-                            opacity = nodeOpacity("btn_lt"),
-                            widthScale = ltBehavior.widthScale,
-                            heightScale = ltBehavior.heightScale,
-                            analogDragMode = ltAnalogDrag,
-                            pressMode = ltBehavior.pressMode,
-                            turboHz = ltBehavior.turboHz,
-                            isEditMode = isEditPositionMode,
-                            onStateChange = { pressed, analogVal ->
-                                sendButtonEvent(6, pressed, analogVal, nodeId = "btn_lt")
-                            }
-                        )
-                    }
-                }
-                if ("btn_lb" !in hiddenButtons) {
-                    val lbBehavior = nodeBehavior("btn_lb")
-                    Box(modifier = Modifier.draggableGamepadNode("btn_lb")) {
-                        GamepadShoulderButton(
-                            label = "LB",
-                            buttonIndex = 4,
-                            scale = nodeScale("btn_lb"),
-                            opacity = nodeOpacity("btn_lb"),
-                            widthScale = lbBehavior.widthScale,
-                            heightScale = lbBehavior.heightScale,
-                            pressMode = lbBehavior.pressMode,
-                            turboHz = lbBehavior.turboHz,
-                            directionalSwipe = lbBehavior.directionalSwipe,
-                            swipeIncludeShoulder = lbBehavior.swipeIncludeShoulder,
-                            swipeUpBtn = lbBehavior.swipeUpBtn,
-                            swipeDownBtn = lbBehavior.swipeDownBtn,
-                            swipeLeftBtn = lbBehavior.swipeLeftBtn,
-                            swipeRightBtn = lbBehavior.swipeRightBtn,
-                            isEditMode = isEditPositionMode,
-                            onStateChange = { sendButtonEvent(4, it, nodeId = "btn_lb") },
-                            onDirectionButtonChange = { dirBtnIdx, pressed ->
-                                sendDirectionButtonEvent(dirBtnIdx, pressed, "btn_lb")
-                            }
-                        )
-                    }
-                }
-                if ("btn_l3" !in hiddenButtons) {
-                    val l3Behavior = nodeBehavior("btn_l3")
-                    Box(modifier = Modifier.draggableGamepadNode("btn_l3")) {
-                        GamepadThumbClickMiniButton(
-                            label = "L3",
-                            buttonIndex = 10,
-                            scale = nodeScale("btn_l3"),
-                            opacity = nodeOpacity("btn_l3"),
-                            widthScale = l3Behavior.widthScale,
-                            heightScale = l3Behavior.heightScale,
-                            pressMode = l3Behavior.pressMode,
-                            turboHz = l3Behavior.turboHz,
-                            isEditMode = isEditPositionMode,
-                            onStateChange = { sendButtonEvent(10, it, nodeId = "btn_l3") }
-                        )
-                    }
-                }
-            }
-
-            // Right Shoulder Buttons: R3, RB, RT
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if ("btn_r3" !in hiddenButtons) {
-                    val r3Behavior = nodeBehavior("btn_r3")
-                    Box(modifier = Modifier.draggableGamepadNode("btn_r3")) {
-                        GamepadThumbClickMiniButton(
-                            label = "R3",
-                            buttonIndex = 11,
-                            scale = nodeScale("btn_r3"),
-                            opacity = nodeOpacity("btn_r3"),
-                            widthScale = r3Behavior.widthScale,
-                            heightScale = r3Behavior.heightScale,
-                            pressMode = r3Behavior.pressMode,
-                            turboHz = r3Behavior.turboHz,
-                            isEditMode = isEditPositionMode,
-                            onStateChange = { sendButtonEvent(11, it, nodeId = "btn_r3") }
-                        )
-                    }
-                }
-                if ("btn_rb" !in hiddenButtons) {
-                    val rbBehavior = nodeBehavior("btn_rb")
-                    Box(modifier = Modifier.draggableGamepadNode("btn_rb")) {
-                        GamepadShoulderButton(
-                            label = "RB",
-                            buttonIndex = 5,
-                            scale = nodeScale("btn_rb"),
-                            opacity = nodeOpacity("btn_rb"),
-                            widthScale = rbBehavior.widthScale,
-                            heightScale = rbBehavior.heightScale,
-                            pressMode = rbBehavior.pressMode,
-                            turboHz = rbBehavior.turboHz,
-                            directionalSwipe = rbBehavior.directionalSwipe,
-                            swipeIncludeShoulder = rbBehavior.swipeIncludeShoulder,
-                            swipeUpBtn = rbBehavior.swipeUpBtn,
-                            swipeDownBtn = rbBehavior.swipeDownBtn,
-                            swipeLeftBtn = rbBehavior.swipeLeftBtn,
-                            swipeRightBtn = rbBehavior.swipeRightBtn,
-                            isEditMode = isEditPositionMode,
-                            onStateChange = { sendButtonEvent(5, it, nodeId = "btn_rb") },
-                            onDirectionButtonChange = { dirBtnIdx, pressed ->
-                                sendDirectionButtonEvent(dirBtnIdx, pressed, "btn_rb")
-                            }
-                        )
-                    }
-                }
-                if ("btn_rt" !in hiddenButtons) {
-                    val rtBehavior = nodeBehavior("btn_rt")
-                    val rtAnalogDrag = rtBehavior.analogSwipe
-                        ?: (effectivePreset == GamepadLayoutPreset.RACING)
-                    Box(modifier = Modifier.draggableGamepadNode("btn_rt")) {
-                        GamepadTriggerButton(
-                            label = "RT",
-                            buttonIndex = 7,
-                            scale = nodeScale("btn_rt"),
-                            opacity = nodeOpacity("btn_rt"),
-                            widthScale = rtBehavior.widthScale,
-                            heightScale = rtBehavior.heightScale,
-                            analogDragMode = rtAnalogDrag,
-                            pressMode = rtBehavior.pressMode,
-                            turboHz = rtBehavior.turboHz,
-                            isEditMode = isEditPositionMode,
-                            onStateChange = { pressed, analogVal ->
-                                sendButtonEvent(7, pressed, analogVal, nodeId = "btn_rt")
-                            }
-                        )
-                    }
+        val renderLt: @Composable (Float) -> Unit = { baseScale ->
+            if ("btn_lt" !in hiddenButtons) {
+                val ltBehavior = nodeBehavior("btn_lt")
+                val ltAnalogDrag = ltBehavior.analogSwipe
+                    ?: (effectivePreset == GamepadLayoutPreset.RACING)
+                Box(modifier = Modifier.draggableGamepadNode("btn_lt")) {
+                    GamepadTriggerButton(
+                        label = "LT",
+                        buttonIndex = 6,
+                        scale = nodeScale("btn_lt", baseScale),
+                        opacity = nodeOpacity("btn_lt"),
+                        widthScale = ltBehavior.widthScale,
+                        heightScale = ltBehavior.heightScale,
+                        analogDragMode = ltAnalogDrag,
+                        pressMode = ltBehavior.pressMode,
+                        turboHz = ltBehavior.turboHz,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { pressed, analogVal ->
+                            sendButtonEvent(6, pressed, analogVal, nodeId = "btn_lt")
+                        }
+                    )
                 }
             }
         }
 
-        // Center Top System Bar: View, Xbox Nexus, Menu + Tune ⚙ Icon
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        val renderLb: @Composable (Float) -> Unit = { baseScale ->
+            if ("btn_lb" !in hiddenButtons) {
+                val lbBehavior = nodeBehavior("btn_lb")
+                Box(modifier = Modifier.draggableGamepadNode("btn_lb")) {
+                    GamepadShoulderButton(
+                        label = "LB",
+                        buttonIndex = 4,
+                        scale = nodeScale("btn_lb", baseScale),
+                        opacity = nodeOpacity("btn_lb"),
+                        widthScale = lbBehavior.widthScale,
+                        heightScale = lbBehavior.heightScale,
+                        pressMode = lbBehavior.pressMode,
+                        turboHz = lbBehavior.turboHz,
+                        directionalSwipe = lbBehavior.directionalSwipe,
+                        swipeIncludeShoulder = lbBehavior.swipeIncludeShoulder,
+                        swipeUpBtn = lbBehavior.swipeUpBtn,
+                        swipeDownBtn = lbBehavior.swipeDownBtn,
+                        swipeLeftBtn = lbBehavior.swipeLeftBtn,
+                        swipeRightBtn = lbBehavior.swipeRightBtn,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { sendButtonEvent(4, it, nodeId = "btn_lb") },
+                        onDirectionButtonChange = { dirBtnIdx, pressed ->
+                            sendDirectionButtonEvent(dirBtnIdx, pressed, "btn_lb")
+                        }
+                    )
+                }
+            }
+        }
+
+        val renderL3: @Composable (Float) -> Unit = { baseScale ->
+            if ("btn_l3" !in hiddenButtons) {
+                val l3Behavior = nodeBehavior("btn_l3")
+                Box(modifier = Modifier.draggableGamepadNode("btn_l3")) {
+                    GamepadThumbClickMiniButton(
+                        label = "L3",
+                        buttonIndex = 10,
+                        scale = nodeScale("btn_l3", baseScale),
+                        opacity = nodeOpacity("btn_l3"),
+                        widthScale = l3Behavior.widthScale,
+                        heightScale = l3Behavior.heightScale,
+                        pressMode = l3Behavior.pressMode,
+                        turboHz = l3Behavior.turboHz,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { sendButtonEvent(10, it, nodeId = "btn_l3") }
+                    )
+                }
+            }
+        }
+
+        val renderR3: @Composable (Float) -> Unit = { baseScale ->
+            if ("btn_r3" !in hiddenButtons) {
+                val r3Behavior = nodeBehavior("btn_r3")
+                Box(modifier = Modifier.draggableGamepadNode("btn_r3")) {
+                    GamepadThumbClickMiniButton(
+                        label = "R3",
+                        buttonIndex = 11,
+                        scale = nodeScale("btn_r3", baseScale),
+                        opacity = nodeOpacity("btn_r3"),
+                        widthScale = r3Behavior.widthScale,
+                        heightScale = r3Behavior.heightScale,
+                        pressMode = r3Behavior.pressMode,
+                        turboHz = r3Behavior.turboHz,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { sendButtonEvent(11, it, nodeId = "btn_r3") }
+                    )
+                }
+            }
+        }
+
+        val renderRb: @Composable (Float) -> Unit = { baseScale ->
+            if ("btn_rb" !in hiddenButtons) {
+                val rbBehavior = nodeBehavior("btn_rb")
+                Box(modifier = Modifier.draggableGamepadNode("btn_rb")) {
+                    GamepadShoulderButton(
+                        label = "RB",
+                        buttonIndex = 5,
+                        scale = nodeScale("btn_rb", baseScale),
+                        opacity = nodeOpacity("btn_rb"),
+                        widthScale = rbBehavior.widthScale,
+                        heightScale = rbBehavior.heightScale,
+                        pressMode = rbBehavior.pressMode,
+                        turboHz = rbBehavior.turboHz,
+                        directionalSwipe = rbBehavior.directionalSwipe,
+                        swipeIncludeShoulder = rbBehavior.swipeIncludeShoulder,
+                        swipeUpBtn = rbBehavior.swipeUpBtn,
+                        swipeDownBtn = rbBehavior.swipeDownBtn,
+                        swipeLeftBtn = rbBehavior.swipeLeftBtn,
+                        swipeRightBtn = rbBehavior.swipeRightBtn,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { sendButtonEvent(5, it, nodeId = "btn_rb") },
+                        onDirectionButtonChange = { dirBtnIdx, pressed ->
+                            sendDirectionButtonEvent(dirBtnIdx, pressed, "btn_rb")
+                        }
+                    )
+                }
+            }
+        }
+
+        val renderRt: @Composable (Float) -> Unit = { baseScale ->
+            if ("btn_rt" !in hiddenButtons) {
+                val rtBehavior = nodeBehavior("btn_rt")
+                val rtAnalogDrag = rtBehavior.analogSwipe
+                    ?: (effectivePreset == GamepadLayoutPreset.RACING)
+                Box(modifier = Modifier.draggableGamepadNode("btn_rt")) {
+                    GamepadTriggerButton(
+                        label = "RT",
+                        buttonIndex = 7,
+                        scale = nodeScale("btn_rt", baseScale),
+                        opacity = nodeOpacity("btn_rt"),
+                        widthScale = rtBehavior.widthScale,
+                        heightScale = rtBehavior.heightScale,
+                        analogDragMode = rtAnalogDrag,
+                        pressMode = rtBehavior.pressMode,
+                        turboHz = rtBehavior.turboHz,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { pressed, analogVal ->
+                            sendButtonEvent(7, pressed, analogVal, nodeId = "btn_rt")
+                        }
+                    )
+                }
+            }
+        }
+
+        val renderSystemBar: @Composable (Float) -> Unit = { sysScale ->
             if ("btn_view" !in hiddenButtons) {
                 val viewBehavior = nodeBehavior("btn_view")
                 Box(modifier = Modifier.draggableGamepadNode("btn_view")) {
                     GamepadSmallButton(
                         label = "⧉ View",
                         index = 8,
-                        scale = customButtonScales["btn_view"] ?: 1.0f,
+                        scale = nodeScale("btn_view", sysScale),
                         opacity = nodeOpacity("btn_view"),
                         widthScale = viewBehavior.widthScale,
                         heightScale = viewBehavior.heightScale,
@@ -963,7 +1052,7 @@ fun VirtualGamepadOverlay(
                 val xboxBehavior = nodeBehavior("btn_xbox")
                 Box(modifier = Modifier.draggableGamepadNode("btn_xbox")) {
                     GamepadXboxNexusButton(
-                        scale = customButtonScales["btn_xbox"] ?: 1.0f,
+                        scale = nodeScale("btn_xbox", sysScale),
                         opacity = nodeOpacity("btn_xbox"),
                         widthScale = xboxBehavior.widthScale,
                         heightScale = xboxBehavior.heightScale,
@@ -979,7 +1068,7 @@ fun VirtualGamepadOverlay(
                     GamepadSmallButton(
                         label = "☰ Menu",
                         index = 9,
-                        scale = customButtonScales["btn_menu"] ?: 1.0f,
+                        scale = nodeScale("btn_menu", sysScale),
                         opacity = nodeOpacity("btn_menu"),
                         widthScale = menuBehavior.widthScale,
                         heightScale = menuBehavior.heightScale,
@@ -989,8 +1078,7 @@ fun VirtualGamepadOverlay(
                     ) { sendButtonEvent(9, it, nodeId = "btn_menu") }
                 }
             }
-
-            // Layout anchor for Tune ⚙ Icon Button (keeps exact Row layout while real ⚙ renders on top of all layers)
+            // Mỏ neo bố cục cho nút Cài đặt tay cầm (luôn vẽ nổi trên cùng)
             Spacer(
                 modifier = Modifier
                     .size(width = 38.dp, height = 30.dp)
@@ -998,16 +1086,9 @@ fun VirtualGamepadOverlay(
             )
         }
 
-        // Left Controls: Left Analog Stick & D-Pad
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 16.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
+        val renderLeftStick: @Composable (Float) -> Unit = { stickBaseScale ->
             if ("left_stick" !in hiddenButtons) {
-                val leftStickScale = nodeScale("left_stick")
+                val leftStickScale = nodeScale("left_stick", stickBaseScale)
                 val leftStickBehavior = nodeBehavior("left_stick")
                 val leftStickRect = nodeBoundsMap["left_stick"]
                 val effectiveLeftSprintDist = remember(
@@ -1054,20 +1135,22 @@ fun VirtualGamepadOverlay(
                     )
                 }
             }
+        }
 
+        val renderDpad: @Composable (Float) -> Unit = { padBaseScale ->
             if (!dpadSplitMode) {
                 if ("dpad" !in hiddenButtons) {
                     Box(modifier = Modifier.draggableGamepadNode("dpad")) {
                         VirtualDpadCross(
                             opacity = nodeOpacity("dpad"),
-                            scale = nodeScale("dpad"),
+                            scale = nodeScale("dpad", padBaseScale),
                             isEditMode = isEditPositionMode,
                             onButton = { index, pressed -> sendButtonEvent(index, pressed, nodeId = "dpad") }
                         )
                     }
                 }
             } else {
-                val splitBaseSize = 104.dp * effectiveScale
+                val splitBaseSize = 104.dp * padBaseScale
                 Box(modifier = Modifier.size(splitBaseSize)) {
                     if ("dpad_up" !in hiddenButtons) {
                         val b = nodeBehavior("dpad_up")
@@ -1079,7 +1162,7 @@ fun VirtualGamepadOverlay(
                             StandaloneDpadButton(
                                 symbol = "▲",
                                 buttonIndex = 12,
-                                scale = nodeScale("dpad_up"),
+                                scale = nodeScale("dpad_up", padBaseScale),
                                 opacity = nodeOpacity("dpad_up"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1100,7 +1183,7 @@ fun VirtualGamepadOverlay(
                             StandaloneDpadButton(
                                 symbol = "▼",
                                 buttonIndex = 13,
-                                scale = nodeScale("dpad_down"),
+                                scale = nodeScale("dpad_down", padBaseScale),
                                 opacity = nodeOpacity("dpad_down"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1121,7 +1204,7 @@ fun VirtualGamepadOverlay(
                             StandaloneDpadButton(
                                 symbol = "◀",
                                 buttonIndex = 14,
-                                scale = nodeScale("dpad_left"),
+                                scale = nodeScale("dpad_left", padBaseScale),
                                 opacity = nodeOpacity("dpad_left"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1142,7 +1225,7 @@ fun VirtualGamepadOverlay(
                             StandaloneDpadButton(
                                 symbol = "▶",
                                 buttonIndex = 15,
-                                scale = nodeScale("dpad_right"),
+                                scale = nodeScale("dpad_right", padBaseScale),
                                 opacity = nodeOpacity("dpad_right"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1157,19 +1240,12 @@ fun VirtualGamepadOverlay(
             }
         }
 
-        // Right Controls: Right Analog Stick & ABXY
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
+        val renderRightStick: @Composable (Float) -> Unit = { stickBaseScale ->
             if ("right_stick" !in hiddenButtons) {
                 Box(modifier = Modifier.draggableGamepadNode("right_stick")) {
                     VirtualAnalogStick(
                         opacity = nodeOpacity("right_stick", effectiveOpacity * 0.92f),
-                        scale = nodeScale("right_stick", rightStickBaseScale),
+                        scale = nodeScale("right_stick", stickBaseScale),
                         innerDeadzone = config.rightStickInnerDeadzone,
                         outerDeadzone = config.rightStickOuterDeadzone,
                         sensitivity = config.rightStickSensitivity,
@@ -1184,13 +1260,15 @@ fun VirtualGamepadOverlay(
                     )
                 }
             }
+        }
 
+        val renderAbxy: @Composable (Float) -> Unit = { padBaseScale ->
             if (!abxySplitMode) {
                 if ("abxy" !in hiddenButtons) {
                     Box(modifier = Modifier.draggableGamepadNode("abxy")) {
                         VirtualAbxyPad(
                             opacity = nodeOpacity("abxy"),
-                            scale = nodeScale("abxy"),
+                            scale = nodeScale("abxy", padBaseScale),
                             isEditMode = isEditPositionMode,
                             onButton = { index, pressed ->
                                 sendButtonEvent(index, pressed, nodeId = "abxy")
@@ -1199,7 +1277,7 @@ fun VirtualGamepadOverlay(
                     }
                 }
             } else {
-                val splitAbxyBoxSize = 132.dp * effectiveScale
+                val splitAbxyBoxSize = 132.dp * padBaseScale
                 Box(modifier = Modifier.size(splitAbxyBoxSize)) {
                     if ("btn_y" !in hiddenButtons) {
                         val b = nodeBehavior("btn_y")
@@ -1212,7 +1290,7 @@ fun VirtualGamepadOverlay(
                                 label = "Y",
                                 accentColor = PadYColor,
                                 buttonIndex = 3,
-                                scale = nodeScale("btn_y"),
+                                scale = nodeScale("btn_y", padBaseScale),
                                 opacity = nodeOpacity("btn_y"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1234,7 +1312,7 @@ fun VirtualGamepadOverlay(
                                 label = "A",
                                 accentColor = PadAColor,
                                 buttonIndex = 0,
-                                scale = nodeScale("btn_a"),
+                                scale = nodeScale("btn_a", padBaseScale),
                                 opacity = nodeOpacity("btn_a"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1256,7 +1334,7 @@ fun VirtualGamepadOverlay(
                                 label = "X",
                                 accentColor = PadXColor,
                                 buttonIndex = 2,
-                                scale = nodeScale("btn_x"),
+                                scale = nodeScale("btn_x", padBaseScale),
                                 opacity = nodeOpacity("btn_x"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1278,7 +1356,7 @@ fun VirtualGamepadOverlay(
                                 label = "B",
                                 accentColor = PadBColor,
                                 buttonIndex = 1,
-                                scale = nodeScale("btn_b"),
+                                scale = nodeScale("btn_b", padBaseScale),
                                 opacity = nodeOpacity("btn_b"),
                                 widthScale = b.widthScale,
                                 heightScale = b.heightScale,
@@ -1293,28 +1371,206 @@ fun VirtualGamepadOverlay(
             }
         }
 
-        // Unlimited User-Created Custom Blank Buttons
-        customButtonsList.forEach { customDef ->
-            val customBehavior = nodeBehavior(customDef.id)
-            Box(
+        if (isPortraitViewport) {
+            // Bố cục màn hình dọc riêng: chừa trống hoàn toàn nửa trên cho hình game 16:9 & nút Xbox góc trên,
+            // xếp gọn toàn bộ tay cầm ở nửa dưới theo dạng máy cầm tay, chống đè nút tuyệt đối.
+            val portraitTriggerScale = if (effectiveFingerCount.fingers >= 3) {
+                (portraitShoulderScale * 1.05f).coerceAtMost(1.02f)
+            } else {
+                portraitShoulderScale
+            }
+            val portraitDeckRowGap = if (viewportHeightDp > 0.dp && viewportHeightDp < 680.dp) 5.dp else 8.dp
+            Column(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .draggableGamepadNode(customDef.id)
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(portraitDeckRowGap)
             ) {
-                CustomVirtualGamepadButton(
-                    badge = customDef.resolvedBadge(),
-                    isRound = customDef.isRound,
-                    scale = nodeScale(customDef.id),
-                    opacity = nodeOpacity(customDef.id),
-                    widthScale = customBehavior.widthScale,
-                    heightScale = customBehavior.heightScale,
-                    pressMode = customBehavior.pressMode,
-                    turboHz = customBehavior.turboHz,
-                    isEditMode = isEditPositionMode,
-                    onStateChange = { pressed ->
-                        sendCustomButtonEvent(customDef, pressed)
+                // Hàng 1: Thanh hệ thống gọn (View, Ravno Guide, Menu, Cài đặt) ngay dưới khung hình game
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    renderSystemBar(portraitSystemScale)
+                }
+
+                // Hàng phụ: Nút phím tắt thêm (nếu có — ví dụ bố cục 3/5 ngón hoặc nút người dùng tự tạo)
+                if (customButtonsList.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        customButtonsList.forEach { customDef ->
+                            val customBehavior = nodeBehavior(customDef.id)
+                            Box(modifier = Modifier.draggableGamepadNode(customDef.id)) {
+                                CustomVirtualGamepadButton(
+                                    badge = customDef.resolvedBadge(),
+                                    isRound = customDef.isRound,
+                                    scale = nodeScale(customDef.id, portraitShoulderScale),
+                                    opacity = nodeOpacity(customDef.id),
+                                    widthScale = customBehavior.widthScale,
+                                    heightScale = customBehavior.heightScale,
+                                    pressMode = customBehavior.pressMode,
+                                    turboHz = customBehavior.turboHz,
+                                    isEditMode = isEditPositionMode,
+                                    onStateChange = { pressed ->
+                                        sendCustomButtonEvent(customDef, pressed)
+                                    }
+                                )
+                            }
+                        }
                     }
-                )
+                }
+
+                // Hàng 2: Cò vai & L3/R3 trải ngang không va chạm
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        renderLt(portraitTriggerScale)
+                        renderLb(portraitShoulderScale)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        renderL3(portraitShoulderScale)
+                        renderR3(portraitShoulderScale)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        renderRb(portraitShoulderScale)
+                        renderRt(portraitTriggerScale)
+                    }
+                }
+
+                // Hàng 3: Tầng trên — Cần trái L & cụm ABXY tách 2 bên mép
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    renderLeftStick(effectiveScale)
+                    renderAbxy(effectiveScale)
+                }
+
+                // Hàng 4: Tầng dưới — D-Pad & Cần phải R tách thoáng ở phía trong
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    renderDpad(effectiveScale)
+                    renderRightStick(rightStickBaseScale)
+                }
+            }
+        } else {
+            // Bố cục màn hình ngang: tối ưu theo ma trận 13 thể loại × 2/3/4/5 ngón
+            val landscapeShoulderBase = minOf(effectiveScale, landscapeTopBarScale)
+            val landscapeSystemBase = minOf(1.0f, landscapeTopBarScale)
+
+            // Top Shoulder Triggers & L3/R3 Individual Draggable Buttons
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .align(Alignment.TopCenter),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    renderLt(landscapeShoulderBase)
+                    renderLb(landscapeShoulderBase)
+                    renderL3(landscapeShoulderBase)
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    renderR3(landscapeShoulderBase)
+                    renderRb(landscapeShoulderBase)
+                    renderRt(landscapeShoulderBase)
+                }
+            }
+
+            // Center Top System Bar: View, Ravno Guide, Menu + Tune ⚙ Icon Anchor
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                renderSystemBar(landscapeSystemBase)
+            }
+
+            // Left Controls: Left Analog Stick & D-Pad
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                renderLeftStick(effectiveScale)
+                renderDpad(effectiveScale)
+            }
+
+            // Right Controls: Right Analog Stick & ABXY
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                renderRightStick(rightStickBaseScale)
+                renderAbxy(effectiveScale)
+            }
+
+            // Unlimited User-Created & Finger-Profile Custom Buttons
+            customButtonsList.forEach { customDef ->
+                val customBehavior = nodeBehavior(customDef.id)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .draggableGamepadNode(customDef.id)
+                ) {
+                    CustomVirtualGamepadButton(
+                        badge = customDef.resolvedBadge(),
+                        isRound = customDef.isRound,
+                        scale = nodeScale(customDef.id),
+                        opacity = nodeOpacity(customDef.id),
+                        widthScale = customBehavior.widthScale,
+                        heightScale = customBehavior.heightScale,
+                        pressMode = customBehavior.pressMode,
+                        turboHz = customBehavior.turboHz,
+                        isEditMode = isEditPositionMode,
+                        onStateChange = { pressed ->
+                            sendCustomButtonEvent(customDef, pressed)
+                        }
+                    )
+                }
             }
         }
 
@@ -1370,7 +1626,7 @@ fun VirtualGamepadOverlay(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 52.dp, start = 12.dp, end = 12.dp)
+                    .padding(top = if (isPortraitViewport) 14.dp else 52.dp, start = 12.dp, end = 12.dp)
                     .widthIn(max = 420.dp)
                     .testTag("virtual_gamepad_edit_toolbar"),
                 shape = RoundedCornerShape(16.dp),
@@ -1564,11 +1820,11 @@ fun VirtualGamepadOverlay(
             val viewportHDp = with(density) { rootSizePx.height.coerceAtLeast(1).toDp() }
             val isWideViewport = viewportWDp > viewportHDp
             val popWidthDp = if (isWideViewport) {
-                (viewportWDp * 0.40f).coerceIn(244.dp, 312.dp)
+                (viewportWDp * 0.44f).coerceIn(264.dp, 352.dp)
             } else {
-                (viewportWDp - 24.dp).coerceIn(236.dp, 320.dp)
+                (viewportWDp - 20.dp).coerceIn(248.dp, 344.dp)
             }
-            val popMaxHeightDp = (viewportHDp * 0.80f).coerceIn(220.dp, 420.dp)
+            val popMaxHeightDp = (viewportHDp * 0.82f).coerceIn(240.dp, 470.dp)
             val popWidthPx = with(density) { popWidthDp.toPx() }
             val popMaxHeightPx = with(density) { popMaxHeightDp.toPx() }
             val marginPx = with(density) { 10.dp.toPx() }
@@ -1576,13 +1832,17 @@ fun VirtualGamepadOverlay(
             val viewportH = rootSizePx.height.toFloat().coerceAtLeast(popMaxHeightPx + marginPx * 2f)
 
             val tuneAnchorRect = nodeBoundsMap["all"]
-            val (popX, popY) = remember(popNodeId, anchorRect, tuneAnchorRect, viewportW, viewportH, popWidthPx, popMaxHeightPx) {
+            val (popX, popY) = remember(popNodeId, anchorRect, tuneAnchorRect, viewportW, viewportH, popWidthPx, popMaxHeightPx, isPortraitViewport) {
                 if (anchorRect == null) {
                     ((viewportW - popWidthPx) / 2f).roundToInt() to ((viewportH - popMaxHeightPx) / 2f).roundToInt()
                 } else if (popNodeId == "all") {
                     val cx = anchorRect.center.x - popWidthPx / 2f
                     val clampedX = cx.coerceIn(marginPx, (viewportW - popWidthPx - marginPx).coerceAtLeast(marginPx))
-                    val rawY = anchorRect.bottom + marginPx
+                    val rawY = if (isPortraitViewport) {
+                        (viewportH - popMaxHeightPx) * 0.28f
+                    } else {
+                        anchorRect.bottom + marginPx
+                    }
                     val clampedY = rawY.coerceIn(marginPx, (viewportH - popMaxHeightPx - marginPx).coerceAtLeast(marginPx))
                     clampedX.roundToInt() to clampedY.roundToInt()
                 } else {
@@ -1639,6 +1899,12 @@ fun VirtualGamepadOverlay(
                         gameDisplayName = gameDisplayName,
                         activeAutoProfile = activeAutoProfile,
                         effectivePreset = effectivePreset,
+                        effectiveGenre = effectiveGenre,
+                        autoDetectedGenre = autoDetectedGenre,
+                        isManualGenreOverride = manualGenreOverride != null,
+                        effectiveFingerCount = effectiveFingerCount,
+                        isPerGameFingerOverride = perGameFingerOverride != null,
+                        isScaleAutoClamped = isScaleAutoClamped,
                         nodeOffset = resolveNodeOffsetPx(popNodeId),
                         nodeScaleMult = customButtonScales[popNodeId] ?: 1.0f,
                         nodeOpacity = nodeOpacity(popNodeId),
@@ -1649,11 +1915,41 @@ fun VirtualGamepadOverlay(
                         dpadSplitMode = dpadSplitMode,
                         onSelectPreset = { preset ->
                             vibrate()
+                            releaseAllVirtualInputs()
                             SettingsRepository.updateGamepadLayoutPreset(
                                 preset = preset,
                                 gameKey = normGameKey.ifEmpty { null },
                                 forPortrait = isPortraitViewport
                             )
+                        },
+                        onSelectGenreOverride = { chosenGenre ->
+                            vibrate()
+                            releaseAllVirtualInputs()
+                            if (normGameKey.isNotEmpty()) {
+                                SettingsRepository.setPerGameGenreOverride(normGameKey, chosenGenre?.name)
+                            }
+                        },
+                        onSelectFingerCount = { chosenFingers, applyToGameOnly ->
+                            vibrate()
+                            releaseAllVirtualInputs()
+                            if (applyToGameOnly && normGameKey.isNotEmpty()) {
+                                SettingsRepository.setPerGameFingerCount(normGameKey, chosenFingers)
+                            } else {
+                                SettingsRepository.setFingerCountForGenre(effectiveGenre.name, chosenFingers)
+                                if (normGameKey.isNotEmpty() && perGameFingerOverride != null) {
+                                    SettingsRepository.setPerGameFingerCount(normGameKey, null)
+                                }
+                            }
+                        },
+                        onToggleFingerScope = { useGameOnly ->
+                            vibrate()
+                            if (normGameKey.isNotEmpty()) {
+                                if (useGameOnly) {
+                                    SettingsRepository.setPerGameFingerCount(normGameKey, effectiveFingerCount)
+                                } else {
+                                    SettingsRepository.setPerGameFingerCount(normGameKey, null)
+                                }
+                            }
                         },
                         onScaleChange = { setButtonScale(popNodeId, it) },
                         onOpacityChange = { setButtonOpacity(popNodeId, it) },

@@ -35,10 +35,17 @@ enum class AutoLayoutSource {
 
 enum class DetectedGameGenre {
     FPS,
+    ACTION_ADVENTURE,
+    NARRATIVE,
     RACING,
     FIGHTING,
     SPORTS,
-    RPG_STRATEGY,
+    RPG,
+    STRATEGY,
+    SIMULATION,
+    PLATFORMER,
+    SURVIVAL,
+    HORROR_STEALTH,
     STANDARD
 }
 
@@ -47,6 +54,7 @@ data class ResolvedAutoGamepadProfile(
     val source: AutoLayoutSource,
     val genre: DetectedGameGenre,
     val basePreset: GamepadLayoutPreset,
+    val fingerCount: GamepadFingerCount = GamepadFingerCount.TWO,
     val matchedTitle: String = "",
     val author: String = "",
     val schemaVersion: Int = 2,
@@ -311,16 +319,39 @@ object SmartGamepadLayoutCatalog {
         }
     }
 
+    fun defaultFingerCountFor(genre: DetectedGameGenre): GamepadFingerCount {
+        return GamepadGenreFingerProfiles.defaultFingerCountFor(genre)
+    }
+
+    fun parseGenreCode(raw: String?): DetectedGameGenre {
+        return GamepadGenreFingerProfiles.parseGenreCode(raw)
+    }
+
     fun resolveAutoProfile(
         gameKey: String?,
         gameDisplayName: String?,
-        gameUrl: String?
+        gameUrl: String?,
+        genreOverride: DetectedGameGenre? = null,
+        fingerCount: GamepadFingerCount? = null
     ): ResolvedAutoGamepadProfile? {
         val normKey = SettingsRepository.normalizeGameLayoutKey(gameKey)
         val productId = GameLibraryRepository.extractProductId(gameUrl).uppercase(Locale.ROOT)
         val normTitle = SettingsRepository.normalizeGameLayoutKey(gameDisplayName)
-        if (normKey.isEmpty() && productId.isEmpty() && normTitle.isEmpty()) return null
+        if (genreOverride == null && normKey.isEmpty() && productId.isEmpty() && normTitle.isEmpty()) return null
 
+        // 1. Nếu người dùng tự chọn thể loại riêng cho game này -> ưu tiên tuyệt đối
+        if (genreOverride != null) {
+            val resolvedFingers = fingerCount ?: defaultFingerCountFor(genreOverride)
+            return buildDefaultGenreProfile(
+                genre = genreOverride,
+                title = gameDisplayName.orEmpty(),
+                fingerCount = resolvedFingers
+            )
+        }
+
+        val detectedGenre = detectGameGenre(normKey, gameDisplayName, gameUrl)
+
+        // 2. Tra cứu hồ sơ cộng đồng / AI từ máy chủ sever-ravno (tương thích ngược)
         val lookup = remoteLookupByKey
         if (lookup.isNotEmpty()) {
             val candidates = buildList {
@@ -329,12 +360,42 @@ object SmartGamepadLayoutCatalog {
                 if (normTitle.isNotEmpty()) add(normTitle)
             }
             for (cand in candidates) {
-                lookup[cand]?.let { return it }
+                val remote = lookup[cand] ?: continue
+                val effectiveGenre = if (remote.genre == DetectedGameGenre.STANDARD && detectedGenre != DetectedGameGenre.STANDARD) {
+                    detectedGenre
+                } else {
+                    remote.genre
+                }
+                val resolvedFingers = fingerCount ?: defaultFingerCountFor(effectiveGenre)
+                return if (remote.source == AutoLayoutSource.GENRE_AUTO) {
+                    buildDefaultGenreProfile(
+                        genre = effectiveGenre,
+                        title = remote.matchedTitle.ifBlank { gameDisplayName.orEmpty() },
+                        fingerCount = resolvedFingers
+                    )
+                } else {
+                    // Giữ tinh chỉnh cộng đồng/AI nhưng không ẩn nút và áp ma trận số ngón người dùng chọn
+                    val baseRemote = remote.copy(
+                        genre = effectiveGenre,
+                        fingerCount = resolvedFingers,
+                        hiddenButtons = emptySet()
+                    )
+                    if (fingerCount != null) {
+                        GamepadGenreFingerProfiles.applyFingerCountToProfile(baseRemote, resolvedFingers)
+                            .copy(fingerCount = resolvedFingers)
+                    } else {
+                        baseRemote
+                    }
+                }
             }
         }
 
-        val genre = detectGameGenre(normKey, gameDisplayName, gameUrl)
-        return buildDefaultGenreProfile(genre, gameDisplayName.orEmpty())
+        val resolvedFingers = fingerCount ?: defaultFingerCountFor(detectedGenre)
+        return buildDefaultGenreProfile(
+            genre = detectedGenre,
+            title = gameDisplayName.orEmpty(),
+            fingerCount = resolvedFingers
+        )
     }
 
     fun detectGameGenre(
@@ -342,373 +403,39 @@ object SmartGamepadLayoutCatalog {
         gameDisplayName: String?,
         gameUrl: String?
     ): DetectedGameGenre {
-        val combined = buildString {
-            append(normKey.lowercase(Locale.ROOT))
-            append(' ')
-            append(gameDisplayName.orEmpty().lowercase(Locale.ROOT))
-            append(' ')
-            append(gameUrl.orEmpty().lowercase(Locale.ROOT))
-        }
-
-        // 1. Tín hiệu từ khóa rõ ràng cho Đua xe / Thể thao / Đối kháng / Bắn súng / Nhập vai-Chiến thuật
-        if (matchesAny(combined, RACING_KEYWORDS)) return DetectedGameGenre.RACING
-        if (matchesAny(combined, FIGHTING_KEYWORDS)) return DetectedGameGenre.FIGHTING
-        if (matchesAny(combined, SPORTS_KEYWORDS)) return DetectedGameGenre.SPORTS
-        if (matchesAny(combined, FPS_KEYWORDS)) return DetectedGameGenre.FPS
-        if (matchesAny(combined, RPG_STRATEGY_KEYWORDS)) return DetectedGameGenre.RPG_STRATEGY
-
-        // 2. Tra thể loại chính thức từ danh mục Xbox đã lưu đệm trong máy
-        val matchedBookmark = runCatching {
-            GameLibraryRepository.findGameForLaunch(gameUrl, gameDisplayName)
-        }.getOrNull()
-        if (matchedBookmark != null) {
-            val catCombined = "${matchedBookmark.category} ${matchedBookmark.categoryEn}".lowercase(Locale.ROOT)
-            if (catCombined.contains("racing") || catCombined.contains("đua xe")) return DetectedGameGenre.RACING
-            if (catCombined.contains("sport") || catCombined.contains("thể thao")) return DetectedGameGenre.SPORTS
-            if (GameLibraryRepository.matchesOfficialGenre(matchedBookmark, "FIGHTING")) return DetectedGameGenre.FIGHTING
-            if (GameLibraryRepository.matchesOfficialGenre(matchedBookmark, "SHOOTER")) return DetectedGameGenre.FPS
-            if (GameLibraryRepository.matchesOfficialGenre(matchedBookmark, "STRATEGY") ||
-                GameLibraryRepository.matchesOfficialGenre(matchedBookmark, "RPG") ||
-                GameLibraryRepository.matchesOfficialGenre(matchedBookmark, "SIMULATION")
-            ) {
-                return DetectedGameGenre.RPG_STRATEGY
-            }
-        }
-
-        return DetectedGameGenre.STANDARD
+        return GamepadGenreFingerProfiles.detectGenre(normKey, gameDisplayName, gameUrl)
     }
 
     fun buildProfileForPreset(
         preset: GamepadLayoutPreset,
-        title: String = ""
+        title: String = "",
+        fingerCount: GamepadFingerCount? = null
     ): ResolvedAutoGamepadProfile {
         val genre = when (preset) {
             GamepadLayoutPreset.FPS_PRO -> DetectedGameGenre.FPS
             GamepadLayoutPreset.RACING -> DetectedGameGenre.RACING
             GamepadLayoutPreset.FIGHTING -> DetectedGameGenre.FIGHTING
             GamepadLayoutPreset.SPORTS -> DetectedGameGenre.SPORTS
-            GamepadLayoutPreset.COMPACT -> DetectedGameGenre.RPG_STRATEGY
+            GamepadLayoutPreset.COMPACT -> DetectedGameGenre.RPG
             GamepadLayoutPreset.STANDARD -> DetectedGameGenre.STANDARD
         }
-        return buildDefaultGenreProfile(genre, title)
+        return buildDefaultGenreProfile(
+            genre = genre,
+            title = title,
+            fingerCount = fingerCount ?: defaultFingerCountFor(genre)
+        )
     }
 
-    /**
-     * Bố cục công thái học chuẩn Xbox Cloud Gaming TAK & game di động cho từng thể loại:
-     * - Tách cụm A/B/X/Y theo vòng cung ngón cái hoặc lưới 6 nút Arcade để giữa màn hình trống thoáng.
-     * - Dời vị trí thật (tỉ lệ màn hình 0..1) của Ga/Phanh/Bắn/Ngắm/D-Pad/Cần phụ.
-     * - Ẩn nút phụ ít dùng (không bao giờ ẩn Menu/View/Guide/Cần trái).
-     */
     fun buildDefaultGenreProfile(
         genre: DetectedGameGenre,
-        title: String = ""
+        title: String = "",
+        fingerCount: GamepadFingerCount = defaultFingerCountFor(genre)
     ): ResolvedAutoGamepadProfile {
-        return when (genre) {
-            DetectedGameGenre.FPS -> ResolvedAutoGamepadProfile(
-                source = AutoLayoutSource.GENRE_AUTO,
-                genre = DetectedGameGenre.FPS,
-                basePreset = GamepadLayoutPreset.FPS_PRO,
-                matchedTitle = title,
-                schemaVersion = 2,
-                offsets = mapOf(
-                    // Hai cò Ngắm (LT) & Bắn (RT) thuận ngón trỏ (claw 3-4 ngón)
-                    "btn_lt" to (0.01f to 0.15f),
-                    "btn_rt" to (-0.01f to 0.15f),
-                    "btn_lb" to (0.03f to 0.06f),
-                    "btn_rb" to (-0.04f to 0.06f),
-                    // Mở rộng vùng xoay tâm ngắm (R) thoáng không bị đè
-                    "right_stick" to (-0.02f to -0.05f),
-                    "dpad" to (-0.02f to 0.04f),
-                    // Tách A/B/X/Y thành vòng cung dọc mép phải quanh Cần ngắm
-                    "btn_a" to (0.03f to -0.05f),
-                    "btn_b" to (-0.02f to -0.10f),
-                    "btn_x" to (0.06f to -0.26f),
-                    "btn_y" to (-0.08f to -0.22f),
-                    // Nút tổ hợp Ngắm+Bắn gọn ngay trên Cần phải cho người chơi 2 ngón
-                    "custom_1" to (0.22f to 0.02f)
-                ),
-                portraitOffsets = mapOf(
-                    "btn_lt" to (0.01f to 0.10f),
-                    "btn_rt" to (-0.01f to 0.10f),
-                    "right_stick" to (-0.03f to -0.04f),
-                    "btn_a" to (0.02f to -0.03f),
-                    "btn_b" to (-0.02f to -0.08f),
-                    "btn_x" to (0.04f to -0.16f),
-                    "btn_y" to (-0.06f to -0.14f),
-                    "custom_1" to (0.20f to 0.06f)
-                ),
-                scales = mapOf(
-                    "btn_lt" to 1.28f,
-                    "btn_rt" to 1.34f,
-                    "right_stick" to 1.18f,
-                    "left_stick" to 1.12f,
-                    "dpad" to 0.78f,
-                    "btn_a" to 1.10f,
-                    "btn_b" to 1.04f,
-                    "btn_x" to 1.00f,
-                    "btn_y" to 0.94f,
-                    "btn_lb" to 0.94f,
-                    "btn_rb" to 0.94f,
-                    "btn_r3" to 1.08f,
-                    "custom_1" to 0.96f
-                ),
-                opacities = mapOf(
-                    "dpad" to 0.62f,
-                    "btn_view" to 0.72f,
-                    "btn_menu" to 0.72f
-                ),
-                hiddenButtons = setOf("btn_l3"),
-                abxySplit = true,
-                behaviors = mapOf(
-                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.18f, heightScale = 1.16f),
-                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.20f, heightScale = 1.20f)
-                ),
-                customButtons = listOf(
-                    CustomGamepadButtonDef(
-                        id = "custom_1",
-                        isRound = false,
-                        targetButtons = setOf(6, 7) // LT + RT Ngắm & Bắn nhanh
-                    )
-                )
-            )
-
-            DetectedGameGenre.RACING -> ResolvedAutoGamepadProfile(
-                source = AutoLayoutSource.GENRE_AUTO,
-                genre = DetectedGameGenre.RACING,
-                basePreset = GamepadLayoutPreset.RACING,
-                matchedTitle = title,
-                schemaVersion = 2,
-                offsets = mapOf(
-                    // Trái: Cần lái to ở dưới-trái, Phanh (LT) dạng bàn đạp ngay phía trên mép trái
-                    "btn_lt" to (0.01f to 0.34f),
-                    "btn_lb" to (-0.09f to 0.00f),
-                    "dpad" to (-0.07f to -0.60f),
-                    // Phải: Ga (RT) bàn đạp dọc lớn tại góc dưới-phải đúng điểm nghỉ ngón cái
-                    "btn_rt" to (0.00f to 0.69f),
-                    "btn_rb" to (0.09f to 0.00f),
-                    // Tách A/B/X/Y hình quạt ôm quanh chân ga (Nitro, Phanh tay, Sang số, Góc nhìn)
-                    "btn_a" to (-0.12f to -0.06f),
-                    "btn_b" to (-0.14f to -0.14f),
-                    "btn_x" to (0.03f to -0.32f),
-                    "btn_y" to (0.04f to -0.36f),
-                    // Giữ cần phải xoay camera nhưng thu nhỏ và dời gọn lên góc trên-phải
-                    "right_stick" to (-0.02f to -0.58f)
-                ),
-                portraitOffsets = mapOf(
-                    "btn_lt" to (0.01f to 0.24f),
-                    "btn_rt" to (0.00f to 0.56f),
-                    "btn_a" to (-0.14f to -0.04f),
-                    "btn_b" to (-0.16f to -0.11f),
-                    "btn_x" to (0.02f to -0.22f),
-                    "btn_y" to (0.02f to -0.24f),
-                    "dpad" to (-0.06f to -0.38f),
-                    "right_stick" to (-0.03f to -0.38f)
-                ),
-                scales = mapOf(
-                    "btn_lt" to 1.28f,
-                    "btn_rt" to 1.38f,
-                    "left_stick" to 1.22f,
-                    "right_stick" to 0.66f,
-                    "btn_a" to 1.16f,
-                    "btn_b" to 1.10f,
-                    "btn_x" to 0.98f,
-                    "btn_y" to 0.90f,
-                    "dpad" to 0.72f,
-                    "btn_lb" to 0.84f,
-                    "btn_rb" to 0.84f
-                ),
-                opacities = mapOf(
-                    "right_stick" to 0.55f,
-                    "dpad" to 0.55f,
-                    "btn_lb" to 0.68f,
-                    "btn_rb" to 0.68f,
-                    "btn_y" to 0.78f
-                ),
-                hiddenButtons = setOf("btn_l3", "btn_r3"),
-                abxySplit = true,
-                behaviors = mapOf(
-                    "btn_lt" to GamepadButtonBehavior(
-                        analogSwipe = true,
-                        widthScale = 1.12f,
-                        heightScale = 1.38f
-                    ),
-                    "btn_rt" to GamepadButtonBehavior(
-                        analogSwipe = true,
-                        widthScale = 1.15f,
-                        heightScale = 1.48f
-                    )
-                ),
-                analogSwipeTriggers = true
-            )
-
-            DetectedGameGenre.FIGHTING -> ResolvedAutoGamepadProfile(
-                source = AutoLayoutSource.GENRE_AUTO,
-                genre = DetectedGameGenre.FIGHTING,
-                basePreset = GamepadLayoutPreset.FIGHTING,
-                matchedTitle = title,
-                schemaVersion = 2,
-                offsets = mapOf(
-                    // Trái: D-Pad phóng to dời ra góc dưới-trái làm điều hướng chính; Cần trái thu gọn dời lên trên
-                    "dpad" to (-0.14f to -0.04f),
-                    "left_stick" to (0.02f to -0.50f),
-                    // Phải: Lưới 6 nút máy thùng Arcade (Hàng trên: X-Y-RB, Hàng dưới: A-B-RT)
-                    "btn_x" to (-0.11f to -0.14f),
-                    "btn_y" to (-0.07f to -0.02f),
-                    "btn_rb" to (0.09f to 0.55f),
-                    "btn_a" to (-0.17f to -0.06f),
-                    "btn_b" to (-0.13f to 0.06f),
-                    "btn_rt" to (0.00f to 0.75f),
-                    // 1 nút tổ hợp Tuyệt chiêu / Vật (X+Y) gọn ngay trên lưới 6 nút
-                    "custom_1" to (0.37f to -0.06f)
-                ),
-                portraitOffsets = mapOf(
-                    "dpad" to (-0.12f to -0.02f),
-                    "left_stick" to (0.02f to -0.34f),
-                    "btn_x" to (-0.12f to -0.10f),
-                    "btn_y" to (-0.06f to -0.02f),
-                    "btn_rb" to (0.08f to 0.44f),
-                    "btn_a" to (-0.16f to -0.04f),
-                    "btn_b" to (-0.12f to 0.04f),
-                    "btn_rt" to (0.00f to 0.62f),
-                    "custom_1" to (0.32f to -0.02f)
-                ),
-                scales = mapOf(
-                    "dpad" to 1.34f,
-                    "btn_x" to 1.16f,
-                    "btn_y" to 1.16f,
-                    "btn_a" to 1.16f,
-                    "btn_b" to 1.16f,
-                    "btn_rb" to 1.14f,
-                    "btn_rt" to 1.14f,
-                    "left_stick" to 0.68f,
-                    "btn_lt" to 0.86f,
-                    "btn_lb" to 0.86f,
-                    "custom_1" to 1.00f
-                ),
-                opacities = mapOf(
-                    "left_stick" to 0.52f,
-                    "btn_lt" to 0.68f,
-                    "btn_lb" to 0.68f
-                ),
-                hiddenButtons = setOf("btn_l3", "btn_r3", "right_stick"),
-                abxySplit = true,
-                behaviors = mapOf(
-                    "btn_rb" to GamepadButtonBehavior(widthScale = 0.92f, heightScale = 1.15f),
-                    "btn_rt" to GamepadButtonBehavior(widthScale = 0.92f, heightScale = 1.15f)
-                ),
-                customButtons = listOf(
-                    CustomGamepadButtonDef(
-                        id = "custom_1",
-                        isRound = false,
-                        targetButtons = setOf(2, 3) // X + Y tổ hợp đòn đặc biệt
-                    )
-                )
-            )
-
-            DetectedGameGenre.SPORTS -> ResolvedAutoGamepadProfile(
-                source = AutoLayoutSource.GENRE_AUTO,
-                genre = DetectedGameGenre.SPORTS,
-                basePreset = GamepadLayoutPreset.SPORTS,
-                matchedTitle = title,
-                schemaVersion = 2,
-                offsets = mapOf(
-                    // Trái: Cần trái mượt rê bóng, LT che chắn bên trên, D-Pad chiến thuật dời gọn lên góc trên
-                    "btn_lt" to (0.01f to 0.20f),
-                    "btn_lb" to (-0.09f to 0.00f),
-                    "dpad" to (-0.07f to -0.60f),
-                    // Phải: Chạy nước rút (RT) góc dưới-phải + cụm chuyền/sút A/B/X/Y tách hình quạt EA FC Mobile
-                    "btn_rt" to (0.00f to 0.69f),
-                    "btn_rb" to (0.09f to 0.00f),
-                    "btn_a" to (-0.11f to -0.04f),
-                    "btn_b" to (-0.14f to -0.14f),
-                    "btn_x" to (0.05f to -0.32f),
-                    "btn_y" to (0.04f to -0.38f),
-                    "right_stick" to (-0.06f to -0.14f)
-                ),
-                portraitOffsets = mapOf(
-                    "btn_lt" to (0.01f to 0.14f),
-                    "btn_rt" to (0.00f to 0.56f),
-                    "btn_a" to (-0.13f to -0.03f),
-                    "btn_b" to (-0.15f to -0.10f),
-                    "btn_x" to (0.04f to -0.20f),
-                    "btn_y" to (0.03f to -0.24f),
-                    "dpad" to (-0.06f to -0.38f),
-                    "right_stick" to (-0.05f to -0.10f)
-                ),
-                scales = mapOf(
-                    "left_stick" to 1.18f,
-                    "btn_rt" to 1.28f,
-                    "btn_lt" to 1.12f,
-                    "btn_a" to 1.16f,
-                    "btn_b" to 1.16f,
-                    "btn_x" to 1.04f,
-                    "btn_y" to 1.00f,
-                    "btn_rb" to 0.94f,
-                    "btn_lb" to 0.94f,
-                    "dpad" to 0.74f,
-                    "right_stick" to 0.82f
-                ),
-                opacities = mapOf(
-                    "dpad" to 0.56f,
-                    "right_stick" to 0.72f
-                ),
-                hiddenButtons = setOf("btn_l3", "btn_r3"),
-                abxySplit = true,
-                behaviors = mapOf(
-                    "btn_rt" to GamepadButtonBehavior(widthScale = 1.08f, heightScale = 1.32f),
-                    "btn_lt" to GamepadButtonBehavior(widthScale = 1.10f)
-                )
-            )
-
-            DetectedGameGenre.RPG_STRATEGY -> ResolvedAutoGamepadProfile(
-                source = AutoLayoutSource.GENRE_AUTO,
-                genre = DetectedGameGenre.RPG_STRATEGY,
-                basePreset = GamepadLayoutPreset.COMPACT,
-                matchedTitle = title,
-                schemaVersion = 2,
-                offsets = mapOf(
-                    "left_stick" to (-0.03f to 0.05f),
-                    "abxy" to (0.03f to 0.05f),
-                    "right_stick" to (0.03f to 0.04f),
-                    "dpad" to (-0.03f to 0.04f),
-                    "btn_view" to (-0.03f to 0.02f),
-                    "btn_menu" to (0.03f to 0.02f)
-                ),
-                portraitOffsets = mapOf(
-                    "left_stick" to (-0.02f to 0.03f),
-                    "abxy" to (0.02f to 0.03f),
-                    "btn_view" to (-0.02f to 0.02f),
-                    "btn_menu" to (0.02f to 0.02f)
-                ),
-                scales = mapOf(
-                    "left_stick" to 0.86f,
-                    "right_stick" to 0.82f,
-                    "abxy" to 0.88f,
-                    "dpad" to 0.92f,
-                    "btn_lt" to 0.84f,
-                    "btn_rt" to 0.84f,
-                    "btn_lb" to 0.88f,
-                    "btn_rb" to 0.88f,
-                    "btn_view" to 1.04f,
-                    "btn_menu" to 1.04f
-                ),
-                opacities = mapOf(
-                    "btn_lt" to 0.68f,
-                    "btn_rt" to 0.68f,
-                    "right_stick" to 0.70f,
-                    "dpad" to 0.74f
-                ),
-                hiddenButtons = setOf("btn_l3", "btn_r3")
-            )
-
-            DetectedGameGenre.STANDARD -> ResolvedAutoGamepadProfile(
-                source = AutoLayoutSource.GENRE_AUTO,
-                genre = DetectedGameGenre.STANDARD,
-                basePreset = GamepadLayoutPreset.STANDARD,
-                matchedTitle = title,
-                schemaVersion = 2
-            )
-        }
+        return GamepadGenreFingerProfiles.buildProfile(
+            genre = genre,
+            fingerCount = fingerCount,
+            title = title
+        ).copy(fingerCount = fingerCount)
     }
 
     internal fun parseCatalogJson(rawJson: String): Map<String, ResolvedAutoGamepadProfile> {
@@ -751,14 +478,7 @@ object SmartGamepadLayoutCatalog {
             else -> AutoLayoutSource.GENRE_AUTO
         }
         val genreRaw = obj.optString("genre", "STANDARD").trim().uppercase(Locale.ROOT)
-        val genre = when (genreRaw) {
-            "FPS", "SHOOTER" -> DetectedGameGenre.FPS
-            "RACING", "DRIVING" -> DetectedGameGenre.RACING
-            "FIGHTING" -> DetectedGameGenre.FIGHTING
-            "SPORTS" -> DetectedGameGenre.SPORTS
-            "RPG", "STRATEGY", "RPG_STRATEGY", "SIMULATION", "COMPACT" -> DetectedGameGenre.RPG_STRATEGY
-            else -> DetectedGameGenre.STANDARD
-        }
+        val genre = GamepadGenreFingerProfiles.parseGenreCode(genreRaw)
         val presetRaw = obj.optString("basePreset", "").trim().uppercase(Locale.ROOT)
         val basePreset = try {
             if (presetRaw.isNotEmpty()) GamepadLayoutPreset.valueOf(presetRaw) else presetForGenre(genre)
@@ -1068,21 +788,8 @@ object SmartGamepadLayoutCatalog {
         return safe
     }
 
-    private fun presetForGenre(genre: DetectedGameGenre): GamepadLayoutPreset = when (genre) {
-        DetectedGameGenre.FPS -> GamepadLayoutPreset.FPS_PRO
-        DetectedGameGenre.RACING -> GamepadLayoutPreset.RACING
-        DetectedGameGenre.FIGHTING -> GamepadLayoutPreset.FIGHTING
-        DetectedGameGenre.SPORTS -> GamepadLayoutPreset.SPORTS
-        DetectedGameGenre.RPG_STRATEGY -> GamepadLayoutPreset.COMPACT
-        DetectedGameGenre.STANDARD -> GamepadLayoutPreset.STANDARD
-    }
-
-    private fun matchesAny(text: String, keywords: List<String>): Boolean {
-        for (kw in keywords) {
-            if (text.contains(kw)) return true
-        }
-        return false
-    }
+    private fun presetForGenre(genre: DetectedGameGenre): GamepadLayoutPreset =
+        GamepadGenreFingerProfiles.presetForGenre(genre)
 
     private fun downloadText(urlStr: String, timeoutMs: Int): String? {
         var conn: HttpURLConnection? = null
@@ -1118,45 +825,4 @@ object SmartGamepadLayoutCatalog {
             }
         }
     }
-
-    private val RACING_KEYWORDS = listOf(
-        "forza", "need_for_speed", "need for speed", "nfs", "dirt", "f1_", "f1 ", "f1-",
-        "grid", "wreckfest", "burnout", "asphalt", "hot_wheels", "hot wheels",
-        "motogp", "snowrunner", "mudrunner", "the_crew", "the crew", "rally", "drift",
-        "racing", "motorsport", "nascar", "gran_turismo", "assetto", "carx"
-    )
-
-    private val FIGHTING_KEYWORDS = listOf(
-        "mortal_kombat", "mortal kombat", "street_fighter", "street fighter", "tekken",
-        "injustice", "killer_instinct", "killer instinct", "guilty_gear", "guilty gear",
-        "fighterz", "soulcalibur", "king_of_fighters", "brawlhalla", "fighting",
-        "boxing", "ufc", "wwe"
-    )
-
-    private val SPORTS_KEYWORDS = listOf(
-        "fifa", "ea_sports_fc", "ea sports fc", "fc_24", "fc_25", "fc_26", "fc 24", "fc 25", "fc 26",
-        "nba_2k", "nba 2k", "madden", "nhl_", "nhl ", "mlb_", "mlb ", "pga_tour", "pga tour",
-        "rocket_league", "rocket league", "efootball", "football", "soccer", "tennis", "golf",
-        "descenders", "riders_republic", "riders republic", "skate", "steep"
-    )
-
-    private val FPS_KEYWORDS = listOf(
-        "fortnite", "halo", "call_of_duty", "call of duty", "warzone", "black_ops", "modern_warfare",
-        "battlefield", "doom", "apex", "overwatch", "rainbow_six", "rainbow six", "sniper",
-        "far_cry", "far cry", "gears", "destiny", "titanfall", "wolfenstein", "borderlands",
-        "pubg", "crysis", "metro", "stalker", "payday", "insurgency", "hell_let_loose",
-        "hell let loose", "valorant", "counter_strike", "shooter", "quake", "atomic_heart",
-        "deathloop", "prey", "dishonored", "high_on_life", "robocop", "the_finals"
-    )
-
-    private val RPG_STRATEGY_KEYWORDS = listOf(
-        "starfield", "skyrim", "oblivion", "persona", "diablo", "octopath", "age_of_empires",
-        "age of empires", "civilization", "cities_skylines", "cities: skylines", "stellaris",
-        "football_manager", "football manager", "baldur", "sea_of_stars", "sea of stars",
-        "final_fantasy", "final fantasy", "metaphor", "expedition_33", "expedition 33",
-        "slay_the_spire", "slay the spire", "vampire_survivors", "balatro", "stardew",
-        "dragon_age", "dragon age", "mass_effect", "mass effect", "witcher", "fallout",
-        "pillars_of_eternity", "wasteland", "xcom", "frostpunk", "crusader_kings", "manor_lords",
-        "chained_echoes", "pentiment", "citizen_sleeper", "monster_train"
-    )
 }

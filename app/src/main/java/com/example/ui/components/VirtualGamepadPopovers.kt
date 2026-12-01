@@ -45,6 +45,7 @@ import com.example.data.AppConfig
 import com.example.data.AutoLayoutSource
 import com.example.data.DetectedGameGenre
 import com.example.data.GamepadButtonPressMode
+import com.example.data.GamepadFingerCount
 import com.example.data.GamepadHapticLevel
 import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
@@ -66,12 +67,19 @@ private fun localizedPresetShortLabel(preset: GamepadLayoutPreset): String = whe
 }
 
 @Composable
-private fun localizedGenreShortLabel(genre: DetectedGameGenre): String = when (genre) {
+internal fun localizedGenreShortLabel(genre: DetectedGameGenre): String = when (genre) {
     DetectedGameGenre.FPS -> stringResource(R.string.gamepad_preset_fps)
+    DetectedGameGenre.ACTION_ADVENTURE -> stringResource(R.string.gamepad_genre_action_adventure)
+    DetectedGameGenre.NARRATIVE -> stringResource(R.string.gamepad_genre_narrative)
     DetectedGameGenre.RACING -> stringResource(R.string.gamepad_preset_racing)
     DetectedGameGenre.FIGHTING -> stringResource(R.string.gamepad_preset_fighting)
     DetectedGameGenre.SPORTS -> stringResource(R.string.gamepad_preset_sports)
-    DetectedGameGenre.RPG_STRATEGY -> stringResource(R.string.gamepad_genre_rpg_strategy)
+    DetectedGameGenre.RPG -> stringResource(R.string.gamepad_genre_rpg)
+    DetectedGameGenre.STRATEGY -> stringResource(R.string.gamepad_genre_strategy)
+    DetectedGameGenre.SIMULATION -> stringResource(R.string.gamepad_genre_simulation)
+    DetectedGameGenre.PLATFORMER -> stringResource(R.string.gamepad_genre_platformer)
+    DetectedGameGenre.SURVIVAL -> stringResource(R.string.gamepad_genre_survival)
+    DetectedGameGenre.HORROR_STEALTH -> stringResource(R.string.gamepad_genre_horror_stealth)
     DetectedGameGenre.STANDARD -> stringResource(R.string.gamepad_preset_standard)
 }
 
@@ -93,6 +101,12 @@ internal fun GamepadNodePopover(
     gameDisplayName: String?,
     activeAutoProfile: ResolvedAutoGamepadProfile? = null,
     effectivePreset: GamepadLayoutPreset = config.gamepadLayoutPreset,
+    effectiveGenre: DetectedGameGenre = DetectedGameGenre.STANDARD,
+    autoDetectedGenre: DetectedGameGenre = DetectedGameGenre.STANDARD,
+    isManualGenreOverride: Boolean = false,
+    effectiveFingerCount: GamepadFingerCount = GamepadFingerCount.TWO,
+    isPerGameFingerOverride: Boolean = false,
+    isScaleAutoClamped: Boolean = false,
     nodeOffset: Pair<Float, Float>,
     nodeScaleMult: Float,
     nodeOpacity: Float,
@@ -102,6 +116,9 @@ internal fun GamepadNodePopover(
     abxySplitMode: Boolean,
     dpadSplitMode: Boolean,
     onSelectPreset: (GamepadLayoutPreset) -> Unit = { SettingsRepository.updateGamepadLayoutPreset(it) },
+    onSelectGenreOverride: (DetectedGameGenre?) -> Unit = {},
+    onSelectFingerCount: (GamepadFingerCount, Boolean) -> Unit = { _, _ -> },
+    onToggleFingerScope: (Boolean) -> Unit = {},
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onHapticChange: (GamepadHapticLevel) -> Unit,
@@ -192,7 +209,7 @@ internal fun GamepadNodePopover(
 
     Surface(
         modifier = modifier
-            .widthIn(min = 236.dp, max = 320.dp)
+            .widthIn(min = 236.dp, max = 356.dp)
             .testTag(if (nodeId == "all") "virtual_gamepad_tuner_panel" else "virtual_gamepad_node_popover"),
         shape = RoundedCornerShape(16.dp),
         color = PopupColors.Surface,
@@ -247,8 +264,17 @@ internal fun GamepadNodePopover(
                         hasPerGameCustomLayout = hasPerGameCustomLayout,
                         gameDisplayName = gameDisplayName,
                         activeAutoProfile = activeAutoProfile,
+                        effectiveGenre = effectiveGenre,
+                        autoDetectedGenre = autoDetectedGenre,
+                        isManualGenreOverride = isManualGenreOverride,
+                        effectiveFingerCount = effectiveFingerCount,
+                        isPerGameFingerOverride = isPerGameFingerOverride,
+                        isScaleAutoClamped = isScaleAutoClamped,
                         showMoreOptions = showMoreOptions,
                         onSelectPreset = onSelectPreset,
+                        onSelectGenreOverride = onSelectGenreOverride,
+                        onSelectFingerCount = onSelectFingerCount,
+                        onToggleFingerScope = onToggleFingerScope,
                         onEnterEditMode = onEnterEditMode,
                         onUseGlobalLayout = onUseGlobalLayout,
                         onRequestResetToAuto = { showResetToAutoConfirm = true },
@@ -356,6 +382,7 @@ internal fun GamepadNodePopover(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GlobalPopoverBody(
     config: AppConfig,
@@ -365,14 +392,25 @@ private fun GlobalPopoverBody(
     hasPerGameCustomLayout: Boolean,
     gameDisplayName: String?,
     activeAutoProfile: ResolvedAutoGamepadProfile?,
+    effectiveGenre: DetectedGameGenre,
+    autoDetectedGenre: DetectedGameGenre,
+    isManualGenreOverride: Boolean,
+    effectiveFingerCount: GamepadFingerCount,
+    isPerGameFingerOverride: Boolean,
+    isScaleAutoClamped: Boolean,
     showMoreOptions: Boolean,
     onSelectPreset: (GamepadLayoutPreset) -> Unit,
+    onSelectGenreOverride: (DetectedGameGenre?) -> Unit,
+    onSelectFingerCount: (GamepadFingerCount, Boolean) -> Unit,
+    onToggleFingerScope: (Boolean) -> Unit,
     onEnterEditMode: () -> Unit,
     onUseGlobalLayout: () -> Unit,
     onRequestResetToAuto: () -> Unit,
     onShowAll: () -> Unit,
     onRequestResetAll: () -> Unit
 ) {
+    var showGenrePicker by remember { mutableStateOf(false) }
+
     // Các mục hay dùng luôn hiển thị ngay
     HudSectionLabel(text = stringResource(R.string.gamepad_layout_mode_title))
     HudSegmentedControl(
@@ -399,29 +437,27 @@ private fun GlobalPopoverBody(
         fontSize = 10.5.sp
     )
 
+    val genreName = localizedGenreShortLabel(effectiveGenre)
+
     when (config.gamepadLayoutMode) {
         GamepadLayoutMode.AUTO_BY_GAME -> {
             if (hasActiveGameKey || activeAutoProfile != null) {
-                val genreName = activeAutoProfile?.let { localizedGenreShortLabel(it.genre) }
-                    ?: localizedPresetShortLabel(config.gamepadLayoutPreset)
-                val badgeText = when (activeAutoProfile?.source) {
-                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> stringResource(
+                val badgeText = when {
+                    isManualGenreOverride -> stringResource(R.string.gamepad_genre_manual_badge, genreName)
+                    activeAutoProfile?.source == AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> stringResource(
                         R.string.gamepad_auto_badge_community,
                         activeAutoProfile.author.ifBlank { genreName }
                     )
-                    AutoLayoutSource.AI_GITHUB -> stringResource(
+                    activeAutoProfile?.source == AutoLayoutSource.AI_GITHUB -> stringResource(
                         R.string.gamepad_auto_badge_ai,
                         genreName
                     )
-                    AutoLayoutSource.GENRE_AUTO, null -> stringResource(
-                        R.string.gamepad_auto_badge_genre,
-                        genreName
-                    )
+                    else -> stringResource(R.string.gamepad_auto_badge_genre, genreName)
                 }
-                val badgeColor = when (activeAutoProfile?.source) {
-                    AutoLayoutSource.COMMUNITY_BETTER_XCLOUD -> PopupColors.Accent
-                    AutoLayoutSource.AI_GITHUB -> PopupColors.Cyan
-                    AutoLayoutSource.GENRE_AUTO, null -> PopupColors.Accent
+                val badgeColor = when {
+                    isManualGenreOverride -> PopupColors.Cyan
+                    activeAutoProfile?.source == AutoLayoutSource.AI_GITHUB -> PopupColors.Cyan
+                    else -> PopupColors.Accent
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -431,28 +467,137 @@ private fun GlobalPopoverBody(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = gameDisplayName?.takeIf { it.isNotBlank() }
-                                ?: activeAutoProfile?.matchedTitle?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.gamepad_current_game_fallback),
-                            color = PopupColors.Text,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = badgeText,
-                            color = badgeColor,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("tuner_auto_layout_source_label")
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = gameDisplayName?.takeIf { it.isNotBlank() }
+                                        ?: activeAutoProfile?.matchedTitle?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(R.string.gamepad_current_game_fallback),
+                                    color = PopupColors.Text,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = badgeText,
+                                    color = badgeColor,
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("tuner_auto_layout_source_label")
+                                )
+                            }
+                            if (hasActiveGameKey) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                val changeLabel = stringResource(R.string.gamepad_genre_change_btn)
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (showGenrePicker) PopupColors.Selected else PopupColors.Surface)
+                                        .border(
+                                            1.dp,
+                                            if (showGenrePicker) PopupColors.Accent else PopupColors.Line,
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable(role = Role.Button) { showGenrePicker = !showGenrePicker }
+                                        .semantics { contentDescription = changeLabel }
+                                        .testTag("tuner_change_genre_btn")
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = changeLabel,
+                                        color = if (showGenrePicker) PopupColors.Accent else PopupColors.Text,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showGenrePicker && hasActiveGameKey) {
+                            val autoName = localizedGenreShortLabel(autoDetectedGenre)
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                // Tùy chọn quay lại tự nhận diện
+                                val autoSelected = !isManualGenreOverride
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (autoSelected) PopupColors.Selected else PopupColors.Surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (autoSelected) PopupColors.Cyan else PopupColors.Line
+                                    ),
+                                    modifier = Modifier
+                                        .clickable(role = Role.Button) {
+                                            onSelectGenreOverride(null)
+                                            showGenrePicker = false
+                                        }
+                                        .testTag("tuner_genre_chip_auto"),
+                                    shadowElevation = 0.dp
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.gamepad_genre_auto_option, autoName),
+                                        color = if (autoSelected) PopupColors.Cyan else PopupColors.Muted,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                }
+
+                                DetectedGameGenre.entries.forEach { g ->
+                                    val selected = isManualGenreOverride && effectiveGenre == g
+                                    val gLabel = localizedGenreShortLabel(g)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (selected) PopupColors.Selected else PopupColors.Surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) PopupColors.Accent else PopupColors.Line
+                                        ),
+                                        modifier = Modifier
+                                            .clickable(role = Role.Button) {
+                                                onSelectGenreOverride(g)
+                                                showGenrePicker = false
+                                            }
+                                            .testTag("tuner_genre_chip_${g.name.lowercase()}"),
+                                        shadowElevation = 0.dp
+                                    ) {
+                                        Text(
+                                            text = gLabel,
+                                            color = if (selected) PopupColors.Accent else PopupColors.Text,
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (hasPerGameCustomLayout) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -529,6 +674,37 @@ private fun GlobalPopoverBody(
         GamepadLayoutMode.GLOBAL -> Unit
     }
 
+    // Chọn nhanh số ngón chơi (2 / 3 / 4 / 5 ngón) + phạm vi nhớ (theo thể loại / riêng game này)
+    HudSectionLabel(text = stringResource(R.string.gamepad_fingers_title))
+    val fingerOptions = GamepadFingerCount.entries
+    HudSegmentedControl(
+        options = fingerOptions.map { stringResource(R.string.gamepad_fingers_option, it.fingers) },
+        selectedIndex = fingerOptions.indexOf(effectiveFingerCount).coerceAtLeast(0),
+        onSelect = { idx ->
+            fingerOptions.getOrNull(idx)?.let { chosen ->
+                onSelectFingerCount(chosen, isPerGameFingerOverride && hasActiveGameKey)
+            }
+        },
+        bgColor = PopupColors.Surface2,
+        minButtonHeight = 32.dp,
+        fontSize = 10.5.sp
+    )
+    if (hasActiveGameKey) {
+        HudSegmentedControl(
+            options = listOf(
+                stringResource(R.string.gamepad_fingers_scope_genre, genreName),
+                stringResource(R.string.gamepad_fingers_scope_game)
+            ),
+            selectedIndex = if (isPerGameFingerOverride) 1 else 0,
+            onSelect = { idx ->
+                onToggleFingerScope(idx == 1)
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 28.dp,
+            fontSize = 9.8.sp
+        )
+    }
+
     HudSliderRow(
         label = stringResource(R.string.vpad_pop_size),
         valueText = "${(config.gamepadScale * 100).roundToInt()}%",
@@ -537,6 +713,19 @@ private fun GlobalPopoverBody(
         onValueChange = { SettingsRepository.updateGamepadScale(it) },
         bgColor = PopupColors.Surface2
     )
+    if (isScaleAutoClamped) {
+        Text(
+            text = stringResource(R.string.gamepad_scale_auto_fit_note),
+            color = PopupColors.Cyan,
+            fontFamily = SpaceGroteskFontFamily,
+            fontSize = 10.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .testTag("tuner_scale_auto_fit_note")
+        )
+    }
 
     HudSliderRow(
         label = stringResource(R.string.vpad_pop_opacity),
