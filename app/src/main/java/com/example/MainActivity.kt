@@ -187,6 +187,9 @@ class MainActivity : ComponentActivity() {
         VpnManager.onAppForeground()
         if (SettingsRepository.config.value.userAcceptedTerms && !isBrowserScreenActive) {
             com.example.data.UpdateChecker.checkOnAppLaunchIfNeeded(this)
+            com.example.data.TvTransitionVideoCache.syncIfNeededAsync(applicationContext) {
+                isBrowserScreenActive
+            }
         }
     }
 
@@ -237,7 +240,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Volatile
     private var isBrowserScreenActive = false
+
+    internal fun isBrowserOrStreamActive(): Boolean = isBrowserScreenActive
 
     @Volatile
     internal var isTvTransitionOverlayActive: Boolean = false
@@ -548,6 +554,16 @@ fun MainContent(
         if (config.userAcceptedTerms && config.autoCheckUpdatesOnLaunch) {
             kotlinx.coroutines.delay(1_000L)
             com.example.data.UpdateChecker.checkOnAppLaunchIfNeeded(context)
+        }
+    }
+    LaunchedEffect(config.userAcceptedTerms, currentScreen) {
+        if (config.userAcceptedTerms && currentScreen is AppScreen.Dashboard) {
+            kotlinx.coroutines.delay(1_500L)
+            if (!activity.isBrowserOrStreamActive()) {
+                com.example.data.TvTransitionVideoCache.syncIfNeededAsync(context) {
+                    activity.isBrowserOrStreamActive()
+                }
+            }
         }
     }
     val availableUpdate = updateState as? com.example.data.UpdateCheckState.UpdateAvailable

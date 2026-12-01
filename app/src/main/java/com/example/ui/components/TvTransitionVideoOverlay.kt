@@ -43,21 +43,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AppLogger
+import com.example.data.TvTransitionVideoCache
 import kotlinx.coroutines.delay
+import java.io.FileInputStream
 import java.util.concurrent.atomic.AtomicBoolean
-
-private const val TV_TRANSITION_VIDEO_RAW_NAME = "ravno_tv_transition"
-
-@Suppress("DiscouragedApi")
-private fun resolveTvTransitionVideoResId(context: Context): Int =
-    runCatching {
-        context.resources.getIdentifier(TV_TRANSITION_VIDEO_RAW_NAME, "raw", context.packageName)
-    }.getOrDefault(0)
 
 /**
  * Checks whether the TV transition video can and should play:
  * - Skips when system Animator Duration Scale is disabled (0f).
- * - Skips silently if the raw video resource is missing or unreadable.
+ * - Skips silently if no valid cached MP4 file is available locally (never blocks on network).
  */
 fun shouldPlayTvTransitionVideo(context: Context): Boolean {
     val animatorScale = runCatching {
@@ -68,15 +62,12 @@ fun shouldPlayTvTransitionVideo(context: Context): Boolean {
         )
     }.getOrDefault(1f)
     if (animatorScale <= 0f) {
-        AppLogger.detail("UI", "TV transition video skipped: system animator_duration_scale=$animatorScale")
+        AppLogger.detail(TvTransitionVideoCache.LOG_TAG, "result=skip_animator_off http=0 bytes=0")
         return false
     }
-    val videoResId = resolveTvTransitionVideoResId(context)
-    val hasRawResource = videoResId != 0 && runCatching {
-        context.resources.openRawResourceFd(videoResId)?.use { it.length > 0L } == true
-    }.getOrDefault(false)
-    if (!hasRawResource) {
-        AppLogger.warn("UI", "TV transition video skipped: missing raw resource")
+    val cachedFile = TvTransitionVideoCache.getPlayableVideoFile(context)
+    if (cachedFile == null) {
+        AppLogger.detail(TvTransitionVideoCache.LOG_TAG, "result=skip_no_cache http=0 bytes=0")
         return false
     }
     return true
@@ -115,7 +106,7 @@ fun TvTransitionVideoOverlay(
     val finishOnce: (String) -> Unit = remember {
         { reason ->
             if (finishedGuard.compareAndSet(false, true)) {
-                AppLogger.detail("UI", "TV transition video finished ($reason)")
+                AppLogger.detail(TvTransitionVideoCache.LOG_TAG, "result=finished_$reason http=0 bytes=0")
                 playerHolder.release(context)
                 latestOnFinished()
             }
@@ -253,8 +244,8 @@ fun TvTransitionVideoOverlay(
                                 },
                                 onError = { what, extra ->
                                     AppLogger.warn(
-                                        "UI",
-                                        "TV transition MediaPlayer error: what=$what extra=$extra"
+                                        TvTransitionVideoCache.LOG_TAG,
+                                        "result=player_error_${what}_$extra http=0 bytes=0"
                                     )
                                     finishOnce("player-error")
                                 }
@@ -298,21 +289,18 @@ private class TvTransitionPlayerHolder {
     ) {
         synchronized(lock) {
             if (released || mediaPlayer != null) return
-            val videoResId = resolveTvTransitionVideoResId(context)
-            val afd = if (videoResId != 0) {
-                runCatching {
-                    context.resources.openRawResourceFd(videoResId)
-                }.getOrNull()
-            } else {
-                null
-            }
-            if (afd == null) {
+            val videoFile = TvTransitionVideoCache.getPlayableVideoFile(context)
+            if (videoFile == null) {
                 onError(-1, -1)
                 return
             }
+            var newSurface: Surface? = null
+            var newPlayer: MediaPlayer? = null
             try {
-                val newSurface = Surface(surfaceTexture)
-                val mp = MediaPlayer().apply {
+                newSurface = Surface(surfaceTexture)
+                val mp = MediaPlayer()
+                newPlayer = mp
+                mp.apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -320,7 +308,9 @@ private class TvTransitionPlayerHolder {
                             .build()
                     )
                     setSurface(newSurface)
-                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    FileInputStream(videoFile).use { fis ->
+                        setDataSource(fis.fd)
+                    }
                     setVolume(0f, 0f)
                     setOnVideoSizeChangedListener { _, w, h -> onVideoSize(w, h) }
                     setOnPreparedListener { onPrepared() }
@@ -333,13 +323,13 @@ private class TvTransitionPlayerHolder {
                 }
                 surface = newSurface
                 mediaPlayer = mp
-            } catch (t: Throwable) {
-                AppLogger.warn("UI", "TV transition prepare failed: ${AppLogger.shortThrowable(t)}")
+            } catch (_: Throwable) {
+                AppLogger.warn(TvTransitionVideoCache.LOG_TAG, "result=prepare_failed http=0 bytes=${videoFile.length()}")
+                runCatching { newPlayer?.release() }
+                runCatching { newSurface?.release() }
                 runCatching { surface?.release() }
                 surface = null
                 onError(-2, -1)
-            } finally {
-                runCatching { afd.close() }
             }
         }
     }
@@ -358,8 +348,8 @@ private class TvTransitionPlayerHolder {
                 }
                 mp.start()
                 true
-            } catch (t: Throwable) {
-                AppLogger.warn("UI", "TV transition start failed: ${AppLogger.shortThrowable(t)}")
+            } catch (_: Throwable) {
+                AppLogger.warn(TvTransitionVideoCache.LOG_TAG, "result=start_failed http=0 bytes=0")
                 false
             }
         }
