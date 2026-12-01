@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">접기</string>
     <string name="vpad_pop_done">완료</string>
     <string name="vpad_pop_size">크기</string>
+    <string name="vpad_pop_width">가로</string>
+    <string name="vpad_pop_height">세로</string>
+    <string name="vpad_pop_reset_dims">↺ 가로·세로 초기화 (100%)</string>
     <string name="vpad_pop_opacity">투명도</string>
     <string name="vpad_pop_press_mode">누름 방식</string>
     <string name="vpad_pop_edit_buttons">버튼 위치 편집</string>

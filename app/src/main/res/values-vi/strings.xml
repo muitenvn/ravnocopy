@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">Thu gọn</string>
     <string name="vpad_pop_done">Xong</string>
     <string name="vpad_pop_size">Cỡ</string>
+    <string name="vpad_pop_width">Bề ngang</string>
+    <string name="vpad_pop_height">Bề dọc</string>
+    <string name="vpad_pop_reset_dims">↺ Đặt lại ngang · dọc (100%)</string>
     <string name="vpad_pop_opacity">Độ mờ</string>
     <string name="vpad_pop_press_mode">Cách bấm</string>
     <string name="vpad_pop_edit_buttons">Sửa vị trí từng nút</string>

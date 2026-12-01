@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">ย่อ</string>
     <string name="vpad_pop_done">เสร็จสิ้น</string>
     <string name="vpad_pop_size">ขนาด</string>
+    <string name="vpad_pop_width">ความกว้าง</string>
+    <string name="vpad_pop_height">ความสูง</string>
+    <string name="vpad_pop_reset_dims">↺ รีเซ็ตกว้าง · สูง (100%)</string>
     <string name="vpad_pop_opacity">ความทึบ</string>
     <string name="vpad_pop_press_mode">รูปแบบการกด</string>
     <string name="vpad_pop_edit_buttons">แก้ไขตำแหน่งปุ่ม</string>

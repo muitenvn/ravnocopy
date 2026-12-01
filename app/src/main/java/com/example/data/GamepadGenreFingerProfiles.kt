@@ -158,8 +158,27 @@ internal object GamepadGenreFingerProfiles {
         return DetectedGameGenre.STANDARD
     }
 
+    private fun setDims(
+        behaviors: MutableMap<String, GamepadButtonBehavior>,
+        nodeId: String,
+        widthScale: Float,
+        heightScale: Float,
+        analogSwipe: Boolean? = null
+    ) {
+        val prev = behaviors[nodeId] ?: GamepadButtonBehavior()
+        behaviors[nodeId] = prev.copy(
+            widthScale = widthScale.coerceIn(0.60f, 1.80f),
+            heightScale = heightScale.coerceIn(0.60f, 1.80f),
+            analogSwipe = analogSwipe ?: prev.analogSwipe
+        )
+    }
+
     /**
      * Xây dựng hồ sơ bố cục hoàn chỉnh cho cặp (Thể loại × Số ngón 2/3/4/5).
+     * - Mọi thể loại đều tách riêng 4 nút A / B / X / Y (abxySplit = true) để tối ưu vị trí,
+     *   tỉ lệ bề ngang (widthScale) và bề dọc (heightScale) cho từng nút và giúp người dùng
+     *   chỉnh riêng từng nút ngay mà không phải đi tách thủ công.
+     * - Không ẩn bất kỳ nút Xbox nào trong hồ sơ mặc định.
      */
     fun buildProfile(
         genre: DetectedGameGenre,
@@ -171,251 +190,422 @@ internal object GamepadGenreFingerProfiles {
         val opacities = LinkedHashMap<String, Float>()
         val behaviors = LinkedHashMap<String, GamepadButtonBehavior>()
         val customButtons = mutableListOf<CustomGamepadButtonDef>()
-        var abxySplit = false
+        val abxySplit = true
         var analogSwipeTriggers: Boolean? = null
 
-        // Lớp 1: Điều chỉnh đặc thù theo từng thể loại (nhấn mạnh nút chính, thu nhẹ nút phụ — KHÔNG ẩn nút)
+        // Lớp 1: Điều chỉnh hình dáng (bề ngang × bề dọc), cỡ chữ nhẹ và độ ưu tiên theo từng thể loại
         when (genre) {
             DetectedGameGenre.FPS -> {
-                abxySplit = true
-                scales["btn_lt"] = 1.18f
-                scales["btn_rt"] = 1.24f
-                scales["left_stick"] = 1.08f
-                scales["right_stick"] = 1.14f
+                scales["left_stick"] = 1.06f
+                scales["right_stick"] = 1.12f
                 scales["dpad"] = 0.80f
-                scales["btn_a"] = 1.06f
+                scales["btn_lt"] = 1.04f
+                scales["btn_rt"] = 1.06f
+                scales["btn_lb"] = 0.96f
+                scales["btn_rb"] = 0.96f
+                scales["btn_l3"] = 0.88f
+                scales["btn_r3"] = 0.94f
+                scales["btn_a"] = 1.02f
                 scales["btn_b"] = 1.02f
-                scales["btn_x"] = 0.98f
-                scales["btn_y"] = 0.94f
-                scales["btn_l3"] = 0.84f
-                scales["btn_r3"] = 0.96f
+                scales["btn_x"] = 0.96f
+                scales["btn_y"] = 0.92f
+
+                // Cò ngắm/bắn rộng bề ngang & dày bề dọc; A (Nhảy) & B (Ngồi/Trượt) dạng viên thuốc ngang dễ miết
+                setDims(behaviors, "btn_lt", 1.24f, 1.16f)
+                setDims(behaviors, "btn_rt", 1.28f, 1.20f)
+                setDims(behaviors, "btn_lb", 1.08f, 0.90f)
+                setDims(behaviors, "btn_rb", 1.08f, 0.90f)
+                setDims(behaviors, "btn_l3", 1.06f, 0.84f)
+                setDims(behaviors, "btn_r3", 1.10f, 0.88f)
+                setDims(behaviors, "btn_a", 1.16f, 0.94f)
+                setDims(behaviors, "btn_b", 1.18f, 0.92f)
+                setDims(behaviors, "btn_x", 1.02f, 0.92f)
+                setDims(behaviors, "btn_y", 0.96f, 0.88f)
+
                 opacities["dpad"] = 0.62f
                 opacities["btn_l3"] = 0.68f
-                offsets["right_stick"] = toOffset("right_stick", 0.72f, 0.78f)
-                offsets["btn_a"] = toOffset("btn_a", 0.91f, 0.86f)
-                offsets["btn_b"] = toOffset("btn_b", 0.94f, 0.71f)
-                offsets["btn_x"] = toOffset("btn_x", 0.83f, 0.64f)
-                offsets["btn_y"] = toOffset("btn_y", 0.90f, 0.56f)
-                behaviors["btn_lt"] = GamepadButtonBehavior(widthScale = 1.14f, heightScale = 1.12f)
-                behaviors["btn_rt"] = GamepadButtonBehavior(widthScale = 1.18f, heightScale = 1.16f)
+                offsets["right_stick"] = toOffset("right_stick", 0.71f, 0.79f)
+                offsets["btn_a"] = toOffset("btn_a", 0.88f, 0.89f)
+                offsets["btn_b"] = toOffset("btn_b", 0.95f, 0.77f)
+                offsets["btn_x"] = toOffset("btn_x", 0.82f, 0.73f)
+                offsets["btn_y"] = toOffset("btn_y", 0.89f, 0.61f)
             }
 
             DetectedGameGenre.ACTION_ADVENTURE -> {
-                abxySplit = false
-                scales["left_stick"] = 1.08f
-                scales["right_stick"] = 1.06f
-                scales["abxy"] = 1.06f
+                scales["left_stick"] = 1.06f
+                scales["right_stick"] = 1.04f
                 scales["dpad"] = 0.86f
-                scales["btn_lt"] = 1.08f
-                scales["btn_rt"] = 1.12f
-                scales["btn_lb"] = 1.04f
-                scales["btn_rb"] = 1.08f
-                scales["btn_l3"] = 0.86f
+                scales["btn_lt"] = 1.02f
+                scales["btn_rt"] = 1.04f
+                scales["btn_lb"] = 1.00f
+                scales["btn_rb"] = 1.02f
+                scales["btn_l3"] = 0.88f
                 scales["btn_r3"] = 0.88f
+                scales["btn_a"] = 1.02f
+                scales["btn_b"] = 1.04f
+                scales["btn_x"] = 1.00f
+                scales["btn_y"] = 0.98f
+
+                // B (Né đòn) & A (Nhảy/Tương tác) rộng ngang êm tay; RB/RT đánh nặng nổi bật
+                setDims(behaviors, "btn_lt", 1.14f, 1.02f)
+                setDims(behaviors, "btn_rt", 1.18f, 1.06f)
+                setDims(behaviors, "btn_lb", 1.06f, 0.92f)
+                setDims(behaviors, "btn_rb", 1.12f, 0.96f)
+                setDims(behaviors, "btn_l3", 1.04f, 0.84f)
+                setDims(behaviors, "btn_r3", 1.04f, 0.84f)
+                setDims(behaviors, "btn_a", 1.14f, 0.94f)
+                setDims(behaviors, "btn_b", 1.20f, 0.94f)
+                setDims(behaviors, "btn_x", 1.08f, 0.94f)
+                setDims(behaviors, "btn_y", 1.02f, 0.92f)
+
                 opacities["dpad"] = 0.72f
             }
 
             DetectedGameGenre.NARRATIVE -> {
                 // Game cốt truyện (Tell Me Why, Life is Strange, Walking Dead...):
-                // Thoáng hình điện ảnh, ABXY chọn hội thoại tách rõ, cò và L3/R3 gọn nhẹ ở rìa.
-                abxySplit = false
+                // Mỏng thoáng điện ảnh, tách riêng 4 nút hội thoại A/B/X/Y với bề ngang rộng gọn dễ bấm, không che phụ đề
                 scales["left_stick"] = 0.94f
                 scales["right_stick"] = 0.92f
-                scales["abxy"] = 1.06f
-                scales["dpad"] = 0.80f
-                scales["btn_lt"] = 0.90f
+                scales["dpad"] = 0.82f
+                scales["btn_lt"] = 0.94f
                 scales["btn_rt"] = 0.94f
-                scales["btn_lb"] = 0.88f
+                scales["btn_lb"] = 0.92f
                 scales["btn_rb"] = 0.92f
-                scales["btn_l3"] = 0.78f
-                scales["btn_r3"] = 0.78f
-                opacities["btn_l3"] = 0.55f
-                opacities["btn_r3"] = 0.55f
+                scales["btn_l3"] = 0.82f
+                scales["btn_r3"] = 0.82f
+                scales["btn_a"] = 1.02f
+                scales["btn_b"] = 1.00f
+                scales["btn_x"] = 0.96f
+                scales["btn_y"] = 0.96f
+
+                setDims(behaviors, "btn_lt", 1.06f, 0.82f)
+                setDims(behaviors, "btn_rt", 1.06f, 0.82f)
+                setDims(behaviors, "btn_lb", 1.00f, 0.80f)
+                setDims(behaviors, "btn_rb", 1.00f, 0.80f)
+                setDims(behaviors, "btn_l3", 0.98f, 0.78f)
+                setDims(behaviors, "btn_r3", 0.98f, 0.78f)
+                setDims(behaviors, "btn_a", 1.20f, 0.90f)
+                setDims(behaviors, "btn_b", 1.16f, 0.88f)
+                setDims(behaviors, "btn_x", 1.04f, 0.88f)
+                setDims(behaviors, "btn_y", 1.02f, 0.86f)
+
+                opacities["btn_l3"] = 0.56f
+                opacities["btn_r3"] = 0.56f
                 opacities["dpad"] = 0.64f
                 offsets["left_stick"] = toOffset("left_stick", 0.09f, 0.82f)
                 offsets["dpad"] = toOffset("dpad", 0.23f, 0.84f)
-                offsets["right_stick"] = toOffset("right_stick", 0.77f, 0.84f)
-                offsets["abxy"] = toOffset("abxy", 0.91f, 0.82f)
+                offsets["right_stick"] = toOffset("right_stick", 0.75f, 0.84f)
             }
 
             DetectedGameGenre.RACING -> {
-                abxySplit = false
                 analogSwipeTriggers = true
-                scales["left_stick"] = 1.18f
-                scales["btn_lt"] = 1.20f
-                scales["btn_rt"] = 1.26f
-                scales["abxy"] = 0.98f
-                scales["right_stick"] = 0.74f
-                scales["dpad"] = 0.76f
-                scales["btn_l3"] = 0.76f
-                scales["btn_r3"] = 0.76f
+                scales["left_stick"] = 1.14f
+                scales["right_stick"] = 0.76f
+                scales["dpad"] = 0.78f
+                scales["btn_lt"] = 1.04f
+                scales["btn_rt"] = 1.06f
+                scales["btn_lb"] = 0.92f
+                scales["btn_rb"] = 0.92f
+                scales["btn_l3"] = 0.80f
+                scales["btn_r3"] = 0.80f
+                scales["btn_a"] = 1.00f
+                scales["btn_b"] = 0.96f
+                scales["btn_x"] = 0.96f
+                scales["btn_y"] = 0.90f
+
+                // Bàn đạp Ga (RT) & Phanh (LT) cao dọc để vuốt rà lực; A (Phanh tay) dẹt ngang; X/B lẫy sang số
+                setDims(behaviors, "btn_lt", 1.10f, 1.38f, analogSwipe = true)
+                setDims(behaviors, "btn_rt", 1.14f, 1.44f, analogSwipe = true)
+                setDims(behaviors, "btn_lb", 1.04f, 0.84f)
+                setDims(behaviors, "btn_rb", 1.04f, 0.84f)
+                setDims(behaviors, "btn_l3", 0.96f, 0.80f)
+                setDims(behaviors, "btn_r3", 0.96f, 0.80f)
+                setDims(behaviors, "btn_a", 1.24f, 0.90f)
+                setDims(behaviors, "btn_b", 1.12f, 0.88f)
+                setDims(behaviors, "btn_x", 1.12f, 0.88f)
+                setDims(behaviors, "btn_y", 0.96f, 0.86f)
+
                 opacities["right_stick"] = 0.54f
                 opacities["dpad"] = 0.58f
                 opacities["btn_l3"] = 0.52f
                 opacities["btn_r3"] = 0.52f
-                behaviors["btn_lt"] = GamepadButtonBehavior(analogSwipe = true, widthScale = 1.12f, heightScale = 1.30f)
-                behaviors["btn_rt"] = GamepadButtonBehavior(analogSwipe = true, widthScale = 1.15f, heightScale = 1.36f)
             }
 
             DetectedGameGenre.FIGHTING -> {
-                // D-Pad lớn vị trí chính ngón cái trái, 6 nút đòn (X-Y-RB / A-B-RT), giữ Cần R nhỏ gọn ở rìa (không ẩn)
-                abxySplit = true
-                scales["dpad"] = 1.24f
-                scales["left_stick"] = 0.74f
-                scales["right_stick"] = 0.70f
-                scales["btn_x"] = 1.12f
-                scales["btn_y"] = 1.12f
-                scales["btn_a"] = 1.12f
-                scales["btn_b"] = 1.12f
-                scales["btn_rb"] = 1.08f
-                scales["btn_rt"] = 1.08f
-                scales["btn_l3"] = 0.74f
-                scales["btn_r3"] = 0.74f
+                // 6 nút máy thùng (X-Y-RB hàng trên, A-B-RT hàng dưới), phím đòn rộng ngang dễ vuốt combo
+                scales["dpad"] = 1.18f
+                scales["left_stick"] = 0.76f
+                scales["right_stick"] = 0.72f
+                scales["btn_x"] = 1.04f
+                scales["btn_y"] = 1.04f
+                scales["btn_a"] = 1.04f
+                scales["btn_b"] = 1.04f
+                scales["btn_rb"] = 1.00f
+                scales["btn_rt"] = 1.00f
+                scales["btn_lt"] = 0.92f
+                scales["btn_lb"] = 0.92f
+                scales["btn_l3"] = 0.78f
+                scales["btn_r3"] = 0.78f
+
+                setDims(behaviors, "btn_x", 1.16f, 0.94f)
+                setDims(behaviors, "btn_y", 1.16f, 0.94f)
+                setDims(behaviors, "btn_a", 1.16f, 0.94f)
+                setDims(behaviors, "btn_b", 1.16f, 0.94f)
+                setDims(behaviors, "btn_rb", 1.04f, 1.04f)
+                setDims(behaviors, "btn_rt", 1.02f, 1.02f)
+                setDims(behaviors, "btn_lt", 0.98f, 0.86f)
+                setDims(behaviors, "btn_lb", 0.98f, 0.86f)
+                setDims(behaviors, "btn_l3", 0.96f, 0.80f)
+                setDims(behaviors, "btn_r3", 0.96f, 0.80f)
+
                 opacities["left_stick"] = 0.54f
                 opacities["right_stick"] = 0.48f
                 opacities["btn_l3"] = 0.50f
                 opacities["btn_r3"] = 0.50f
                 offsets["dpad"] = toOffset("dpad", 0.12f, 0.78f)
                 offsets["left_stick"] = toOffset("left_stick", 0.25f, 0.80f)
-                offsets["right_stick"] = toOffset("right_stick", 0.65f, 0.82f)
-                offsets["btn_x"] = toOffset("btn_x", 0.76f, 0.68f)
-                offsets["btn_y"] = toOffset("btn_y", 0.85f, 0.68f)
-                offsets["btn_a"] = toOffset("btn_a", 0.76f, 0.84f)
-                offsets["btn_b"] = toOffset("btn_b", 0.85f, 0.84f)
+                offsets["right_stick"] = toOffset("right_stick", 0.63f, 0.83f)
+                offsets["btn_x"] = toOffset("btn_x", 0.75f, 0.67f)
+                offsets["btn_y"] = toOffset("btn_y", 0.84f, 0.67f)
+                offsets["btn_a"] = toOffset("btn_a", 0.75f, 0.84f)
+                offsets["btn_b"] = toOffset("btn_b", 0.84f, 0.84f)
             }
 
             DetectedGameGenre.SPORTS -> {
-                abxySplit = true
-                scales["left_stick"] = 1.16f
+                scales["left_stick"] = 1.12f
                 scales["right_stick"] = 0.86f
-                scales["dpad"] = 0.76f
-                scales["btn_rt"] = 1.20f
-                scales["btn_lt"] = 1.08f
-                scales["btn_a"] = 1.12f
-                scales["btn_b"] = 1.12f
-                scales["btn_x"] = 1.02f
-                scales["btn_y"] = 1.00f
-                scales["btn_l3"] = 0.76f
-                scales["btn_r3"] = 0.76f
+                scales["dpad"] = 0.78f
+                scales["btn_rt"] = 1.06f
+                scales["btn_lt"] = 1.00f
+                scales["btn_lb"] = 0.96f
+                scales["btn_rb"] = 0.96f
+                scales["btn_a"] = 1.04f
+                scales["btn_b"] = 1.04f
+                scales["btn_x"] = 0.98f
+                scales["btn_y"] = 0.98f
+                scales["btn_l3"] = 0.80f
+                scales["btn_r3"] = 0.80f
+
+                // A (Chuyền) & B (Sút) to rộng ngang, RT (Chạy nhanh) bè ngang dễ giữ
+                setDims(behaviors, "btn_rt", 1.24f, 1.08f)
+                setDims(behaviors, "btn_lt", 1.12f, 0.96f)
+                setDims(behaviors, "btn_lb", 1.08f, 0.88f)
+                setDims(behaviors, "btn_rb", 1.08f, 0.88f)
+                setDims(behaviors, "btn_l3", 0.96f, 0.80f)
+                setDims(behaviors, "btn_r3", 0.96f, 0.80f)
+                setDims(behaviors, "btn_a", 1.22f, 0.94f)
+                setDims(behaviors, "btn_b", 1.20f, 0.94f)
+                setDims(behaviors, "btn_x", 1.08f, 0.92f)
+                setDims(behaviors, "btn_y", 1.06f, 0.90f)
+
                 opacities["dpad"] = 0.58f
                 opacities["btn_l3"] = 0.54f
                 opacities["btn_r3"] = 0.54f
-                offsets["btn_a"] = toOffset("btn_a", 0.87f, 0.87f)
-                offsets["btn_b"] = toOffset("btn_b", 0.94f, 0.76f)
-                offsets["btn_x"] = toOffset("btn_x", 0.82f, 0.72f)
-                offsets["btn_y"] = toOffset("btn_y", 0.89f, 0.61f)
+                offsets["btn_a"] = toOffset("btn_a", 0.87f, 0.88f)
+                offsets["btn_b"] = toOffset("btn_b", 0.95f, 0.76f)
+                offsets["btn_x"] = toOffset("btn_x", 0.81f, 0.74f)
+                offsets["btn_y"] = toOffset("btn_y", 0.88f, 0.61f)
             }
 
             DetectedGameGenre.RPG -> {
-                abxySplit = false
                 scales["left_stick"] = 0.96f
                 scales["right_stick"] = 0.94f
                 scales["dpad"] = 0.96f
-                scales["abxy"] = 0.98f
-                scales["btn_lb"] = 0.96f
-                scales["btn_rb"] = 0.96f
-                scales["btn_l3"] = 0.82f
-                scales["btn_r3"] = 0.82f
+                scales["btn_lb"] = 0.98f
+                scales["btn_rb"] = 0.98f
+                scales["btn_lt"] = 0.98f
+                scales["btn_rt"] = 0.98f
+                scales["btn_l3"] = 0.84f
+                scales["btn_r3"] = 0.84f
+                scales["btn_a"] = 1.00f
+                scales["btn_b"] = 1.00f
+                scales["btn_x"] = 0.98f
+                scales["btn_y"] = 0.96f
+
+                setDims(behaviors, "btn_lt", 1.12f, 0.94f)
+                setDims(behaviors, "btn_rt", 1.12f, 0.94f)
+                setDims(behaviors, "btn_lb", 1.12f, 0.88f)
+                setDims(behaviors, "btn_rb", 1.12f, 0.88f)
+                setDims(behaviors, "btn_l3", 1.02f, 0.82f)
+                setDims(behaviors, "btn_r3", 1.02f, 0.82f)
+                setDims(behaviors, "btn_a", 1.14f, 0.92f)
+                setDims(behaviors, "btn_b", 1.14f, 0.92f)
+                setDims(behaviors, "btn_x", 1.06f, 0.92f)
+                setDims(behaviors, "btn_y", 1.04f, 0.90f)
+
                 opacities["btn_l3"] = 0.64f
                 opacities["btn_r3"] = 0.64f
                 offsets["left_stick"] = toOffset("left_stick", 0.10f, 0.81f)
                 offsets["dpad"] = toOffset("dpad", 0.24f, 0.82f)
-                offsets["right_stick"] = toOffset("right_stick", 0.76f, 0.82f)
-                offsets["abxy"] = toOffset("abxy", 0.90f, 0.81f)
+                offsets["right_stick"] = toOffset("right_stick", 0.74f, 0.82f)
             }
 
             DetectedGameGenre.STRATEGY -> {
-                // Chiến thuật & thẻ bài: sát mép mở rộng bản đồ/bàn bài, ưu tiên A/B và LB/RB chuyển thẻ/nhóm
-                abxySplit = false
                 scales["left_stick"] = 0.94f
                 scales["right_stick"] = 0.92f
                 scales["dpad"] = 0.94f
-                scales["abxy"] = 0.96f
-                scales["btn_lb"] = 1.04f
-                scales["btn_rb"] = 1.04f
-                scales["btn_lt"] = 0.92f
-                scales["btn_rt"] = 0.92f
-                scales["btn_l3"] = 0.82f
-                scales["btn_r3"] = 0.82f
+                scales["btn_lb"] = 1.00f
+                scales["btn_rb"] = 1.00f
+                scales["btn_lt"] = 0.94f
+                scales["btn_rt"] = 0.94f
+                scales["btn_l3"] = 0.84f
+                scales["btn_r3"] = 0.84f
+                scales["btn_a"] = 1.00f
+                scales["btn_b"] = 0.98f
+                scales["btn_x"] = 0.94f
+                scales["btn_y"] = 0.94f
+
+                // LB/RB rộng ngang để đảo tab/thẻ; A/B dẹt ngang gọn mép mở rộng bản đồ
+                setDims(behaviors, "btn_lb", 1.16f, 0.86f)
+                setDims(behaviors, "btn_rb", 1.16f, 0.86f)
+                setDims(behaviors, "btn_lt", 1.06f, 0.84f)
+                setDims(behaviors, "btn_rt", 1.06f, 0.84f)
+                setDims(behaviors, "btn_l3", 1.00f, 0.80f)
+                setDims(behaviors, "btn_r3", 1.00f, 0.80f)
+                setDims(behaviors, "btn_a", 1.18f, 0.88f)
+                setDims(behaviors, "btn_b", 1.14f, 0.88f)
+                setDims(behaviors, "btn_x", 1.02f, 0.86f)
+                setDims(behaviors, "btn_y", 1.02f, 0.86f)
+
                 offsets["left_stick"] = toOffset("left_stick", 0.09f, 0.82f)
                 offsets["dpad"] = toOffset("dpad", 0.23f, 0.84f)
-                offsets["right_stick"] = toOffset("right_stick", 0.77f, 0.84f)
-                offsets["abxy"] = toOffset("abxy", 0.91f, 0.82f)
+                offsets["right_stick"] = toOffset("right_stick", 0.75f, 0.84f)
             }
 
             DetectedGameGenre.SIMULATION -> {
-                // Mô phỏng: giữ rõ đủ 100% nút (kể cả L3/R3/D-Pad) nhưng gọn sát hai mép
-                abxySplit = false
                 scales["left_stick"] = 0.94f
                 scales["right_stick"] = 0.94f
                 scales["dpad"] = 0.92f
-                scales["abxy"] = 0.94f
                 scales["btn_lt"] = 0.96f
                 scales["btn_rt"] = 0.96f
                 scales["btn_lb"] = 0.94f
                 scales["btn_rb"] = 0.94f
                 scales["btn_l3"] = 0.90f
                 scales["btn_r3"] = 0.90f
+                scales["btn_a"] = 0.96f
+                scales["btn_b"] = 0.96f
+                scales["btn_x"] = 0.94f
+                scales["btn_y"] = 0.94f
+
+                setDims(behaviors, "btn_lt", 1.08f, 0.88f)
+                setDims(behaviors, "btn_rt", 1.08f, 0.88f)
+                setDims(behaviors, "btn_lb", 1.08f, 0.84f)
+                setDims(behaviors, "btn_rb", 1.08f, 0.84f)
+                setDims(behaviors, "btn_l3", 1.06f, 0.84f)
+                setDims(behaviors, "btn_r3", 1.06f, 0.84f)
+                setDims(behaviors, "btn_a", 1.12f, 0.90f)
+                setDims(behaviors, "btn_b", 1.10f, 0.90f)
+                setDims(behaviors, "btn_x", 1.02f, 0.88f)
+                setDims(behaviors, "btn_y", 1.02f, 0.88f)
+
                 offsets["left_stick"] = toOffset("left_stick", 0.09f, 0.82f)
                 offsets["dpad"] = toOffset("dpad", 0.23f, 0.83f)
-                offsets["right_stick"] = toOffset("right_stick", 0.77f, 0.83f)
-                offsets["abxy"] = toOffset("abxy", 0.91f, 0.82f)
+                offsets["right_stick"] = toOffset("right_stick", 0.75f, 0.83f)
             }
 
             DetectedGameGenre.PLATFORMER -> {
-                // Đi cảnh 2D: D-Pad + Cần trái dễ dùng, ABXY rộng chắc tay, RT/RB lướt nhạy
-                abxySplit = false
-                scales["left_stick"] = 1.04f
-                scales["dpad"] = 1.12f
-                scales["abxy"] = 1.10f
+                scales["left_stick"] = 1.02f
+                scales["dpad"] = 1.10f
                 scales["right_stick"] = 0.78f
-                scales["btn_rt"] = 1.10f
-                scales["btn_rb"] = 1.06f
-                scales["btn_l3"] = 0.78f
-                scales["btn_r3"] = 0.78f
+                scales["btn_rt"] = 1.02f
+                scales["btn_rb"] = 1.00f
+                scales["btn_lt"] = 0.94f
+                scales["btn_lb"] = 0.94f
+                scales["btn_l3"] = 0.80f
+                scales["btn_r3"] = 0.80f
+                scales["btn_a"] = 1.06f
+                scales["btn_x"] = 1.02f
+                scales["btn_b"] = 0.96f
+                scales["btn_y"] = 0.94f
+
+                // A (Nhảy) & X (Đánh/Lướt) bản rộng chắc tay cho game đi cảnh
+                setDims(behaviors, "btn_a", 1.24f, 0.96f)
+                setDims(behaviors, "btn_x", 1.18f, 0.94f)
+                setDims(behaviors, "btn_b", 1.04f, 0.90f)
+                setDims(behaviors, "btn_y", 0.98f, 0.88f)
+                setDims(behaviors, "btn_rt", 1.18f, 0.96f)
+                setDims(behaviors, "btn_rb", 1.10f, 0.90f)
+                setDims(behaviors, "btn_lt", 1.04f, 0.88f)
+                setDims(behaviors, "btn_lb", 1.02f, 0.86f)
+
                 opacities["right_stick"] = 0.56f
                 opacities["btn_l3"] = 0.54f
                 opacities["btn_r3"] = 0.54f
             }
 
             DetectedGameGenre.SURVIVAL -> {
-                abxySplit = false
-                scales["left_stick"] = 1.06f
-                scales["right_stick"] = 1.08f
-                scales["abxy"] = 1.02f
+                scales["left_stick"] = 1.04f
+                scales["right_stick"] = 1.06f
                 scales["dpad"] = 0.90f
-                scales["btn_lb"] = 1.06f
-                scales["btn_rb"] = 1.06f
-                scales["btn_lt"] = 1.10f
-                scales["btn_rt"] = 1.12f
+                scales["btn_lb"] = 1.00f
+                scales["btn_rb"] = 1.00f
+                scales["btn_lt"] = 1.02f
+                scales["btn_rt"] = 1.04f
+                scales["btn_a"] = 1.00f
+                scales["btn_b"] = 0.98f
+                scales["btn_x"] = 1.02f
+                scales["btn_y"] = 0.98f
+
+                // LB/RB đổi ô đồ nhanh rộng ngang; X (Chế tạo/Tương tác) & A (Nhảy) dễ chạm
+                setDims(behaviors, "btn_lb", 1.16f, 0.90f)
+                setDims(behaviors, "btn_rb", 1.16f, 0.90f)
+                setDims(behaviors, "btn_lt", 1.16f, 1.04f)
+                setDims(behaviors, "btn_rt", 1.18f, 1.06f)
+                setDims(behaviors, "btn_a", 1.14f, 0.94f)
+                setDims(behaviors, "btn_x", 1.14f, 0.92f)
+                setDims(behaviors, "btn_b", 1.06f, 0.90f)
+                setDims(behaviors, "btn_y", 1.06f, 0.90f)
             }
 
             DetectedGameGenre.HORROR_STEALTH -> {
-                abxySplit = false
-                scales["left_stick"] = 1.04f
-                scales["right_stick"] = 1.08f
-                scales["abxy"] = 0.96f
+                scales["left_stick"] = 1.02f
+                scales["right_stick"] = 1.06f
                 scales["dpad"] = 0.86f
-                scales["btn_lt"] = 1.12f
-                scales["btn_rt"] = 1.14f
-                scales["btn_lb"] = 1.02f
-                scales["btn_rb"] = 1.02f
+                scales["btn_lt"] = 1.04f
+                scales["btn_rt"] = 1.06f
+                scales["btn_lb"] = 0.96f
+                scales["btn_rb"] = 0.96f
+                scales["btn_a"] = 0.98f
+                scales["btn_b"] = 1.00f
+                scales["btn_x"] = 0.96f
+                scales["btn_y"] = 0.92f
+
+                setDims(behaviors, "btn_lt", 1.20f, 1.10f)
+                setDims(behaviors, "btn_rt", 1.22f, 1.12f)
+                setDims(behaviors, "btn_lb", 1.06f, 0.88f)
+                setDims(behaviors, "btn_rb", 1.06f, 0.88f)
+                setDims(behaviors, "btn_a", 1.12f, 0.92f)
+                setDims(behaviors, "btn_b", 1.16f, 0.92f)
+                setDims(behaviors, "btn_x", 1.08f, 0.90f)
+                setDims(behaviors, "btn_y", 0.98f, 0.88f)
+
                 opacities["dpad"] = 0.64f
                 opacities["btn_view"] = 0.66f
                 opacities["btn_menu"] = 0.66f
             }
 
             DetectedGameGenre.STANDARD -> {
-                // Chuẩn Xbox cân đối sạch sẽ
+                // Chuẩn Xbox tách ABXY gọn đẹp, cân đối bề ngang × bề dọc
+                setDims(behaviors, "btn_lt", 1.10f, 0.96f)
+                setDims(behaviors, "btn_rt", 1.10f, 0.96f)
+                setDims(behaviors, "btn_lb", 1.04f, 0.90f)
+                setDims(behaviors, "btn_rb", 1.04f, 0.90f)
+                setDims(behaviors, "btn_l3", 1.02f, 0.84f)
+                setDims(behaviors, "btn_r3", 1.02f, 0.84f)
+                setDims(behaviors, "btn_a", 1.10f, 0.96f)
+                setDims(behaviors, "btn_b", 1.08f, 0.96f)
+                setDims(behaviors, "btn_x", 1.04f, 0.96f)
+                setDims(behaviors, "btn_y", 1.04f, 0.96f)
             }
         }
 
-        // Lớp 2: Sắp xếp công thái học theo đúng số ngón tay (2 / 3 / 4 / 5 ngón)
+        // Lớp 2: Sắp xếp vị trí + tinh chỉnh tỉ lệ ngang/dọc theo đúng số ngón tay (2 / 3 / 4 / 5 ngón)
         applyFingerCountMatrix(
             genre = genre,
             fingerCount = fingerCount,
             offsets = offsets,
             scales = scales,
+            behaviors = behaviors,
             customButtons = customButtons
         )
 
@@ -425,7 +615,7 @@ internal object GamepadGenreFingerProfiles {
             basePreset = presetForGenre(genre),
             matchedTitle = title,
             schemaVersion = 2,
-            offsets = SmartGamepadLayoutCatalog.sanitizeAndValidateOffsets(offsets),
+            offsets = SmartGamepadLayoutCatalog.sanitizeAndValidateOffsets(offsets, scales, behaviors),
             portraitOffsets = emptyMap(), // Màn dọc dùng khung cầm tay nửa dưới chuyên biệt chống đè nút
             scales = scales,
             opacities = opacities,
@@ -439,7 +629,7 @@ internal object GamepadGenreFingerProfiles {
     }
 
     /**
-     * Áp dụng ma trận vị trí 2 / 3 / 4 / 5 ngón lên cả hồ sơ mặc định lẫn hồ sơ máy chủ.
+     * Áp dụng ma trận vị trí & hình dáng ngang/dọc 2 / 3 / 4 / 5 ngón lên cả hồ sơ mặc định lẫn hồ sơ máy chủ.
      */
     fun applyFingerCountToProfile(
         profile: ResolvedAutoGamepadProfile,
@@ -447,18 +637,22 @@ internal object GamepadGenreFingerProfiles {
     ): ResolvedAutoGamepadProfile {
         val offsets = LinkedHashMap<String, Pair<Float, Float>>(profile.offsets)
         val scales = LinkedHashMap<String, Float>(profile.scales)
+        val behaviors = LinkedHashMap<String, GamepadButtonBehavior>(profile.behaviors)
         val customButtons = profile.customButtons.toMutableList()
         applyFingerCountMatrix(
             genre = profile.genre,
             fingerCount = fingerCount,
             offsets = offsets,
             scales = scales,
+            behaviors = behaviors,
             customButtons = customButtons
         )
         return profile.copy(
-            offsets = SmartGamepadLayoutCatalog.sanitizeAndValidateOffsets(offsets),
+            offsets = SmartGamepadLayoutCatalog.sanitizeAndValidateOffsets(offsets, scales, behaviors),
             portraitOffsets = emptyMap(),
             scales = scales,
+            behaviors = behaviors,
+            abxySplit = true,
             customButtons = customButtons.take(4)
         )
     }
@@ -468,32 +662,53 @@ internal object GamepadGenreFingerProfiles {
         fingerCount: GamepadFingerCount,
         offsets: MutableMap<String, Pair<Float, Float>>,
         scales: MutableMap<String, Float>,
+        behaviors: MutableMap<String, GamepadButtonBehavior>,
         customButtons: MutableList<CustomGamepadButtonDef>
     ) {
         val isLeftIndexPrimary = genre == DetectedGameGenre.FPS ||
             genre == DetectedGameGenre.HORROR_STEALTH ||
             genre == DetectedGameGenre.SURVIVAL ||
             genre == DetectedGameGenre.ACTION_ADVENTURE
+        val isRacing = genre == DetectedGameGenre.RACING
+
+        fun tuneThumbTrigger(nodeId: String) {
+            if (isRacing) return // Đua xe giữ bàn đạp cao dọc để rà ga/phanh
+            val prev = behaviors[nodeId] ?: GamepadButtonBehavior()
+            behaviors[nodeId] = prev.copy(
+                widthScale = prev.widthScale.coerceAtLeast(1.16f).coerceAtMost(1.30f),
+                heightScale = prev.heightScale.coerceAtMost(0.92f)
+            )
+        }
+
+        fun tuneClawTrigger(nodeId: String) {
+            val prev = behaviors[nodeId] ?: GamepadButtonBehavior()
+            behaviors[nodeId] = prev.copy(
+                widthScale = prev.widthScale.coerceAtLeast(1.24f).coerceAtMost(1.38f),
+                heightScale = prev.heightScale.coerceAtLeast(1.16f).coerceAtMost(1.46f)
+            )
+        }
 
         when (fingerCount) {
             GamepadFingerCount.TWO -> {
-                // 2 NGÓN (Hai ngón cái): kéo cò LT/LB và RT/RB hạ thấp vào vòng cung tầm với ngón cái
-                offsets["btn_lt"] = toOffset("btn_lt", 0.08f, 0.44f)
-                offsets["btn_lb"] = toOffset("btn_lb", 0.18f, 0.44f)
-                offsets["btn_l3"] = toOffset("btn_l3", 0.26f, 0.54f)
+                // 2 NGÓN (Hai ngón cái): kéo cò LT/LB và RT/RB hạ thấp nhưng bản ngang mảnh dọc để không đụng ABXY/cần
+                offsets["btn_lt"] = toOffset("btn_lt", 0.08f, 0.39f)
+                offsets["btn_lb"] = toOffset("btn_lb", 0.19f, 0.39f)
+                offsets["btn_l3"] = toOffset("btn_l3", 0.27f, 0.50f)
+                tuneThumbTrigger("btn_lt")
 
                 if (genre == DetectedGameGenre.FIGHTING) {
                     // Đối kháng 2 ngón: đưa RB và RT sát cụm 6 nút máy thùng ngay tầm ngón cái phải
-                    offsets["btn_rb"] = toOffset("btn_rb", 0.94f, 0.68f)
-                    offsets["btn_rt"] = toOffset("btn_rt", 0.94f, 0.84f)
-                    offsets["btn_r3"] = toOffset("btn_r3", 0.74f, 0.50f)
+                    offsets["btn_rb"] = toOffset("btn_rb", 0.93f, 0.67f)
+                    offsets["btn_rt"] = toOffset("btn_rt", 0.93f, 0.84f)
+                    offsets["btn_r3"] = toOffset("btn_r3", 0.72f, 0.49f)
                 } else {
-                    offsets["btn_rt"] = toOffset("btn_rt", 0.92f, 0.44f)
-                    offsets["btn_rb"] = toOffset("btn_rb", 0.82f, 0.44f)
-                    offsets["btn_r3"] = toOffset("btn_r3", 0.74f, 0.54f)
+                    offsets["btn_rt"] = toOffset("btn_rt", 0.92f, 0.39f)
+                    offsets["btn_rb"] = toOffset("btn_rb", 0.81f, 0.39f)
+                    offsets["btn_r3"] = toOffset("btn_r3", 0.73f, 0.50f)
+                    tuneThumbTrigger("btn_rt")
                 }
 
-                // Bắn súng 2 ngón: thêm 1 nút phụ Ngắm+Bắn nhanh (LT+RT) ngay tầm ngón cái phải
+                // Bắn súng 2 ngón: thêm 1 nút phụ Ngắm+Bắn nhanh (LT+RT) dạng ngang gọn tầm ngón cái phải
                 if (genre == DetectedGameGenre.FPS && customButtons.none { it.id == "custom_1" }) {
                     customButtons.add(
                         CustomGamepadButtonDef(
@@ -502,24 +717,24 @@ internal object GamepadGenreFingerProfiles {
                             targetButtons = setOf(6, 7)
                         )
                     )
-                    offsets["custom_1"] = toOffset("custom_1", 0.74f, 0.42f)
+                    offsets["custom_1"] = toOffset("custom_1", 0.71f, 0.38f)
                     scales["custom_1"] = 0.94f
+                    setDims(behaviors, "custom_1", 1.12f, 0.88f)
                 }
             }
 
             GamepadFingerCount.THREE -> {
                 // 3 NGÓN (2 ngón cái + 1 ngón trỏ):
                 if (isLeftIndexPrimary) {
-                    // Ngón trỏ trái giữ góc trên-trái (LT + LB + nút bắn nhanh RT bên trái cho FPS)
-                    offsets["btn_lt"] = toOffset("btn_lt", 0.09f, 0.16f)
-                    offsets["btn_lb"] = toOffset("btn_lb", 0.20f, 0.16f)
-                    offsets["btn_l3"] = toOffset("btn_l3", 0.24f, 0.52f)
-                    scales["btn_lt"] = (scales["btn_lt"] ?: 1.0f).coerceAtLeast(1.16f)
+                    offsets["btn_lt"] = toOffset("btn_lt", 0.09f, 0.15f)
+                    offsets["btn_lb"] = toOffset("btn_lb", 0.21f, 0.15f)
+                    offsets["btn_l3"] = toOffset("btn_l3", 0.25f, 0.49f)
+                    tuneClawTrigger("btn_lt")
 
-                    // Bên phải hạ gọn trong tầm ngón cái phải
-                    offsets["btn_rt"] = toOffset("btn_rt", 0.92f, 0.42f)
-                    offsets["btn_rb"] = toOffset("btn_rb", 0.82f, 0.42f)
-                    offsets["btn_r3"] = toOffset("btn_r3", 0.74f, 0.52f)
+                    offsets["btn_rt"] = toOffset("btn_rt", 0.92f, 0.39f)
+                    offsets["btn_rb"] = toOffset("btn_rb", 0.81f, 0.39f)
+                    offsets["btn_r3"] = toOffset("btn_r3", 0.73f, 0.50f)
+                    tuneThumbTrigger("btn_rt")
 
                     if (genre == DetectedGameGenre.FPS && customButtons.none { it.id == "custom_1" }) {
                         customButtons.add(
@@ -529,51 +744,54 @@ internal object GamepadGenreFingerProfiles {
                                 targetButtons = setOf(7) // Nút bắn RT phụ cho ngón trỏ trái
                             )
                         )
-                        offsets["custom_1"] = toOffset("custom_1", 0.09f, 0.30f)
-                        scales["custom_1"] = 1.08f
+                        offsets["custom_1"] = toOffset("custom_1", 0.09f, 0.31f)
+                        scales["custom_1"] = 1.00f
+                        setDims(behaviors, "custom_1", 1.22f, 1.06f)
                     }
                 } else {
-                    // Ngón trỏ phải giữ góc trên-phải (RT Ga/Chạy/Lướt + RB)
-                    offsets["btn_rt"] = toOffset("btn_rt", 0.91f, 0.16f)
-                    offsets["btn_rb"] = toOffset("btn_rb", 0.80f, 0.16f)
-                    offsets["btn_r3"] = toOffset("btn_r3", 0.76f, 0.52f)
-                    scales["btn_rt"] = (scales["btn_rt"] ?: 1.0f).coerceAtLeast(1.16f)
+                    offsets["btn_rt"] = toOffset("btn_rt", 0.91f, 0.15f)
+                    offsets["btn_rb"] = toOffset("btn_rb", 0.79f, 0.15f)
+                    offsets["btn_r3"] = toOffset("btn_r3", 0.75f, 0.49f)
+                    tuneClawTrigger("btn_rt")
 
-                    // Bên trái hạ gọn tầm ngón cái trái
-                    offsets["btn_lt"] = toOffset("btn_lt", 0.08f, 0.44f)
-                    offsets["btn_lb"] = toOffset("btn_lb", 0.18f, 0.44f)
-                    offsets["btn_l3"] = toOffset("btn_l3", 0.26f, 0.54f)
+                    offsets["btn_lt"] = toOffset("btn_lt", 0.08f, 0.39f)
+                    offsets["btn_lb"] = toOffset("btn_lb", 0.19f, 0.39f)
+                    offsets["btn_l3"] = toOffset("btn_l3", 0.27f, 0.50f)
+                    tuneThumbTrigger("btn_lt")
                 }
             }
 
             GamepadFingerCount.FOUR -> {
                 // 4 NGÓN (Claw tiêu chuẩn: 2 ngón cái + 2 ngón trỏ)
-                offsets["btn_lt"] = toOffset("btn_lt", 0.09f, 0.16f)
-                offsets["btn_lb"] = toOffset("btn_lb", 0.20f, 0.16f)
+                offsets["btn_lt"] = toOffset("btn_lt", 0.09f, 0.15f)
+                offsets["btn_lb"] = toOffset("btn_lb", 0.21f, 0.15f)
                 offsets["btn_l3"] = toOffset("btn_l3", 0.09f, 0.32f)
 
-                offsets["btn_rt"] = toOffset("btn_rt", 0.91f, 0.16f)
-                offsets["btn_rb"] = toOffset("btn_rb", 0.80f, 0.16f)
+                offsets["btn_rt"] = toOffset("btn_rt", 0.91f, 0.15f)
+                offsets["btn_rb"] = toOffset("btn_rb", 0.79f, 0.15f)
                 offsets["btn_r3"] = toOffset("btn_r3", 0.91f, 0.32f)
 
-                scales["btn_lt"] = (scales["btn_lt"] ?: 1.0f).coerceAtLeast(1.14f)
-                scales["btn_rt"] = (scales["btn_rt"] ?: 1.0f).coerceAtLeast(1.18f)
+                tuneClawTrigger("btn_lt")
+                tuneClawTrigger("btn_rt")
+                setDims(behaviors, "btn_l3", 1.12f, 0.84f)
+                setDims(behaviors, "btn_r3", 1.12f, 0.84f)
             }
 
             GamepadFingerCount.FIVE -> {
                 // 5 NGÓN (Chuyên sâu: 2 cái + 2 trỏ + 1 ngón giữa phía trên-trong)
-                offsets["btn_lt"] = toOffset("btn_lt", 0.08f, 0.15f)
-                offsets["btn_lb"] = toOffset("btn_lb", 0.18f, 0.24f)
-                offsets["btn_l3"] = toOffset("btn_l3", 0.08f, 0.32f)
+                offsets["btn_lt"] = toOffset("btn_lt", 0.08f, 0.14f)
+                offsets["btn_lb"] = toOffset("btn_lb", 0.20f, 0.25f)
+                offsets["btn_l3"] = toOffset("btn_l3", 0.08f, 0.33f)
 
-                offsets["btn_rt"] = toOffset("btn_rt", 0.92f, 0.15f)
-                offsets["btn_rb"] = toOffset("btn_rb", 0.82f, 0.24f)
-                offsets["btn_r3"] = toOffset("btn_r3", 0.92f, 0.32f)
+                offsets["btn_rt"] = toOffset("btn_rt", 0.92f, 0.14f)
+                offsets["btn_rb"] = toOffset("btn_rb", 0.80f, 0.25f)
+                offsets["btn_r3"] = toOffset("btn_r3", 0.92f, 0.33f)
 
-                scales["btn_lt"] = (scales["btn_lt"] ?: 1.0f).coerceAtLeast(1.14f)
-                scales["btn_rt"] = (scales["btn_rt"] ?: 1.0f).coerceAtLeast(1.18f)
+                tuneClawTrigger("btn_lt")
+                tuneClawTrigger("btn_rt")
+                setDims(behaviors, "btn_l3", 1.10f, 0.84f)
+                setDims(behaviors, "btn_r3", 1.10f, 0.84f)
 
-                // Cụm phím nhanh dành riêng cho ngón giữa ở vùng trên-trong (không chạm thanh hệ thống)
                 val (fifthTargets, sixthTargets) = when (genre) {
                     DetectedGameGenre.FPS,
                     DetectedGameGenre.HORROR_STEALTH -> setOf(1) to setOf(2) // B (Ngồi/Trượt) & X (Nạp đạn)
@@ -594,25 +812,27 @@ internal object GamepadGenreFingerProfiles {
                     customButtons.add(
                         CustomGamepadButtonDef(
                             id = "custom_1",
-                            isRound = true,
+                            isRound = false,
                             targetButtons = fifthTargets
                         )
                     )
                 }
-                offsets["custom_1"] = toOffset("custom_1", 0.72f, 0.16f)
-                scales["custom_1"] = 0.98f
+                offsets["custom_1"] = toOffset("custom_1", 0.71f, 0.16f)
+                scales["custom_1"] = 0.94f
+                setDims(behaviors, "custom_1", 1.08f, 0.92f)
 
                 if (customButtons.none { it.id == "custom_2" }) {
                     customButtons.add(
                         CustomGamepadButtonDef(
                             id = "custom_2",
-                            isRound = true,
+                            isRound = false,
                             targetButtons = sixthTargets
                         )
                     )
                 }
-                offsets["custom_2"] = toOffset("custom_2", 0.28f, 0.16f)
-                scales["custom_2"] = 0.96f
+                offsets["custom_2"] = toOffset("custom_2", 0.29f, 0.16f)
+                scales["custom_2"] = 0.94f
+                setDims(behaviors, "custom_2", 1.08f, 0.92f)
             }
         }
     }

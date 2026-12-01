@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">收起</string>
     <string name="vpad_pop_done">完成</string>
     <string name="vpad_pop_size">大小</string>
+    <string name="vpad_pop_width">宽度</string>
+    <string name="vpad_pop_height">高度</string>
+    <string name="vpad_pop_reset_dims">↺ 重置宽高 (100%)</string>
     <string name="vpad_pop_opacity">透明度</string>
     <string name="vpad_pop_press_mode">按压方式</string>
     <string name="vpad_pop_edit_buttons">编辑按键位置</string>

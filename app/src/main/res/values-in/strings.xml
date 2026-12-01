@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">Ringkas</string>
     <string name="vpad_pop_done">Selesai</string>
     <string name="vpad_pop_size">Ukuran</string>
+    <string name="vpad_pop_width">Lebar</string>
+    <string name="vpad_pop_height">Tinggi</string>
+    <string name="vpad_pop_reset_dims">↺ Reset Lebar · Tinggi (100%)</string>
     <string name="vpad_pop_opacity">Opasitas</string>
     <string name="vpad_pop_press_mode">Mode Tekan</string>
     <string name="vpad_pop_edit_buttons">Edit Tombol</string>

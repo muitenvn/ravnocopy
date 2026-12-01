@@ -885,7 +885,6 @@ private fun SingleNodePopoverBody(
     val isCluster = nodeId == "abxy" || nodeId == "dpad"
 
     var showComboSelector by remember(nodeId) { mutableStateOf(nodeBehavior.extraButtons.isNotEmpty()) }
-    var showCustomDimensionMenu by remember(nodeId) { mutableStateOf(nodeBehavior.hasCustomDimensions()) }
 
     // ── MỤC HAY DÙNG (luôn hiện mặc định theo Mẫu 5) ──────────────────────────────────────
     // 1. Cỡ nút
@@ -904,6 +903,66 @@ private fun SingleNodePopoverBody(
             btnBg = PopupColors.Surface,
             decTag = "virtual_gamepad_btn_scale_minus",
             incTag = "virtual_gamepad_btn_scale_plus"
+        )
+    }
+
+    // 1b. Bề ngang & Bề dọc trực tiếp cho từng nút đơn (không giấu sâu trong [Thêm])
+    if (!isStick && !isCluster) {
+        val wPct = (nodeBehavior.widthScale * 100).roundToInt()
+        val hPct = (nodeBehavior.heightScale * 100).roundToInt()
+        val hasCustomDim = nodeBehavior.hasCustomDimensions()
+
+        HudSliderRow(
+            label = stringResource(R.string.vpad_pop_width),
+            valueText = "$wPct%",
+            value = nodeBehavior.widthScale.coerceIn(0.50f, 2.20f),
+            valueRange = 0.50f..2.20f,
+            onValueChange = { nextW ->
+                onBehaviorChange(nodeBehavior.copy(widthScale = nextW.coerceIn(0.50f, 2.20f)))
+            },
+            bgColor = PopupColors.Surface2
+        )
+
+        HudSliderRow(
+            label = stringResource(R.string.vpad_pop_height),
+            valueText = "$hPct%",
+            value = nodeBehavior.heightScale.coerceIn(0.50f, 2.20f),
+            valueRange = 0.50f..2.20f,
+            onValueChange = { nextH ->
+                onBehaviorChange(nodeBehavior.copy(heightScale = nextH.coerceIn(0.50f, 2.20f)))
+            },
+            bgColor = PopupColors.Surface2
+        )
+
+        if (hasCustomDim) {
+            HudButton(
+                text = stringResource(R.string.vpad_pop_reset_dims),
+                onClick = {
+                    onBehaviorChange(nodeBehavior.copy(widthScale = 1.0f, heightScale = 1.0f))
+                },
+                minHeight = 28.dp,
+                fontSize = 11.sp,
+                containerOverride = PopupColors.Surface2,
+                contentOverride = PopupColors.Cyan,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("virtual_gamepad_reset_dims_btn")
+            )
+        }
+    }
+
+    // Nếu cụm ABXY đang bị gộp, cho tách thành 4 nút A/B/X/Y ngay ở màn chỉnh chính
+    if (nodeId == "abxy" && !abxySplitMode) {
+        HudButton(
+            text = config.tr("⇄ Tách A/B/X/Y", "⇄ Split A/B/X/Y"),
+            onClick = onToggleAbxySplit,
+            minHeight = 34.dp,
+            fontSize = 12.sp,
+            containerOverride = PopupColors.Selected,
+            contentOverride = PopupColors.Accent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("virtual_gamepad_split_abxy_toggle")
         )
     }
 
@@ -1075,75 +1134,6 @@ private fun SingleNodePopoverBody(
         }
     }
 
-    // Tùy chỉnh bề ngang · bề dọc (nút đơn)
-    if (!isStick && !isCluster) {
-        val wPct = (nodeBehavior.widthScale * 100).roundToInt()
-        val hPct = (nodeBehavior.heightScale * 100).roundToInt()
-        val hasCustomDim = nodeBehavior.hasCustomDimensions()
-        val arrowPrefix = if (showCustomDimensionMenu) "▾" else "▸"
-        val dimSubTitle = if (hasCustomDim) {
-            config.tr(
-                "$arrowPrefix Chỉnh bề ngang · dọc ($wPct% × $hPct%)",
-                "$arrowPrefix Width · Height ($wPct% × $hPct%)"
-            )
-        } else {
-            config.tr(
-                "$arrowPrefix Tùy chỉnh bề ngang · bề dọc",
-                "$arrowPrefix Custom Width & Height"
-            )
-        }
-
-        HudButton(
-            text = dimSubTitle,
-            onClick = { showCustomDimensionMenu = !showCustomDimensionMenu },
-            minHeight = 32.dp,
-            fontSize = 11.5.sp,
-            containerOverride = if (showCustomDimensionMenu || hasCustomDim) PopupColors.Selected else PopupColors.Surface2,
-            contentOverride = if (showCustomDimensionMenu || hasCustomDim) PopupColors.Accent else PopupColors.Muted,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("virtual_gamepad_custom_dimensions_toggle")
-        )
-
-        if (showCustomDimensionMenu) {
-            HudSliderRow(
-                label = config.tr("Bề ngang", "Width"),
-                valueText = "$wPct%",
-                value = nodeBehavior.widthScale,
-                valueRange = 0.50f..2.50f,
-                onValueChange = { nextW ->
-                    onBehaviorChange(nodeBehavior.copy(widthScale = nextW.coerceIn(0.50f, 2.50f)))
-                },
-                bgColor = PopupColors.Surface2
-            )
-
-            HudSliderRow(
-                label = config.tr("Bề dọc", "Height"),
-                valueText = "$hPct%",
-                value = nodeBehavior.heightScale,
-                valueRange = 0.50f..2.50f,
-                onValueChange = { nextH ->
-                    onBehaviorChange(nodeBehavior.copy(heightScale = nextH.coerceIn(0.50f, 2.50f)))
-                },
-                bgColor = PopupColors.Surface2
-            )
-
-            if (hasCustomDim) {
-                HudButton(
-                    text = config.tr("↺ Đặt lại ngang · dọc (100%)", "↺ Reset Width · Height"),
-                    onClick = {
-                        onBehaviorChange(nodeBehavior.copy(widthScale = 1.0f, heightScale = 1.0f))
-                    },
-                    minHeight = 28.dp,
-                    fontSize = 11.sp,
-                    containerOverride = PopupColors.Surface2,
-                    contentOverride = PopupColors.Cyan,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
-
     if (isStick) {
         val isLeft = nodeId == "left_stick"
         val innerDz = if (isLeft) config.leftStickInnerDeadzone else config.rightStickInnerDeadzone
@@ -1215,7 +1205,7 @@ private fun SingleNodePopoverBody(
         // Hình dáng nút (nút trống tùy chỉnh)
         if (customButtonDef != null) {
             val shapeSelectedIdx = when {
-                showCustomDimensionMenu || nodeBehavior.hasCustomDimensions() -> 2
+                nodeBehavior.hasCustomDimensions() -> 2
                 customButtonDef.isRound -> 0
                 else -> 1
             }
@@ -1230,21 +1220,21 @@ private fun SingleNodePopoverBody(
                 onSelect = { idx ->
                     when (idx) {
                         0 -> {
-                            showCustomDimensionMenu = false
                             onCustomButtonDefChange(customButtonDef.copy(isRound = true))
                             if (nodeBehavior.hasCustomDimensions()) {
                                 onBehaviorChange(nodeBehavior.copy(widthScale = 1.0f, heightScale = 1.0f))
                             }
                         }
                         1 -> {
-                            showCustomDimensionMenu = false
                             onCustomButtonDefChange(customButtonDef.copy(isRound = false))
                             if (nodeBehavior.hasCustomDimensions()) {
                                 onBehaviorChange(nodeBehavior.copy(widthScale = 1.0f, heightScale = 1.0f))
                             }
                         }
                         2 -> {
-                            showCustomDimensionMenu = true
+                            if (!nodeBehavior.hasCustomDimensions()) {
+                                onBehaviorChange(nodeBehavior.copy(widthScale = 1.24f, heightScale = 0.88f))
+                            }
                         }
                     }
                 },
@@ -1488,18 +1478,14 @@ private fun SingleNodePopoverBody(
             fontSize = 11.sp
         )
 
-        if (nodeId == "abxy" || nodeId in setOf("btn_a", "btn_b", "btn_x", "btn_y")) {
+        if (abxySplitMode && (nodeId == "abxy" || nodeId in setOf("btn_a", "btn_b", "btn_x", "btn_y"))) {
             HudButton(
-                text = if (abxySplitMode) {
-                    config.tr("⇄ Gộp ABXY", "⇄ Merge ABXY")
-                } else {
-                    config.tr("⇄ Tách A/B/X/Y", "⇄ Split A/B/X/Y")
-                },
+                text = config.tr("⇄ Gộp ABXY", "⇄ Merge ABXY"),
                 onClick = onToggleAbxySplit,
                 minHeight = 34.dp,
                 fontSize = 12.sp,
                 containerOverride = PopupColors.Surface2,
-                contentOverride = if (abxySplitMode) PopupColors.Accent else PopupColors.Text,
+                contentOverride = PopupColors.Accent,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("virtual_gamepad_split_abxy_toggle")

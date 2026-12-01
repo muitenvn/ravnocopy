@@ -66,7 +66,7 @@ data class ResolvedAutoGamepadProfile(
     val behaviors: Map<String, GamepadButtonBehavior> = emptyMap(),
     val toggleButtons: Set<String> = emptySet(),
     val analogSwipeTriggers: Boolean? = null,
-    val abxySplit: Boolean = false,
+    val abxySplit: Boolean = true,
     val dpadSplit: Boolean = false,
     val customButtons: List<CustomGamepadButtonDef> = emptyList()
 ) {
@@ -203,6 +203,38 @@ object SmartGamepadLayoutCatalog {
         "custom_3" to (0.50f to 0.50f),
         "custom_4" to (0.50f to 0.50f)
     )
+
+    // Kích thước gốc (dp) từng nút để kiểm tra va chạm hình học thực tế (scale × widthScale × heightScale)
+    private val NODE_BASE_SIZES_DP: Map<String, Pair<Float, Float>> = mapOf(
+        "btn_lt" to (62f to 36f),
+        "btn_rt" to (62f to 36f),
+        "btn_lb" to (54f to 34f),
+        "btn_rb" to (54f to 34f),
+        "btn_l3" to (40f to 30f),
+        "btn_r3" to (40f to 30f),
+        "btn_view" to (62f to 28f),
+        "btn_xbox" to (32f to 32f),
+        "btn_menu" to (66f to 28f),
+        "left_stick" to (122f to 122f),
+        "right_stick" to (122f to 122f),
+        "dpad" to (104f to 104f),
+        "dpad_up" to (38f to 38f),
+        "dpad_down" to (38f to 38f),
+        "dpad_left" to (38f to 38f),
+        "dpad_right" to (38f to 38f),
+        "abxy" to (132f to 132f),
+        "btn_y" to (46f to 46f),
+        "btn_a" to (46f to 46f),
+        "btn_x" to (46f to 46f),
+        "btn_b" to (46f to 46f),
+        "custom_1" to (56f to 40f),
+        "custom_2" to (56f to 40f),
+        "custom_3" to (56f to 40f),
+        "custom_4" to (56f to 40f)
+    )
+
+    private val SPLIT_ABXY_NODE_IDS = setOf("btn_a", "btn_b", "btn_x", "btn_y")
+    private val SPLIT_DPAD_NODE_IDS = setOf("dpad_up", "dpad_down", "dpad_left", "dpad_right")
 
     // Dấu vân tay của các bản gieo tự động v1 cũ (chưa từng chỉnh tay) để tự nâng cấp lên v2
     private val LEGACY_V1_GENRE_SCALE_MAPS: List<Map<String, Float>> = listOf(
@@ -551,6 +583,19 @@ object SmartGamepadLayoutCatalog {
             }
         }
 
+        val behaviors = LinkedHashMap<String, GamepadButtonBehavior>()
+        obj.optJSONObject("behaviors")?.let { bObj ->
+            val it = bObj.keys()
+            while (it.hasNext() && behaviors.size < MAX_NODES_PER_PROFILE) {
+                val nodeId = it.next()
+                if (!isAllowedNodeId(nodeId, activeCustomIds)) continue
+                val entry = bObj.optJSONObject(nodeId) ?: continue
+                parseBehaviorEntry(entry)?.let { b ->
+                    if (!b.isDefault()) behaviors[nodeId] = b
+                }
+            }
+        }
+
         val rawOffsets = LinkedHashMap<String, Pair<Float, Float>>()
         customInlineOffsets.forEach { (k, v) -> rawOffsets[k] = v }
         obj.optJSONObject("offsets")?.let { offObj ->
@@ -562,7 +607,7 @@ object SmartGamepadLayoutCatalog {
                 }
             }
         }
-        val offsets = sanitizeAndValidateOffsets(rawOffsets)
+        val offsets = sanitizeAndValidateOffsets(rawOffsets, scales, behaviors)
 
         val rawPortraitOffsets = LinkedHashMap<String, Pair<Float, Float>>()
         obj.optJSONObject("portraitOffsets")?.let { pOffObj ->
@@ -574,7 +619,7 @@ object SmartGamepadLayoutCatalog {
                 }
             }
         }
-        val portraitOffsets = sanitizeAndValidateOffsets(rawPortraitOffsets)
+        val portraitOffsets = sanitizeAndValidateOffsets(rawPortraitOffsets, scales, behaviors)
 
         val hidden = LinkedHashSet<String>()
         obj.optJSONArray("hiddenButtons")?.let { hArr ->
@@ -604,19 +649,6 @@ object SmartGamepadLayoutCatalog {
         val analogSwipeTriggers: Boolean? = if (obj.has("analogSwipeTriggers") && !obj.isNull("analogSwipeTriggers")) {
             obj.optBoolean("analogSwipeTriggers")
         } else null
-
-        val behaviors = LinkedHashMap<String, GamepadButtonBehavior>()
-        obj.optJSONObject("behaviors")?.let { bObj ->
-            val it = bObj.keys()
-            while (it.hasNext() && behaviors.size < MAX_NODES_PER_PROFILE) {
-                val nodeId = it.next()
-                if (!isAllowedNodeId(nodeId, activeCustomIds)) continue
-                val entry = bObj.optJSONObject(nodeId) ?: continue
-                parseBehaviorEntry(entry)?.let { b ->
-                    if (!b.isDefault()) behaviors[nodeId] = b
-                }
-            }
-        }
 
         val profileSchemaVersion = obj.optInt("schemaVersion", catalogSchemaVersion).coerceIn(1, 2)
         val hasV2RichData = offsets.isNotEmpty() ||
@@ -687,8 +719,8 @@ object SmartGamepadLayoutCatalog {
         }
         return profile.copy(
             schemaVersion = 2,
-            offsets = sanitizeAndValidateOffsets(mergedOffsets),
-            portraitOffsets = sanitizeAndValidateOffsets(mergedPortraitOffsets),
+            offsets = sanitizeAndValidateOffsets(mergedOffsets, mergedScales, mergedBehaviors),
+            portraitOffsets = sanitizeAndValidateOffsets(mergedPortraitOffsets, mergedScales, mergedBehaviors),
             scales = mergedScales,
             opacities = if (profile.opacities.isNotEmpty()) profile.opacities else base.opacities,
             hiddenButtons = mergedHidden,
@@ -751,38 +783,89 @@ object SmartGamepadLayoutCatalog {
 
     /**
      * Bảo đảm mọi vị trí theo tỉ lệ nằm gọn trong khung màn hình [0.04..0.96]
-     * và không để 2 cụm điều khiển lớn chồng đè khít lên nhau.
+     * và kiểm tra va chạm hình chữ nhật (AABB) theo đúng kích thước thực tế (scale × bề ngang × bề dọc)
+     * cho tất cả nút (kể cả ABXY tách rời, cò vai, L3/R3, nút tùy chỉnh). Nếu bị chồng, tự đẩy nhẹ tách ra.
      */
     internal fun sanitizeAndValidateOffsets(
-        rawOffsets: Map<String, Pair<Float, Float>>
+        rawOffsets: Map<String, Pair<Float, Float>>,
+        scales: Map<String, Float> = emptyMap(),
+        behaviors: Map<String, GamepadButtonBehavior> = emptyMap()
     ): Map<String, Pair<Float, Float>> {
         if (rawOffsets.isEmpty()) return emptyMap()
+
+        val refW = 800f
+        val refH = 390f
+        val gapX = 8f / refW
+        val gapY = 8f / refH
+
+        data class PlacedNode(
+            val id: String,
+            var cx: Float,
+            var cy: Float,
+            val halfW: Float,
+            val halfH: Float
+        )
+
+        fun areMutuallyExclusive(a: String, b: String): Boolean {
+            if ((a == "abxy" && b in SPLIT_ABXY_NODE_IDS) || (b == "abxy" && a in SPLIT_ABXY_NODE_IDS)) return true
+            if ((a == "dpad" && b in SPLIT_DPAD_NODE_IDS) || (b == "dpad" && a in SPLIT_DPAD_NODE_IDS)) return true
+            return false
+        }
+
         val safe = LinkedHashMap<String, Pair<Float, Float>>()
-        val placedMajorPositions = mutableListOf<Pair<String, Pair<Float, Float>>>()
+        val placed = mutableListOf<PlacedNode>()
 
         for ((nodeId, pair) in rawOffsets) {
             val anchor = DEFAULT_NODE_ANCHORS[nodeId] ?: continue
-            var dx = pair.first.coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
-            var dy = pair.second.coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+            val baseSize = NODE_BASE_SIZES_DP[nodeId] ?: (46f to 46f)
+            val nodeScale = (scales[nodeId] ?: 1.0f).coerceIn(MIN_SCALE, MAX_SCALE)
+            val beh = behaviors[nodeId]
+            val wScale = (beh?.widthScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+            val hScale = (beh?.heightScale ?: 1.0f).coerceIn(0.50f, 2.20f)
 
-            // Ràng buộc tâm nút luôn nằm trong màn hình [0.04..0.96]
-            val targetX = (anchor.first + dx).coerceIn(0.04f, 0.96f)
-            val targetY = (anchor.second + dy).coerceIn(0.04f, 0.96f)
-            dx = targetX - anchor.first
-            dy = targetY - anchor.second
+            val halfW = ((baseSize.first * nodeScale * wScale) / refW) * 0.5f
+            val halfH = ((baseSize.second * nodeScale * hScale) / refH) * 0.5f
+            val minX = (0.04f + halfW).coerceAtMost(0.45f)
+            val maxX = (0.96f - halfW).coerceAtLeast(0.55f)
+            val minY = (0.04f + halfH).coerceAtMost(0.45f)
+            val maxY = (0.96f - halfH).coerceAtLeast(0.55f)
 
-            if (nodeId in MAJOR_OVERLAP_CHECK_NODES) {
-                val collides = placedMajorPositions.any { (_, pos) ->
-                    hypot((targetX - pos.first).toDouble(), (targetY - pos.second).toDouble()) < MIN_MAJOR_NODE_DISTANCE
+            val clampedDx = pair.first.coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+            val clampedDy = pair.second.coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+            var cx = (anchor.first + clampedDx).coerceIn(minX, maxX)
+            var cy = (anchor.second + clampedDy).coerceIn(minY, maxY)
+
+            // Đẩy nhẹ nếu đè lên bất kỳ nút nào đã đặt trước đó (tối đa 4 vòng hội tụ)
+            repeat(4) {
+                var nudged = false
+                for (other in placed) {
+                    if (areMutuallyExclusive(nodeId, other.id)) continue
+                    val reqX = halfW + other.halfW + gapX
+                    val reqY = halfH + other.halfH + gapY
+                    val distX = cx - other.cx
+                    val distY = cy - other.cy
+                    val overlapX = reqX - abs(distX)
+                    val overlapY = reqY - abs(distY)
+                    if (overlapX > 0.001f && overlapY > 0.001f) {
+                        if (overlapX < overlapY) {
+                            val dir = if (distX >= 0f) 1f else -1f
+                            cx = (cx + dir * (overlapX + 0.002f)).coerceIn(minX, maxX)
+                        } else {
+                            val dir = if (distY >= 0f) 1f else -1f
+                            cy = (cy + dir * (overlapY + 0.002f)).coerceIn(minY, maxY)
+                        }
+                        nudged = true
+                    }
                 }
-                if (collides) {
-                    continue
-                }
-                placedMajorPositions.add(nodeId to (targetX to targetY))
+                if (!nudged) return@repeat
             }
 
-            if (abs(dx) >= 0.004f || abs(dy) >= 0.004f) {
-                safe[nodeId] = dx to dy
+            placed.add(PlacedNode(nodeId, cx, cy, halfW, halfH))
+
+            val finalDx = (cx - anchor.first).coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+            val finalDy = (cy - anchor.second).coerceIn(-MAX_OFFSET_RATIO, MAX_OFFSET_RATIO)
+            if (abs(finalDx) >= 0.004f || abs(finalDy) >= 0.004f) {
+                safe[nodeId] = finalDx to finalDy
             }
         }
         return safe

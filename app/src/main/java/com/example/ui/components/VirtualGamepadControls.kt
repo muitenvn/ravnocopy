@@ -786,7 +786,7 @@ internal fun StandaloneDpadButton(
         Text(
             text = if (isLatched) "$symbol•" else symbol,
             color = if (isActive) HudAccent else PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f)),
-            fontSize = (13f * scale).sp,
+            fontSize = (13f * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp,
             fontWeight = FontWeight.ExtraBold
         )
     }
@@ -1004,7 +1004,7 @@ internal fun GamepadTriggerButton(
             },
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = (11.5f * scale).sp,
+            fontSize = (11.5f * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp,
             maxLines = 1
         )
     }
@@ -1060,7 +1060,7 @@ internal fun GamepadShoulderButton(
                 },
                 fontFamily = SpaceGroteskFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = (11.5f * scale).sp,
+                fontSize = (11.5f * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp,
                 maxLines = 1
             )
         }
@@ -1354,7 +1354,7 @@ internal fun GamepadShoulderButton(
                 else -> PadBtnText.copy(alpha = opacity.coerceIn(0.25f, 1.0f))
             },
             fontWeight = FontWeight.Bold,
-            fontSize = (11.5f * scale).sp
+            fontSize = (11.5f * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp
         )
     }
 }
@@ -1392,7 +1392,7 @@ internal fun GamepadThumbClickMiniButton(
             },
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = (10f * scale).sp,
+            fontSize = (10f * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp,
             maxLines = 1
         )
     }
@@ -1529,7 +1529,7 @@ internal fun StandaloneAbxyButton(
             },
             fontFamily = SpaceGroteskFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = (15.5f * scale).sp,
+            fontSize = (15.5f * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp,
             maxLines = 1
         )
     }
@@ -1576,7 +1576,7 @@ internal fun CustomVirtualGamepadButton(
                 else -> HudCyan.copy(alpha = opacity.coerceIn(0.35f, 1.0f))
             },
             fontWeight = FontWeight.ExtraBold,
-            fontSize = (if (badge.length > 3) 10.5f * scale else 13f * scale).sp,
+            fontSize = ((if (badge.length > 3) 10.5f else 13f) * scale * minOf(widthScale, heightScale).coerceIn(0.76f, 1.25f)).sp,
             maxLines = 1
         )
     }

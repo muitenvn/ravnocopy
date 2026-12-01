@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">折りたたむ</string>
     <string name="vpad_pop_done">完了</string>
     <string name="vpad_pop_size">サイズ</string>
+    <string name="vpad_pop_width">横幅</string>
+    <string name="vpad_pop_height">縦幅</string>
+    <string name="vpad_pop_reset_dims">↺ 縦横比をリセット (100%)</string>
     <string name="vpad_pop_opacity">不透明度</string>
     <string name="vpad_pop_press_mode">入力方式</string>
     <string name="vpad_pop_edit_buttons">ボタン位置を編集</string>

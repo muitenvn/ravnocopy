@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">Menos</string>
     <string name="vpad_pop_done">Concluir</string>
     <string name="vpad_pop_size">Tamanho</string>
+    <string name="vpad_pop_width">Largura</string>
+    <string name="vpad_pop_height">Altura</string>
+    <string name="vpad_pop_reset_dims">↺ Redefinir L · A (100%)</string>
     <string name="vpad_pop_opacity">Opacidade</string>
     <string name="vpad_pop_press_mode">Modo de toque</string>
     <string name="vpad_pop_edit_buttons">Editar botões</string>

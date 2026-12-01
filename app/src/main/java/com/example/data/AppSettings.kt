@@ -795,7 +795,7 @@ data class PerGameGamepadLayout(
     val behaviors: String = "",
     val customButtons: String = "",
     val hiddenButtons: String = "",
-    val abxySplit: Boolean = false,
+    val abxySplit: Boolean = true,
     val dpadSplit: Boolean = false,
     val userEdited: Boolean = true
 )
@@ -840,7 +840,7 @@ data class AppConfig(
     val gamepadButtonBehaviors: String = "",
     val gamepadCustomButtons: String = "",
     val gamepadHiddenButtons: String = "",
-    val gamepadAbxySplitMode: Boolean = false,
+    val gamepadAbxySplitMode: Boolean = true,
     val gamepadDpadSplitMode: Boolean = false,
     val gamepadLayoutMode: GamepadLayoutMode = GamepadLayoutMode.PER_GAME,
     val usePerGameGamepadLayout: Boolean = true,
@@ -1100,7 +1100,7 @@ object SettingsRepository {
             gamepadButtonBehaviors = sp.getString("gamepad_button_behaviors", "") ?: "",
             gamepadCustomButtons = sp.getString("gamepad_custom_buttons", "") ?: "",
             gamepadHiddenButtons = sp.getString("gamepad_hidden_buttons", "") ?: "",
-            gamepadAbxySplitMode = sp.getBoolean("gamepad_abxy_split_mode", false),
+            gamepadAbxySplitMode = sp.getBoolean("gamepad_abxy_split_mode", true),
             gamepadDpadSplitMode = sp.getBoolean("gamepad_dpad_split_mode", false),
             gamepadLayoutMode = run {
                 val rawMode = sp.getString("gamepad_layout_mode", null)
@@ -2107,7 +2107,7 @@ object SettingsRepository {
                 gamepadButtonBehaviors = "",
                 gamepadCustomButtons = "",
                 gamepadHiddenButtons = "",
-                gamepadAbxySplitMode = false,
+                gamepadAbxySplitMode = true,
                 gamepadDpadSplitMode = false
             )
         }

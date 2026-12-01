@@ -238,6 +238,7 @@ fun VirtualGamepadOverlay(
         config.gamepadLayoutPreset,
         config.gamepadCustomOffsets,
         config.gamepadButtonScales,
+        config.gamepadButtonBehaviors,
         config.gamepadHiddenButtons,
         config.gamepadAbxySplitMode,
         effectiveFingerCount,
@@ -247,19 +248,18 @@ fun VirtualGamepadOverlay(
     ) {
         val noCustomGlobal = config.gamepadCustomOffsets.isBlank() &&
             config.gamepadButtonScales.isBlank() &&
-            config.gamepadHiddenButtons.isBlank() &&
-            !config.gamepadAbxySplitMode
-        val needsPresetOrFingerProfile = config.gamepadLayoutPreset != GamepadLayoutPreset.STANDARD ||
-            effectiveFingerCount != GamepadFingerCount.TWO
+            config.gamepadButtonBehaviors.isBlank() &&
+            config.gamepadHiddenButtons.isBlank()
         if (activeAutoProfile == null &&
             perGameLayout == null &&
-            noCustomGlobal &&
-            needsPresetOrFingerProfile
+            noCustomGlobal
         ) {
             SmartGamepadLayoutCatalog.buildProfileForPreset(
                 preset = config.gamepadLayoutPreset,
                 fingerCount = effectiveFingerCount
-            ).toPerGameSeed(forPortrait = false)
+            ).toPerGameSeed(forPortrait = false).copy(
+                abxySplit = config.gamepadAbxySplitMode
+            )
         } else null
     }
     val activeLayer = perGameLayout ?: autoSeed ?: legacyPresetSeed
@@ -336,16 +336,88 @@ fun VirtualGamepadOverlay(
         parseHiddenButtons(effectiveHiddenRaw)
     }
 
-    // Tự co tỉ lệ chống chồng đè nút theo kích thước khung hiển thị thực tế (cả dọc lẫn ngang)
+    fun rawNodeScaleMult(nodeId: String): Float {
+        val rawMult = customButtonScales[nodeId] ?: 1.0f
+        return if (isPortraitViewport && perGameLayout == null) {
+            rawMult.coerceIn(0.80f, 1.08f)
+        } else {
+            rawMult.coerceIn(0.50f, 2.00f)
+        }
+    }
+
+    fun nodeDimScales(nodeId: String): Pair<Float, Float> {
+        val b = customButtonBehaviors[nodeId]
+        val w = (b?.widthScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+        val h = (b?.heightScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+        return w to h
+    }
+
+    fun computeSplitAbxyGeom(baseScale: Float): SplitDiamondClusterGeometry {
+        fun btnSize(id: String): Pair<Float, Float> {
+            val s = (baseScale * rawNodeScaleMult(id)).coerceIn(0.45f, 2.50f)
+            val (w, h) = nodeDimScales(id)
+            return (46f * s * w) to (46f * s * h)
+        }
+        val (wY, hY) = btnSize("btn_y")
+        val (wA, hA) = btnSize("btn_a")
+        val (wX, hX) = btnSize("btn_x")
+        val (wB, hB) = btnSize("btn_b")
+        return VirtualGamepadLayoutSolver.computeDiamondClusterGeometry(
+            wTop = wY, hTop = hY,
+            wBottom = wA, hBottom = hA,
+            wLeft = wX, hLeft = hX,
+            wRight = wB, hRight = hB,
+            minGapDp = (7f * baseScale).coerceAtLeast(5f)
+        )
+    }
+
+    fun computeSplitDpadGeom(baseScale: Float): SplitDiamondClusterGeometry {
+        fun btnSize(id: String): Pair<Float, Float> {
+            val s = (baseScale * rawNodeScaleMult(id)).coerceIn(0.45f, 2.50f)
+            val (w, h) = nodeDimScales(id)
+            return (38f * s * w) to (38f * s * h)
+        }
+        val (wU, hU) = btnSize("dpad_up")
+        val (wD, hD) = btnSize("dpad_down")
+        val (wL, hL) = btnSize("dpad_left")
+        val (wR, hR) = btnSize("dpad_right")
+        return VirtualGamepadLayoutSolver.computeDiamondClusterGeometry(
+            wTop = wU, hTop = hU,
+            wBottom = wD, hBottom = hD,
+            wLeft = wL, hLeft = hL,
+            wRight = wR, hRight = hR,
+            minGapDp = (6f * baseScale).coerceAtLeast(4f)
+        )
+    }
+
+    // Tự co tỉ lệ chống chồng đè nút theo kích thước thực tế (scale × bề ngang × bề dọc) ở cả màn dọc và ngang
     val viewportWidthDp = remember(rootSizePx.width, density) {
         if (rootSizePx.width > 0) with(density) { rootSizePx.width.toDp() } else 0.dp
     }
     val viewportHeightDp = remember(rootSizePx.height, density) {
         if (rootSizePx.height > 0) with(density) { rootSizePx.height.toDp() } else 0.dp
     }
+
+    val portraitTriggerBoost = if (effectiveFingerCount.fingers >= 3) 1.05f else 1.0f
+    val unscaledPortraitShoulderW = (
+        (if ("btn_lt" !in hiddenButtons) 62f * rawNodeScaleMult("btn_lt") * nodeDimScales("btn_lt").first * portraitTriggerBoost else 0f) +
+            (if ("btn_lb" !in hiddenButtons) 54f * rawNodeScaleMult("btn_lb") * nodeDimScales("btn_lb").first else 0f) +
+            (if ("btn_l3" !in hiddenButtons) 40f * rawNodeScaleMult("btn_l3") * nodeDimScales("btn_l3").first else 0f) +
+            (if ("btn_r3" !in hiddenButtons) 40f * rawNodeScaleMult("btn_r3") * nodeDimScales("btn_r3").first else 0f) +
+            (if ("btn_rb" !in hiddenButtons) 54f * rawNodeScaleMult("btn_rb") * nodeDimScales("btn_rb").first else 0f) +
+            (if ("btn_rt" !in hiddenButtons) 62f * rawNodeScaleMult("btn_rt") * nodeDimScales("btn_rt").first * portraitTriggerBoost else 0f)
+        ).coerceAtLeast(240f)
+    val unscaledPortraitShoulderMaxH = maxOf(
+        if ("btn_lt" !in hiddenButtons) 36f * rawNodeScaleMult("btn_lt") * nodeDimScales("btn_lt").second * portraitTriggerBoost else 0f,
+        if ("btn_rt" !in hiddenButtons) 36f * rawNodeScaleMult("btn_rt") * nodeDimScales("btn_rt").second * portraitTriggerBoost else 0f,
+        if ("btn_lb" !in hiddenButtons) 34f * rawNodeScaleMult("btn_lb") * nodeDimScales("btn_lb").second else 0f,
+        if ("btn_rb" !in hiddenButtons) 34f * rawNodeScaleMult("btn_rb") * nodeDimScales("btn_rb").second else 0f,
+        36f
+    )
+
     val portraitShoulderScale = if (viewportWidthDp > 0.dp) {
-        ((viewportWidthDp.value - 24f) / 396f).coerceIn(0.66f, 0.98f)
-    } else 0.86f
+        ((viewportWidthDp.value - 44f) / unscaledPortraitShoulderW).coerceIn(0.56f, 0.96f)
+    } else 0.84f
     val portraitSystemScale = if (viewportWidthDp > 0.dp) {
         ((viewportWidthDp.value - 24f) / 316f).coerceIn(0.76f, 1.00f)
     } else 0.90f
@@ -353,18 +425,33 @@ fun VirtualGamepadOverlay(
         ((viewportWidthDp.value - 44f) / 600f).coerceIn(0.68f, 1.06f)
     } else 1.0f
 
+    val abxyUnscaledGeom = if (abxySplitMode) computeSplitAbxyGeom(1.0f) else null
+    val dpadUnscaledGeom = if (dpadSplitMode) computeSplitDpadGeom(1.0f) else null
+    val abxyUnscaledW = abxyUnscaledGeom?.boxWidthDp ?: (132f * rawNodeScaleMult("abxy"))
+    val abxyUnscaledH = abxyUnscaledGeom?.boxHeightDp ?: (132f * rawNodeScaleMult("abxy"))
+    val dpadUnscaledW = dpadUnscaledGeom?.boxWidthDp ?: (104f * rawNodeScaleMult("dpad"))
+    val dpadUnscaledH = dpadUnscaledGeom?.boxHeightDp ?: (104f * rawNodeScaleMult("dpad"))
+    val lStickUnscaled = 122f * rawNodeScaleMult("left_stick")
+    val rStickUnscaled = 122f * rawNodeScaleMult("right_stick")
+
     val safeScaleCap = if (viewportWidthDp > 0.dp && viewportHeightDp > 0.dp) {
         if (isPortraitViewport) {
-            val lowerDeckMaxHDp = (viewportHeightDp.value * 0.54f).coerceAtLeast(260f)
+            val lowerDeckMaxHDp = (viewportHeightDp.value * 0.56f).coerceAtLeast(260f)
             val customRowReserve = if (customButtonsList.isNotEmpty()) 50f else 0f
-            val headerReserve = 34f + 42f * portraitShoulderScale + customRowReserve + 30f
-            val widthCap = (viewportWidthDp.value - 44f) / 266f
-            val heightCap = (lowerDeckMaxHDp - headerReserve) / 268f
-            minOf(widthCap, heightCap).coerceIn(0.66f, 1.16f)
+            val headerReserve = 34f + (unscaledPortraitShoulderMaxH * portraitShoulderScale) + customRowReserve + 32f
+            val row3UnscaledW = lStickUnscaled + abxyUnscaledW + 18f
+            val row4UnscaledW = dpadUnscaledW + rStickUnscaled + 26f
+            val deckUnscaledH = maxOf(lStickUnscaled, abxyUnscaledH) + maxOf(dpadUnscaledH, rStickUnscaled) + 14f
+            val widthCap = (viewportWidthDp.value - 28f) / maxOf(row3UnscaledW, row4UnscaledW, 250f)
+            val heightCap = (lowerDeckMaxHDp - headerReserve) / deckUnscaledH.coerceAtLeast(220f)
+            minOf(widthCap, heightCap).coerceIn(0.56f, 1.14f)
         } else {
-            val widthCap = (viewportWidthDp.value - 52f) / 516f
-            val heightCap = (viewportHeightDp.value - 78f) / 212f
-            minOf(widthCap, heightCap).coerceIn(0.70f, 1.38f)
+            val leftGroupW = lStickUnscaled + dpadUnscaledW + 14f
+            val rightGroupW = rStickUnscaled + abxyUnscaledW + 14f
+            val landscapeMaxBottomH = maxOf(lStickUnscaled, dpadUnscaledH, rStickUnscaled, abxyUnscaledH)
+            val widthCap = (viewportWidthDp.value - 32f) / (leftGroupW + rightGroupW + 52f).coerceAtLeast(500f)
+            val heightCap = (viewportHeightDp.value - 72f) / (landscapeMaxBottomH + 64f).coerceAtLeast(210f)
+            minOf(widthCap, heightCap).coerceIn(0.64f, 1.36f)
         }
     } else {
         1.35f
@@ -730,7 +817,7 @@ fun VirtualGamepadOverlay(
         }
     }
 
-    fun resolveNodeOffsetPx(key: String): Pair<Float, Float> {
+    fun resolveRawNodeOffsetPx(key: String): Pair<Float, Float> {
         val rawVal = customOffsets[key] ?: return 0f to 0f
         val w = rootSizePx.width
         val h = rootSizePx.height
@@ -746,6 +833,299 @@ fun VirtualGamepadOverlay(
             rawVal.x.coerceIn(-w * 0.85f, w * 0.85f) to rawVal.y.coerceIn(-h * 0.85f, h * 0.85f)
         } else {
             rawVal.x to rawVal.y
+        }
+    }
+
+    // Bộ tách va chạm tự động thời gian thực trên màn hình ngang cho bố cục tự động (tính đúng scale × ngang × dọc)
+    val landscapeCollisionDeltaPx: Map<String, Pair<Float, Float>> = remember(
+        isPortraitViewport,
+        isEditPositionMode,
+        perGameLayout,
+        rootSizePx,
+        density,
+        effectiveOffsetsRaw,
+        effectiveScalesRaw,
+        effectiveBehaviorsRaw,
+        effectiveCustomButtonsRaw,
+        hiddenButtons,
+        abxySplitMode,
+        dpadSplitMode,
+        effectiveScale,
+        rightStickBaseScale,
+        landscapeTopBarScale
+    ) {
+        if (isPortraitViewport || isEditPositionMode || perGameLayout != null || rootSizePx.width <= 0 || rootSizePx.height <= 0) {
+            emptyMap()
+        } else {
+            val vw = rootSizePx.width.toFloat()
+            val vh = rootSizePx.height.toFloat()
+            fun dpPx(v: Float): Float = with(density) { v.dp.toPx() }
+            val shoulderBase = minOf(effectiveScale, landscapeTopBarScale)
+            val systemBase = minOf(1.0f, landscapeTopBarScale)
+
+            fun measuredSizePx(nodeId: String, baseW: Float, baseH: Float, baseScale: Float): Pair<Float, Float> {
+                val s = nodeScale(nodeId, baseScale)
+                val (ws, hs) = nodeDimScales(nodeId)
+                return dpPx(baseW * s * ws) to dpPx(baseH * s * hs)
+            }
+
+            val specs = mutableListOf<LandscapeLayoutNodeSpec>()
+
+            // Chướng ngại vật cố định cho thanh hệ thống ở giữa trên (View, Ravno Guide, Menu, Cài đặt)
+            val sysW = dpPx(232f * systemBase)
+            val sysH = dpPx(34f * systemBase)
+            specs.add(
+                LandscapeLayoutNodeSpec(
+                    id = "__system_bar_guard",
+                    baseLeftPx = (vw - sysW) * 0.5f,
+                    baseTopPx = dpPx(10f),
+                    widthPx = sysW,
+                    heightPx = sysH,
+                    rawOffsetX = 0f,
+                    rawOffsetY = 0f,
+                    mobility = 0f
+                )
+            )
+
+            // Hàng vai trên (LT/LB/L3 bên trái, R3/RB/RT bên phải)
+            val topPadH = dpPx(18f)
+            val topPadV = dpPx(10f)
+            val topGap = dpPx(8f)
+            val leftShoulderMeta = listOf(
+                Triple("btn_lt", 62f, 36f),
+                Triple("btn_lb", 54f, 34f),
+                Triple("btn_l3", 40f, 30f)
+            ).filter { it.first !in hiddenButtons }
+            val rightShoulderMeta = listOf(
+                Triple("btn_r3", 40f, 30f),
+                Triple("btn_rb", 54f, 34f),
+                Triple("btn_rt", 62f, 36f)
+            ).filter { it.first !in hiddenButtons }
+
+            val allShoulderSizes = (leftShoulderMeta + rightShoulderMeta).associate { (id, bw, bh) ->
+                id to measuredSizePx(id, bw, bh, shoulderBase)
+            }
+            val topRowMaxH = allShoulderSizes.values.maxOfOrNull { it.second } ?: dpPx(36f * shoulderBase)
+
+            var curLeftX = topPadH
+            leftShoulderMeta.forEach { (id, _, _) ->
+                val (w, h) = allShoulderSizes[id] ?: return@forEach
+                val (ox, oy) = resolveRawNodeOffsetPx(id)
+                specs.add(
+                    LandscapeLayoutNodeSpec(
+                        id = id,
+                        baseLeftPx = curLeftX,
+                        baseTopPx = topPadV + (topRowMaxH - h) * 0.5f,
+                        widthPx = w,
+                        heightPx = h,
+                        rawOffsetX = ox,
+                        rawOffsetY = oy,
+                        mobility = 1.0f
+                    )
+                )
+                curLeftX += w + topGap
+            }
+
+            var curRightEdge = vw - topPadH
+            rightShoulderMeta.asReversed().forEach { (id, _, _) ->
+                val (w, h) = allShoulderSizes[id] ?: return@forEach
+                curRightEdge -= w
+                val (ox, oy) = resolveRawNodeOffsetPx(id)
+                specs.add(
+                    LandscapeLayoutNodeSpec(
+                        id = id,
+                        baseLeftPx = curRightEdge,
+                        baseTopPx = topPadV + (topRowMaxH - h) * 0.5f,
+                        widthPx = w,
+                        heightPx = h,
+                        rawOffsetX = ox,
+                        rawOffsetY = oy,
+                        mobility = 1.0f
+                    )
+                )
+                curRightEdge -= topGap
+            }
+
+            // Cụm dưới trái: Cần trái + D-Pad
+            val edgePad = dpPx(16f)
+            val pairGap = dpPx(14f)
+            var leftBottomX = edgePad
+            if ("left_stick" !in hiddenButtons) {
+                val ls = dpPx(122f * nodeScale("left_stick", effectiveScale))
+                val (ox, oy) = resolveRawNodeOffsetPx("left_stick")
+                specs.add(
+                    LandscapeLayoutNodeSpec(
+                        id = "left_stick",
+                        baseLeftPx = leftBottomX,
+                        baseTopPx = vh - edgePad - ls,
+                        widthPx = ls,
+                        heightPx = ls,
+                        rawOffsetX = ox,
+                        rawOffsetY = oy,
+                        mobility = 0.35f
+                    )
+                )
+                leftBottomX += ls + pairGap
+            }
+            if (!dpadSplitMode) {
+                if ("dpad" !in hiddenButtons) {
+                    val ds = dpPx(104f * nodeScale("dpad", effectiveScale))
+                    val (ox, oy) = resolveRawNodeOffsetPx("dpad")
+                    specs.add(
+                        LandscapeLayoutNodeSpec(
+                            id = "dpad",
+                            baseLeftPx = leftBottomX,
+                            baseTopPx = vh - edgePad - ds,
+                            widthPx = ds,
+                            heightPx = ds,
+                            rawOffsetX = ox,
+                            rawOffsetY = oy,
+                            mobility = 0.75f
+                        )
+                    )
+                }
+            } else {
+                val dGeom = computeSplitDpadGeom(effectiveScale)
+                val boxTop = vh - edgePad - dpPx(dGeom.boxHeightDp)
+                listOf(
+                    "dpad_up" to dGeom.topPos,
+                    "dpad_down" to dGeom.bottomPos,
+                    "dpad_left" to dGeom.leftPos,
+                    "dpad_right" to dGeom.rightPos
+                ).forEach { (id, pos) ->
+                    if (id !in hiddenButtons) {
+                        val (w, h) = measuredSizePx(id, 38f, 38f, effectiveScale)
+                        val (ox, oy) = resolveRawNodeOffsetPx(id)
+                        specs.add(
+                            LandscapeLayoutNodeSpec(
+                                id = id,
+                                baseLeftPx = leftBottomX + dpPx(pos.first),
+                                baseTopPx = boxTop + dpPx(pos.second),
+                                widthPx = w,
+                                heightPx = h,
+                                rawOffsetX = ox,
+                                rawOffsetY = oy,
+                                mobility = 0.85f
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Cụm dưới phải: Cần phải + ABXY (gộp hoặc 4 nút tách rời theo hình thoi động)
+            val abxyBoxW: Float
+            val abxyBoxH: Float
+            val splitAbxyGeom = if (abxySplitMode) computeSplitAbxyGeom(effectiveScale) else null
+            if (splitAbxyGeom != null) {
+                abxyBoxW = dpPx(splitAbxyGeom.boxWidthDp)
+                abxyBoxH = dpPx(splitAbxyGeom.boxHeightDp)
+            } else if ("abxy" !in hiddenButtons) {
+                val s = dpPx(132f * nodeScale("abxy", effectiveScale))
+                abxyBoxW = s
+                abxyBoxH = s
+            } else {
+                abxyBoxW = 0f
+                abxyBoxH = 0f
+            }
+
+            val abxyBaseLeft = vw - edgePad - abxyBoxW
+            val abxyBaseTop = vh - edgePad - abxyBoxH
+
+            if ("right_stick" !in hiddenButtons) {
+                val rs = dpPx(122f * nodeScale("right_stick", rightStickBaseScale))
+                val rBaseLeft = if (abxyBoxW > 0f) abxyBaseLeft - pairGap - rs else vw - edgePad - rs
+                val (ox, oy) = resolveRawNodeOffsetPx("right_stick")
+                specs.add(
+                    LandscapeLayoutNodeSpec(
+                        id = "right_stick",
+                        baseLeftPx = rBaseLeft,
+                        baseTopPx = vh - edgePad - rs,
+                        widthPx = rs,
+                        heightPx = rs,
+                        rawOffsetX = ox,
+                        rawOffsetY = oy,
+                        mobility = 0.35f
+                    )
+                )
+            }
+
+            if (splitAbxyGeom != null) {
+                listOf(
+                    "btn_y" to splitAbxyGeom.topPos,
+                    "btn_a" to splitAbxyGeom.bottomPos,
+                    "btn_x" to splitAbxyGeom.leftPos,
+                    "btn_b" to splitAbxyGeom.rightPos
+                ).forEach { (id, pos) ->
+                    if (id !in hiddenButtons) {
+                        val (w, h) = measuredSizePx(id, 46f, 46f, effectiveScale)
+                        val (ox, oy) = resolveRawNodeOffsetPx(id)
+                        specs.add(
+                            LandscapeLayoutNodeSpec(
+                                id = id,
+                                baseLeftPx = abxyBaseLeft + dpPx(pos.first),
+                                baseTopPx = abxyBaseTop + dpPx(pos.second),
+                                widthPx = w,
+                                heightPx = h,
+                                rawOffsetX = ox,
+                                rawOffsetY = oy,
+                                mobility = 0.90f
+                            )
+                        )
+                    }
+                }
+            } else if ("abxy" !in hiddenButtons) {
+                val (ox, oy) = resolveRawNodeOffsetPx("abxy")
+                specs.add(
+                    LandscapeLayoutNodeSpec(
+                        id = "abxy",
+                        baseLeftPx = abxyBaseLeft,
+                        baseTopPx = abxyBaseTop,
+                        widthPx = abxyBoxW,
+                        heightPx = abxyBoxH,
+                        rawOffsetX = ox,
+                        rawOffsetY = oy,
+                        mobility = 0.70f
+                    )
+                )
+            }
+
+            // Nút phím tắt tùy chỉnh (neo giữa màn hình)
+            customButtonsList.forEach { customDef ->
+                val baseW = if (customDef.isRound) 46f else 62f
+                val baseH = if (customDef.isRound) 46f else 36f
+                val (w, h) = measuredSizePx(customDef.id, baseW, baseH, effectiveScale)
+                val (ox, oy) = resolveRawNodeOffsetPx(customDef.id)
+                specs.add(
+                    LandscapeLayoutNodeSpec(
+                        id = customDef.id,
+                        baseLeftPx = (vw - w) * 0.5f,
+                        baseTopPx = (vh - h) * 0.5f,
+                        widthPx = w,
+                        heightPx = h,
+                        rawOffsetX = ox,
+                        rawOffsetY = oy,
+                        mobility = 1.0f
+                    )
+                )
+            }
+
+            VirtualGamepadLayoutSolver.resolveLandscapeCollisions(
+                nodes = specs,
+                viewportW = vw,
+                viewportH = vh,
+                minGapPx = dpPx(6f),
+                marginPx = dpPx(6f)
+            )
+        }
+    }
+
+    fun resolveNodeOffsetPx(key: String): Pair<Float, Float> {
+        val (baseX, baseY) = resolveRawNodeOffsetPx(key)
+        val adj = landscapeCollisionDeltaPx[key]
+        return if (adj != null) {
+            (baseX + adj.first) to (baseY + adj.second)
+        } else {
+            baseX to baseY
         }
     }
 
@@ -1150,13 +1530,13 @@ fun VirtualGamepadOverlay(
                     }
                 }
             } else {
-                val splitBaseSize = 104.dp * padBaseScale
-                Box(modifier = Modifier.size(splitBaseSize)) {
+                val geom = computeSplitDpadGeom(padBaseScale)
+                Box(modifier = Modifier.size(width = geom.boxWidthDp.dp, height = geom.boxHeightDp.dp)) {
                     if ("dpad_up" !in hiddenButtons) {
                         val b = nodeBehavior("dpad_up")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
+                                .offset(x = geom.topPos.first.dp, y = geom.topPos.second.dp)
                                 .draggableGamepadNode("dpad_up")
                         ) {
                             StandaloneDpadButton(
@@ -1177,7 +1557,7 @@ fun VirtualGamepadOverlay(
                         val b = nodeBehavior("dpad_down")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .offset(x = geom.bottomPos.first.dp, y = geom.bottomPos.second.dp)
                                 .draggableGamepadNode("dpad_down")
                         ) {
                             StandaloneDpadButton(
@@ -1198,7 +1578,7 @@ fun VirtualGamepadOverlay(
                         val b = nodeBehavior("dpad_left")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
+                                .offset(x = geom.leftPos.first.dp, y = geom.leftPos.second.dp)
                                 .draggableGamepadNode("dpad_left")
                         ) {
                             StandaloneDpadButton(
@@ -1219,7 +1599,7 @@ fun VirtualGamepadOverlay(
                         val b = nodeBehavior("dpad_right")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterEnd)
+                                .offset(x = geom.rightPos.first.dp, y = geom.rightPos.second.dp)
                                 .draggableGamepadNode("dpad_right")
                         ) {
                             StandaloneDpadButton(
@@ -1277,13 +1657,13 @@ fun VirtualGamepadOverlay(
                     }
                 }
             } else {
-                val splitAbxyBoxSize = 132.dp * padBaseScale
-                Box(modifier = Modifier.size(splitAbxyBoxSize)) {
+                val geom = computeSplitAbxyGeom(padBaseScale)
+                Box(modifier = Modifier.size(width = geom.boxWidthDp.dp, height = geom.boxHeightDp.dp)) {
                     if ("btn_y" !in hiddenButtons) {
                         val b = nodeBehavior("btn_y")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
+                                .offset(x = geom.topPos.first.dp, y = geom.topPos.second.dp)
                                 .draggableGamepadNode("btn_y")
                         ) {
                             StandaloneAbxyButton(
@@ -1305,7 +1685,7 @@ fun VirtualGamepadOverlay(
                         val b = nodeBehavior("btn_a")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .offset(x = geom.bottomPos.first.dp, y = geom.bottomPos.second.dp)
                                 .draggableGamepadNode("btn_a")
                         ) {
                             StandaloneAbxyButton(
@@ -1327,7 +1707,7 @@ fun VirtualGamepadOverlay(
                         val b = nodeBehavior("btn_x")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
+                                .offset(x = geom.leftPos.first.dp, y = geom.leftPos.second.dp)
                                 .draggableGamepadNode("btn_x")
                         ) {
                             StandaloneAbxyButton(
@@ -1349,7 +1729,7 @@ fun VirtualGamepadOverlay(
                         val b = nodeBehavior("btn_b")
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterEnd)
+                                .offset(x = geom.rightPos.first.dp, y = geom.rightPos.second.dp)
                                 .draggableGamepadNode("btn_b")
                         ) {
                             StandaloneAbxyButton(

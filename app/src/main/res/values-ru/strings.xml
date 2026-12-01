@@ -546,6 +546,9 @@
     <string name="vpad_pop_less">Свернуть</string>
     <string name="vpad_pop_done">Готово</string>
     <string name="vpad_pop_size">Размер</string>
+    <string name="vpad_pop_width">Ширина</string>
+    <string name="vpad_pop_height">Высота</string>
+    <string name="vpad_pop_reset_dims">↺ Сбросить Ш · В (100%)</string>
     <string name="vpad_pop_opacity">Прозрачность</string>
     <string name="vpad_pop_press_mode">Режим нажатия</string>
     <string name="vpad_pop_edit_buttons">Настроить кнопки</string>
