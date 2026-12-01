@@ -24,7 +24,5 @@ my-upload-key.jks
 service-account*.json
 *-debug.log
 /public/
-*.mp4
-!app/src/main/res/raw/*.mp4
 *.webm
 
