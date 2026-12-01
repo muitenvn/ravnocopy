@@ -42,10 +42,17 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.R
 import com.example.data.AppLogger
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val TV_TRANSITION_VIDEO_RAW_NAME = "ravno_tv_transition"
+
+@Suppress("DiscouragedApi")
+private fun resolveTvTransitionVideoResId(context: Context): Int =
+    runCatching {
+        context.resources.getIdentifier(TV_TRANSITION_VIDEO_RAW_NAME, "raw", context.packageName)
+    }.getOrDefault(0)
 
 /**
  * Checks whether the TV transition video can and should play:
@@ -64,8 +71,9 @@ fun shouldPlayTvTransitionVideo(context: Context): Boolean {
         AppLogger.detail("UI", "TV transition video skipped: system animator_duration_scale=$animatorScale")
         return false
     }
-    val hasRawResource = runCatching {
-        context.resources.openRawResourceFd(R.raw.ravno_tv_transition)?.use { it.length > 0L } == true
+    val videoResId = resolveTvTransitionVideoResId(context)
+    val hasRawResource = videoResId != 0 && runCatching {
+        context.resources.openRawResourceFd(videoResId)?.use { it.length > 0L } == true
     }.getOrDefault(false)
     if (!hasRawResource) {
         AppLogger.warn("UI", "TV transition video skipped: missing raw resource")
@@ -290,9 +298,14 @@ private class TvTransitionPlayerHolder {
     ) {
         synchronized(lock) {
             if (released || mediaPlayer != null) return
-            val afd = runCatching {
-                context.resources.openRawResourceFd(R.raw.ravno_tv_transition)
-            }.getOrNull()
+            val videoResId = resolveTvTransitionVideoResId(context)
+            val afd = if (videoResId != 0) {
+                runCatching {
+                    context.resources.openRawResourceFd(videoResId)
+                }.getOrNull()
+            } else {
+                null
+            }
             if (afd == null) {
                 onError(-1, -1)
                 return

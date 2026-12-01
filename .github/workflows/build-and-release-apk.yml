@@ -112,6 +112,16 @@ jobs:
             echo "Created fallback default_web_client.xml"
           fi
 
+          # 4. Khôi phục video chuyển cảnh TV từ các tệp văn bản base64 nếu chưa có sẵn
+          if [ ! -f "app/src/main/res/raw/ravno_tv_transition.mp4" ] || [ ! -s "app/src/main/res/raw/ravno_tv_transition.mp4" ]; then
+            if ls scripts/tv_transition_video/part_*.txt 1> /dev/null 2>&1; then
+              mkdir -p app/src/main/res/raw
+              python3 -c "import base64, glob; data = ''.join(open(p, 'r', encoding='ascii').read() for p in sorted(glob.glob('scripts/tv_transition_video/part_*.txt'))); open('app/src/main/res/raw/ravno_tv_transition.mp4', 'wb').write(base64.b64decode(''.join(data.split())))"
+              echo "Restored TV transition video:"
+              ls -lh app/src/main/res/raw/ravno_tv_transition.mp4
+            fi
+          fi
+
       - name: Make Gradlew Executable
         run: |
           if [ -f "./gradlew" ]; then
