@@ -480,6 +480,14 @@ internal fun SettingsAdvancedSection(
                     }
                 }
             }
+
+            SettingToggleRow(
+                title = androidx.compose.ui.res.stringResource(R.string.settings_transition_sound_title),
+                subtitle = androidx.compose.ui.res.stringResource(R.string.settings_transition_sound_desc),
+                checked = config.transitionSoundEnabled,
+                onCheckedChange = { SettingsRepository.updateTransitionSoundEnabled(it) },
+                switchTestTag = "settings_switch_transition_sound"
+            )
         }
 
         // Nâng cao 1: 3 thanh chỉnh màu hình ảnh & Chế độ máy yếu

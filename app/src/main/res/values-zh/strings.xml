@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">详细诊断日志</string>
     <string name="log_detailed_toggle_desc">记录更多 WebView HTTP/JS、串流遥测、手柄、Pad 与内存事件（最多 10,000 条）</string>
+    <string name="settings_transition_sound_title">切换过渡音效</string>
+    <string name="settings_transition_sound_desc">切换到 TV 界面播放过渡视频时播放声音（遵循媒体音量与静音模式）</string>
     <string name="log_detailed_badge_on">详细: 开</string>
     <string name="log_detailed_badge_off">详细: 关</string>
     <string name="log_filter_detail">详细 [D]</string>

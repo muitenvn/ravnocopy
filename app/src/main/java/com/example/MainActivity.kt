@@ -239,18 +239,76 @@ class MainActivity : ComponentActivity() {
 
     private var isBrowserScreenActive = false
 
+    @Volatile
+    internal var isTvTransitionOverlayActive: Boolean = false
+    @Volatile
+    internal var tvTransitionStartedAtMs: Long = 0L
+    @Volatile
+    internal var onSkipTvTransition: (() -> Unit)? = null
+    private var swallowKeyUpCode: Int = -1
+    private var swallowKeyUpUntilMs: Long = 0L
+    private var swallowTouchUntilUp: Boolean = false
+
+    private fun isTvTransitionSkipKey(keyCode: Int): Boolean {
+        return keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+            keyCode == android.view.KeyEvent.KEYCODE_ESCAPE ||
+            keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ||
+            keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+            keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            keyCode == android.view.KeyEvent.KEYCODE_SPACE ||
+            android.view.KeyEvent.isGamepadButton(keyCode)
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (!isBrowserScreenActive && com.example.cloudplay.PhysicalGamepadCaptureBus.handleKeyEvent(event)) {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if (isTvTransitionOverlayActive) {
+            val code = event.keyCode
+            if (code == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+                code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN ||
+                code == android.view.KeyEvent.KEYCODE_VOLUME_MUTE
+            ) {
+                return super.dispatchKeyEvent(event)
+            }
+            if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                event.repeatCount == 0 &&
+                (nowMs - tvTransitionStartedAtMs) >= 150L &&
+                isTvTransitionSkipKey(code)
+            ) {
+                swallowKeyUpCode = code
+                swallowKeyUpUntilMs = nowMs + 500L
+                isTvTransitionOverlayActive = false
+                onSkipTvTransition?.invoke()
+            }
             return true
         }
-        if (isBrowserScreenActive && !com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi) {
-            if (com.example.cloudplay.PhysicalGamepadCaptureBus.handleInGameKeyEvent(event)) {
+        if (swallowKeyUpCode != -1) {
+            if (nowMs > swallowKeyUpUntilMs) {
+                swallowKeyUpCode = -1
+            } else if (event.action == android.view.KeyEvent.ACTION_UP && event.keyCode == swallowKeyUpCode) {
+                swallowKeyUpCode = -1
                 return true
             }
         }
+        if (!isBrowserScreenActive && com.example.cloudplay.PhysicalGamepadCaptureBus.handleKeyEvent(event)) {
+            return true
+        }
+        val routeToAppUi = !isBrowserScreenActive || com.example.ui.components.GamepadUiNavigation.effectiveShouldRouteToAppUi
+        if (!routeToAppUi) {
+            if (com.example.cloudplay.PhysicalGamepadCaptureBus.handleInGameKeyEvent(event)) {
+                return true
+            }
+        } else if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+            com.example.ui.components.GamepadUiNavigation.isFromGamepadOrKeyboard(event)
+        ) {
+            com.example.ui.components.GamepadUiNavigation.onGamepadInteraction()
+        }
         com.example.ui.components.GamepadUiNavigation.observeKeyEventPassively(event)
         val handled = super.dispatchKeyEvent(event)
-        if (!handled && (!isBrowserScreenActive || com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi)) {
+        if (!handled && routeToAppUi) {
             if (com.example.ui.components.GamepadUiNavigation.handleActivityKeyEvent(event)) {
                 return true
             }
@@ -259,7 +317,27 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
-        if (ev != null && isBrowserScreenActive && !com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi) {
+        if (isTvTransitionOverlayActive) {
+            if (ev != null &&
+                ev.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
+                (android.os.SystemClock.elapsedRealtime() - tvTransitionStartedAtMs) >= 180L
+            ) {
+                swallowTouchUntilUp = true
+                isTvTransitionOverlayActive = false
+                onSkipTvTransition?.invoke()
+            }
+            return true
+        }
+        if (swallowTouchUntilUp) {
+            if (ev == null ||
+                ev.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL
+            ) {
+                swallowTouchUntilUp = false
+            }
+            return true
+        }
+        if (ev != null && isBrowserScreenActive && !com.example.ui.components.GamepadUiNavigation.effectiveShouldRouteToAppUi) {
             if (com.example.cloudplay.PhysicalGamepadCaptureBus.handleInGameMouseEvent(ev)) {
                 return true
             }
@@ -271,15 +349,19 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent?): Boolean {
+        if (isTvTransitionOverlayActive) {
+            return true
+        }
         if (ev != null && !isBrowserScreenActive && com.example.cloudplay.PhysicalGamepadCaptureBus.handleGenericMotionEvent(ev)) {
             return true
         }
-        if (ev != null && isBrowserScreenActive && !com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi) {
+        val routeToAppUi = !isBrowserScreenActive || com.example.ui.components.GamepadUiNavigation.effectiveShouldRouteToAppUi
+        if (ev != null && !routeToAppUi) {
             if (com.example.cloudplay.PhysicalGamepadCaptureBus.handleInGameMouseEvent(ev)) {
                 return true
             }
         }
-        if (ev != null && (!isBrowserScreenActive || com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi)) {
+        if (ev != null && routeToAppUi) {
             if (com.example.ui.components.GamepadUiNavigation.handleGenericMotionEvent(ev)) {
                 return true
             }
@@ -491,6 +573,25 @@ fun MainContent(
 
     val isTvUiMode = remember(config.appUiMode, context) { config.isEffectiveTvMode(context) }
     val isRealTvHardware = remember(context) { com.example.data.isSystemTvDevice(context) }
+    var showTvTransitionVideo by remember { mutableStateOf(false) }
+    val swallowRemotePadBtn = remember { intArrayOf(-1) }
+
+    androidx.compose.runtime.DisposableEffect(showTvTransitionVideo) {
+        activity.isTvTransitionOverlayActive = showTvTransitionVideo
+        activity.onSkipTvTransition = if (showTvTransitionVideo) {
+            {
+                activity.runOnUiThread {
+                    showTvTransitionVideo = false
+                }
+            }
+        } else {
+            null
+        }
+        onDispose {
+            activity.isTvTransitionOverlayActive = false
+            activity.onSkipTvTransition = null
+        }
+    }
 
     // Fullscreen Immersive Mode & TV Landscape controller for Cloud Gaming vs Dashboard
     LaunchedEffect(currentScreen, isTvUiMode) {
@@ -511,18 +612,31 @@ fun MainContent(
         if (currentScreen is AppScreen.Dashboard) {
             com.example.cloudplay.RemotePadTvServer.startServerIfNeeded(context)
             com.example.cloudplay.RemotePadTvServer.onRemotePadButton = { buttonIndex, pressed, _ ->
-                com.example.ui.components.GamepadUiNavigation.dispatchRemotePadButton(buttonIndex, pressed)
+                if (activity.isTvTransitionOverlayActive) {
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    if (pressed && (nowMs - activity.tvTransitionStartedAtMs) >= 150L) {
+                        swallowRemotePadBtn[0] = buttonIndex
+                        activity.isTvTransitionOverlayActive = false
+                        activity.onSkipTvTransition?.invoke()
+                    }
+                } else if (!pressed && swallowRemotePadBtn[0] == buttonIndex) {
+                    swallowRemotePadBtn[0] = -1
+                } else {
+                    com.example.ui.components.GamepadUiNavigation.dispatchRemotePadButton(buttonIndex, pressed)
+                }
             }
             com.example.cloudplay.RemotePadTvServer.onRemotePadStick = { xAxisIndex, xVal, yAxisIndex, yVal ->
-                if (xAxisIndex == 0 && yAxisIndex == 1) {
+                if (!activity.isTvTransitionOverlayActive && xAxisIndex == 0 && yAxisIndex == 1) {
                     com.example.ui.components.GamepadUiNavigation.dispatchRemotePadStick(xVal, yVal)
                 }
             }
             com.example.cloudplay.RemotePadTvServer.onRemotePadReleaseAll = {
+                swallowRemotePadBtn[0] = -1
                 com.example.ui.components.GamepadUiNavigation.releaseAllRemotePadInputs()
             }
         }
         onDispose {
+            swallowRemotePadBtn[0] = -1
             com.example.ui.components.GamepadUiNavigation.releaseAllRemotePadInputs()
         }
     }
@@ -562,6 +676,14 @@ fun MainContent(
                 } else {
                     DashboardScreen(
                         onLaunchUrl = launchXboxUrl,
+                        onConfirmedSwitchToTv = {
+                            if (com.example.ui.components.shouldPlayTvTransitionVideo(context)) {
+                                activity.tvTransitionStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                                activity.isTvTransitionOverlayActive = true
+                                showTvTransitionVideo = true
+                            }
+                            SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -583,6 +705,19 @@ fun MainContent(
             com.example.ui.components.GlobalShortNoticeHost(
                 isTvUiMode = isTvUiMode,
                 lowEndDeviceMode = config.lowEndDeviceMode
+            )
+        }
+
+        if (showTvTransitionVideo) {
+            com.example.ui.components.TvTransitionVideoOverlay(
+                activity = activity,
+                isRealTvHardware = isRealTvHardware,
+                transitionSoundEnabled = config.transitionSoundEnabled,
+                onFinished = {
+                    activity.isTvTransitionOverlayActive = false
+                    showTvTransitionVideo = false
+                },
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

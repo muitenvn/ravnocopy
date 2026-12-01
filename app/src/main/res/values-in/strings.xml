@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">Log Diagnostik Terperinci</string>
     <string name="log_detailed_toggle_desc">Mencatat detail ekstra WebView HTTP/JS, telemetri stream, kontroler, Pad &amp; memori (hingga 10.000 baris)</string>
+    <string name="settings_transition_sound_title">Suara transisi</string>
+    <string name="settings_transition_sound_desc">Putar audio saat video beralih ke tampilan TV (mengikuti volume media &amp; mode senyap)</string>
     <string name="log_detailed_badge_on">Detail: AKTIF</string>
     <string name="log_detailed_badge_off">Detail: MATI</string>
     <string name="log_filter_detail">Detail [D]</string>

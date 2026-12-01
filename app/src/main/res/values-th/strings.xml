@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">บันทึกข้อมูลเชิงลึก</string>
     <string name="log_detailed_toggle_desc">บันทึกรายละเอียด WebView HTTP/JS, สตรีม, จอย, Pad และหน่วยความจำเพิ่ม (สูงสุด 10,000 รายการ)</string>
+    <string name="settings_transition_sound_title">เสียงเปลี่ยนหน้าจอ</string>
+    <string name="settings_transition_sound_desc">เล่นเสียงในวิดีโอเมื่อสลับไปโหมดทีวี (อิงตามระดับเสียงสื่อและโหมดเงียบ)</string>
     <string name="log_detailed_badge_on">ละเอียด: เปิด</string>
     <string name="log_detailed_badge_off">ละเอียด: ปิด</string>
     <string name="log_filter_detail">ละเอียด [D]</string>

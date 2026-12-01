@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">Detailed Diagnostic Logging</string>
     <string name="log_detailed_toggle_desc">Records extra WebView HTTP/JS, stream telemetry, controller, Pad &amp; memory events (up to 10,000 lines)</string>
+    <string name="settings_transition_sound_title">Transition Sound</string>
+    <string name="settings_transition_sound_desc">Play audio during the switch-to-TV video (respects media volume &amp; silent mode)</string>
     <string name="log_detailed_badge_on">Detail: ON</string>
     <string name="log_detailed_badge_off">Detail: OFF</string>
     <string name="log_filter_detail">Detail [D]</string>

@@ -44,6 +44,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -51,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +62,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -287,16 +289,9 @@ fun AdaptivePopupFrame(
         GamepadUiNavigation.keepFocusVisibleInTvMode ||
         GamepadUiNavigation.isGamepadModeActive
 
-    val internalDefaultFocus = remember { FocusRequester() }
-    val activeDefaultFocus = defaultFocusRequester ?: internalDefaultFocus
-
-    LaunchedEffect(isTvUiMode, hasRemotePadConnected, activeDefaultFocus) {
+    LaunchedEffect(isTvUiMode, hasRemotePadConnected) {
         if (isTvUiMode || hasRemotePadConnected) {
             GamepadUiNavigation.onGamepadInteraction()
-        }
-        if (isTvUiMode || hasRemotePadConnected || GamepadUiNavigation.keepFocusVisibleInTvMode || GamepadUiNavigation.isGamepadModeActive) {
-            delay(60)
-            runCatching { activeDefaultFocus.requestFocus() }
         }
     }
 
@@ -313,7 +308,7 @@ fun AdaptivePopupFrame(
 
         GamepadSurfaceController(
             enabled = true,
-            defaultFocusRequester = activeDefaultFocus,
+            defaultFocusRequester = defaultFocusRequester,
             autoRequestDefaultFocus = true,
             attachWindowMotionListener = true,
             onPreviousTab = onPreviousTab,
@@ -413,13 +408,74 @@ fun AdaptivePopupFrame(
     }
 }
 
+private class DialogGamepadWindowCallback(
+    val wrapped: android.view.Window.Callback
+) : android.view.Window.Callback by wrapped {
+    override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
+        if (event == null) return wrapped.dispatchKeyEvent(null)
+        if (com.example.cloudplay.PhysicalGamepadCaptureBus.handleKeyEvent(event)) {
+            return true
+        }
+        GamepadUiNavigation.observeKeyEventPassively(event)
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            GamepadUiNavigation.effectiveShouldRouteToAppUi &&
+            GamepadUiNavigation.isFromGamepadOrKeyboard(event)
+        ) {
+            GamepadUiNavigation.onGamepadInteraction()
+        }
+        val handled = wrapped.dispatchKeyEvent(event)
+        if (!handled && GamepadUiNavigation.effectiveShouldRouteToAppUi) {
+            if (GamepadUiNavigation.handleActivityKeyEvent(event)) {
+                return true
+            }
+        }
+        return handled
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent?): Boolean {
+        if (event != null) {
+            if (com.example.cloudplay.PhysicalGamepadCaptureBus.handleGenericMotionEvent(event)) {
+                return true
+            }
+            if (GamepadUiNavigation.effectiveShouldRouteToAppUi &&
+                GamepadUiNavigation.handleGenericMotionEvent(event)
+            ) {
+                return true
+            }
+        }
+        return wrapped.dispatchGenericMotionEvent(event)
+    }
+}
+
 /**
  * Cấu hình cửa sổ Dialog phủ trọn 100% màn hình (kể cả vùng tai thỏ/camera đục lỗ và thanh hệ thống)
- * để tránh lỗi Compose Dialog bị đẩy lệch phải/xuống dưới và cắt mép trên Android 15/16 (targetSdk 35+).
+ * để tránh lỗi Compose Dialog bị đẩy lệch phải/xuống dưới và cắt mép trên Android 15/16 (targetSdk 35+),
+ * đồng thời bọc Window.Callback để bắt đầy đủ phím tay cầm (A/B/D-Pad/Cần analog) kể cả khi hộp thoại chưa có focus.
  */
 @Composable
 internal fun ConfigureFullScreenDialogWindow(clearSystemDim: Boolean = false) {
     val view = LocalView.current
+
+    DisposableEffect(view) {
+        GamepadUiNavigation.onDialogOpened()
+        val window = (view.parent as? DialogWindowProvider)?.window
+        var installedWrapper: DialogGamepadWindowCallback? = null
+        if (window != null) {
+            val currentCallback = window.callback
+            if (currentCallback != null && currentCallback !is DialogGamepadWindowCallback) {
+                val wrapper = DialogGamepadWindowCallback(currentCallback)
+                window.callback = wrapper
+                installedWrapper = wrapper
+            }
+        }
+        onDispose {
+            if (window != null && installedWrapper != null && window.callback === installedWrapper) {
+                window.callback = installedWrapper.wrapped
+            }
+            GamepadUiNavigation.onDialogClosed()
+        }
+    }
+
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
         window.setLayout(
@@ -552,6 +608,17 @@ fun AdaptivePopupScope.AdaptiveFlatActionButton(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val selfClickDispatcher = remember { { if (currentEnabled) currentOnClick() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+        }
+    }
 
     val showFocusVisual = isFocused && isGamepadDetected
 
@@ -579,33 +646,45 @@ fun AdaptivePopupScope.AdaptiveFlatActionButton(
             .heightIn(min = btnMinHeight)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { state ->
-                isFocused = state.isFocused
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) {
+                    isFocused = next
+                }
+                if (next && currentEnabled) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = null
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else if (!next && GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                    GamepadUiNavigation.activeFocusedClickHandler = null
+                }
             }
-            .onKeyEvent { event ->
-                if (!enabled) return@onKeyEvent false
-                val code = event.nativeKeyEvent.keyCode
+            .onPreviewKeyEvent { event ->
+                if (!currentEnabled) return@onPreviewKeyEvent false
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
                 val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
                     code == KeyEvent.KEYCODE_BUTTON_A ||
                     code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
-                if (isConfirm && event.type == KeyEventType.KeyUp) {
-                    GamepadUiNavigation.onGamepadInteraction()
-                    onClick()
-                    true
-                } else if (isConfirm && event.type == KeyEventType.KeyDown) {
-                    GamepadUiNavigation.onGamepadInteraction()
-                    true
-                } else {
-                    false
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code == KeyEvent.KEYCODE_SPACE
+                when {
+                    isConfirm && event.type == KeyEventType.KeyDown -> {
+                        GamepadUiNavigation.onGamepadInteraction()
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            currentOnClick()
+                        }
+                        true
+                    }
+                    isConfirm && event.type == KeyEventType.KeyUp -> true
+                    else -> false
                 }
             }
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .clip(RoundedCornerShape(btnCorner))
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = { currentOnClick() }
             ),
         shape = RoundedCornerShape(btnCorner),
         color = resolvedBg,

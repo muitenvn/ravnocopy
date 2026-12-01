@@ -1120,6 +1120,18 @@ internal fun TvSettingsScreen(
                             )
                         }
 
+                        item(key = "tv_adv_transition_sound") {
+                            TvSettingToggleRow(
+                                title = stringResource(R.string.settings_transition_sound_title),
+                                subtitle = stringResource(R.string.settings_transition_sound_desc),
+                                checked = config.transitionSoundEnabled,
+                                onCheckedChange = { SettingsRepository.updateTransitionSoundEnabled(it) },
+                                scale = scale,
+                                onMoveLeftToCategory = moveFocusToCategory,
+                                testTag = "tv_adv_transition_sound_row"
+                            )
+                        }
+
                         // 1b. Kết nối Ravno Pad không cần chung Wi-Fi (mặc định tắt, mã 10 chữ số mã hóa hai đầu)
                         item(key = "tv_adv_remote_pad_toggle") {
                             TvSettingToggleRow(

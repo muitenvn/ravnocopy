@@ -102,6 +102,9 @@ private val NAV_BADGE_SHAPE = RoundedCornerShape(5.dp)
 @Composable
 fun DashboardScreen(
     onLaunchUrl: (String) -> Unit,
+    onConfirmedSwitchToTv: () -> Unit = {
+        SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+    },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -684,7 +687,7 @@ fun DashboardScreen(
             onConfirm = {
                 showSwitchToTvConfirm = false
                 com.example.data.AppLogger.info("UI", "Confirmed switch to TV UI")
-                SettingsRepository.updateAppUiMode(com.example.data.AppUiMode.TV)
+                onConfirmedSwitchToTv()
             },
             onDismiss = { showSwitchToTvConfirm = false },
             dialogTestTag = "confirm_switch_tv_dialog",

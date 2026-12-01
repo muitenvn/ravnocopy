@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">Detaillierte Protokollierung</string>
     <string name="log_detailed_toggle_desc">Erfasst zusätzliche WebView-HTTP/JS-, Stream-Telemetrie-, Controller-, Pad- und Speicherereignisse (bis 10.000 Zeilen)</string>
+    <string name="settings_transition_sound_title">Übergangston</string>
+    <string name="settings_transition_sound_desc">Ton beim Wechselvideo zur TV-Oberfläche abspielen (folgt Medienlautstärke &amp; Lautlosmodus)</string>
     <string name="log_detailed_badge_on">Detail: EIN</string>
     <string name="log_detailed_badge_off">Detail: AUS</string>
     <string name="log_filter_detail">Detail [D]</string>

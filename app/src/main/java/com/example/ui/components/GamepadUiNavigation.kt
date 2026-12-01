@@ -71,6 +71,27 @@ object GamepadUiNavigation {
     @Volatile
     var shouldRouteToAppUi: Boolean = true
 
+    private val openDialogCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    val isAnyDialogOpen: Boolean
+        get() = openDialogCount.get() > 0
+
+    val effectiveShouldRouteToAppUi: Boolean
+        get() = shouldRouteToAppUi || openDialogCount.get() > 0
+
+    internal fun onDialogOpened() {
+        openDialogCount.incrementAndGet()
+        com.example.cloudplay.PhysicalGamepadCaptureBus.releaseAllInGameKeys()
+    }
+
+    internal fun onDialogClosed() {
+        while (true) {
+            val cur = openDialogCount.get()
+            if (cur <= 0) break
+            if (openDialogCount.compareAndSet(cur, cur - 1)) break
+        }
+    }
+
     var activeAnalogDirection by mutableStateOf<FocusDirection?>(null)
         private set
 
@@ -85,6 +106,14 @@ object GamepadUiNavigation {
     var activeFocusedClickHandler: (() -> Unit)? = null
     var activeFocusedKeyYHandler: (() -> Unit)? = null
     var activeFocusedLongClickHandler: (() -> Unit)? = null
+
+    private fun clearFocusedHandlers() {
+        activeFocusedClickHandler = null
+        activeFocusedKeyYHandler = null
+        activeFocusedLongClickHandler = null
+        activeHorizontalStepper = null
+        activeHorizontalStepperConsumed = null
+    }
 
     internal class ControllerScopeCallbacks(
         val stepFocus: (FocusDirection) -> Unit,
@@ -103,12 +132,17 @@ object GamepadUiNavigation {
         activeScopes.add(scope)
         activeAnalogDirection = null
         hatOrStickDirection = null
+        clearFocusedHandlers()
     }
 
     internal fun unregisterScope(scope: ControllerScopeCallbacks) {
+        val wasTop = activeScopes.lastOrNull() === scope
         activeScopes.remove(scope)
-        activeAnalogDirection = null
-        hatOrStickDirection = null
+        if (wasTop) {
+            activeAnalogDirection = null
+            hatOrStickDirection = null
+            clearFocusedHandlers()
+        }
     }
 
     /**
@@ -120,7 +154,7 @@ object GamepadUiNavigation {
         val unconsumedSeq = remotePadPressSeq > lastConsumedRemotePadSeq
         activeAnalogDirection = null
         hatOrStickDirection = null
-        if (pendingDir != null && unconsumedSeq && shouldRouteToAppUi) {
+        if (pendingDir != null && unconsumedSeq && effectiveShouldRouteToAppUi) {
             lastConsumedRemotePadSeq = remotePadPressSeq
             activeScopes.lastOrNull()?.stepFocus?.invoke(pendingDir)
         }
@@ -153,20 +187,20 @@ object GamepadUiNavigation {
                 if (hatOrStickDirection == dir) {
                     hatOrStickDirection = null
                 }
-                if (unconsumedSeq && shouldRouteToAppUi) {
+                if (unconsumedSeq && effectiveShouldRouteToAppUi) {
                     lastConsumedRemotePadSeq = remotePadPressSeq
                     activeScopes.lastOrNull()?.stepFocus?.invoke(dir)
                 }
                 return true
             }
-            if (!shouldRouteToAppUi) return false
+            if (!effectiveShouldRouteToAppUi) return false
             if (activeScopes.isEmpty()) return false
             onGamepadInteraction()
             activeAnalogDirection = dir
             remotePadPressSeq++
             return true
         }
-        if (!shouldRouteToAppUi) return false
+        if (!effectiveShouldRouteToAppUi) return false
         val topScope = activeScopes.lastOrNull() ?: return false
         if (!pressed) return true
         onGamepadInteraction()
@@ -225,7 +259,7 @@ object GamepadUiNavigation {
      * Điều khiển giao diện trực tiếp bằng cần gạt trái (Left Stick) từ CloudPlay Pad (UDP).
      */
     fun dispatchRemotePadStick(lx: Float, ly: Float): Boolean {
-        if (!shouldRouteToAppUi) {
+        if (!effectiveShouldRouteToAppUi) {
             if (activeAnalogDirection != null) {
                 activeAnalogDirection = null
                 hatOrStickDirection = null
@@ -255,7 +289,7 @@ object GamepadUiNavigation {
             if (nextDir != null) {
                 onGamepadInteraction()
                 remotePadPressSeq++
-            } else if (prevDir != null && unconsumedSeq && shouldRouteToAppUi) {
+            } else if (prevDir != null && unconsumedSeq && effectiveShouldRouteToAppUi) {
                 lastConsumedRemotePadSeq = remotePadPressSeq
                 activeScopes.lastOrNull()?.stepFocus?.invoke(prevDir)
             }
@@ -264,12 +298,12 @@ object GamepadUiNavigation {
     }
 
     /**
-     * Dự phòng cấp Activity: khi không có node Compose nào đang giữ focus (ví dụ vừa mở app trên máy cảm ứng,
-     * vừa cuộn mất phần tử đang chọn hoặc vừa đóng hộp thoại), chuyển sự kiện phím tay cầm trực tiếp vào
-     * scope trên cùng để khôi phục focus ngay lập tức thay vì làm đơ tay cầm.
+     * Dự phòng cấp Activity/Dialog: khi không có node Compose nào đang giữ focus (ví dụ vừa mở pop-up
+     * bằng cảm ứng, vừa cuộn mất phần tử đang chọn hoặc vừa đóng hộp thoại), chuyển sự kiện phím tay cầm
+     * trực tiếp vào scope trên cùng để khôi phục focus hoặc xác nhận/đóng ngay lập tức thay vì làm đơ tay cầm.
      */
     fun handleActivityKeyEvent(event: KeyEvent): Boolean {
-        if (!shouldRouteToAppUi) return false
+        if (!effectiveShouldRouteToAppUi) return false
         if (!isFromGamepadOrKeyboard(event)) return false
         val pressed = event.action == KeyEvent.ACTION_DOWN
         if (!pressed && event.action != KeyEvent.ACTION_UP) return false
@@ -291,7 +325,8 @@ object GamepadUiNavigation {
             KeyEvent.KEYCODE_DPAD_CENTER,
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER -> 0
-            KeyEvent.KEYCODE_BUTTON_B -> 1
+            KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_ESCAPE -> 1
             KeyEvent.KEYCODE_BUTTON_X -> 2
             KeyEvent.KEYCODE_BUTTON_Y -> 3
             KeyEvent.KEYCODE_BUTTON_L1 -> 4
@@ -503,17 +538,18 @@ object GamepadUiNavigation {
             KeyEvent.KEYCODE_BUTTON_MODE,
             KeyEvent.KEYCODE_TAB,
             KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_ESCAPE -> true
             else -> false
         }
     }
 
     /**
      * Xử lý cần analog trái (AXIS_X, AXIS_Y) và D-Pad dạng trục (AXIS_HAT_X, AXIS_HAT_Y)
-     * chỉ khi đang ở giao diện app ([shouldRouteToAppUi] == true).
+     * chỉ khi đang ở giao diện app ([effectiveShouldRouteToAppUi] == true).
      */
     fun handleGenericMotionEvent(event: MotionEvent): Boolean {
-        if (!shouldRouteToAppUi) {
+        if (!effectiveShouldRouteToAppUi) {
             if (activeAnalogDirection != null) {
                 activeAnalogDirection = null
                 hatOrStickDirection = null
@@ -621,6 +657,14 @@ fun Modifier.gamepadControllerScope(
         }
     }
 
+    fun tryRequestDefaultFocus(): Boolean {
+        val req = currentDefaultRequester ?: return false
+        return runCatching {
+            req.requestFocus()
+            true
+        }.getOrDefault(false)
+    }
+
     fun stepFocus(direction: FocusDirection) {
         ensureComposeViewFocused()
         val consumedStepper = GamepadUiNavigation.activeHorizontalStepperConsumed
@@ -635,15 +679,16 @@ fun Modifier.gamepadControllerScope(
             }
         }
         if (!hasFocusInsideScope && GamepadUiNavigation.activeFocusedClickHandler == null) {
-            val req = currentDefaultRequester
-            if (req != null) {
-                runCatching { req.requestFocus() }
-                return
-            }
+            if (tryRequestDefaultFocus()) return
+            if (runCatching { focusManager.moveFocus(direction) }.getOrDefault(false)) return
+            runCatching { focusManager.moveFocus(FocusDirection.Next) }
+            return
         }
         val moved = runCatching { focusManager.moveFocus(direction) }.getOrDefault(false)
-        if (!moved && GamepadUiNavigation.activeFocusedClickHandler == null) {
-            runCatching { currentDefaultRequester?.requestFocus() }
+        if (!moved && !hasFocusInsideScope && GamepadUiNavigation.activeFocusedClickHandler == null) {
+            if (!tryRequestDefaultFocus()) {
+                runCatching { focusManager.moveFocus(FocusDirection.Next) }
+            }
         }
     }
 
@@ -655,8 +700,8 @@ fun Modifier.gamepadControllerScope(
                 val clickHandler = GamepadUiNavigation.activeFocusedClickHandler
                 if (clickHandler != null) {
                     clickHandler()
-                } else {
-                    runCatching { currentDefaultRequester?.requestFocus() }
+                } else if (!tryRequestDefaultFocus()) {
+                    runCatching { focusManager.moveFocus(FocusDirection.Next) }
                 }
             },
             onBackB = { currentOnBack?.invoke() },
@@ -685,7 +730,7 @@ fun Modifier.gamepadControllerScope(
             onDispose { }
         } else {
             val listener = android.view.View.OnGenericMotionListener { _, event ->
-                if (event != null && GamepadUiNavigation.shouldRouteToAppUi) {
+                if (event != null && GamepadUiNavigation.effectiveShouldRouteToAppUi) {
                     GamepadUiNavigation.handleGenericMotionEvent(event)
                 } else {
                     false
@@ -701,12 +746,18 @@ fun Modifier.gamepadControllerScope(
     LaunchedEffect(enabled, autoRequestDefaultFocus, defaultFocusRequester, GamepadUiNavigation.isGamepadModeActive, GamepadUiNavigation.keepFocusVisibleInTvMode) {
         val shouldAutoFocus = GamepadUiNavigation.isGamepadModeActive ||
             GamepadUiNavigation.keepFocusVisibleInTvMode
-        if (enabled && autoRequestDefaultFocus && defaultFocusRequester != null && shouldAutoFocus) {
+        if (enabled && autoRequestDefaultFocus && shouldAutoFocus) {
             ensureComposeViewFocused()
-            delay(45L)
-            if (GamepadUiNavigation.isGamepadModeActive || GamepadUiNavigation.keepFocusVisibleInTvMode) {
-                ensureComposeViewFocused()
-                runCatching { defaultFocusRequester.requestFocus() }
+            val retryDelaysMs = longArrayOf(35L, 90L, 180L)
+            for (waitMs in retryDelaysMs) {
+                delay(waitMs)
+                if (!enabled || hasFocusInsideScope) break
+                if (GamepadUiNavigation.isGamepadModeActive || GamepadUiNavigation.keepFocusVisibleInTvMode) {
+                    ensureComposeViewFocused()
+                    if (!tryRequestDefaultFocus()) {
+                        runCatching { focusManager.moveFocus(FocusDirection.Next) }
+                    }
+                }
             }
         }
     }
@@ -787,7 +838,9 @@ fun Modifier.gamepadControllerScope(
                         if (clickHandler != null && !GamepadUiNavigation.shouldIgnoreDuplicateDown(keyCode)) {
                             clickHandler()
                         } else if (!hasFocusInsideScope) {
-                            runCatching { currentDefaultRequester?.requestFocus() }
+                            if (!tryRequestDefaultFocus()) {
+                                runCatching { focusManager.moveFocus(FocusDirection.Next) }
+                            }
                         }
                         return@onKeyEvent true
                     }
@@ -807,7 +860,8 @@ fun Modifier.gamepadControllerScope(
                             return@onKeyEvent true
                         }
                     }
-                    KeyEvent.KEYCODE_BUTTON_B -> {
+                    KeyEvent.KEYCODE_BUTTON_B,
+                    KeyEvent.KEYCODE_ESCAPE -> {
                         val back = currentOnBack
                         if (back != null) {
                             GamepadUiNavigation.onGamepadInteraction()
@@ -831,6 +885,13 @@ fun Modifier.gamepadControllerScope(
                             return@onKeyEvent true
                         }
                     }
+                }
+            } else if (keyEvent.type == KeyEventType.KeyUp) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_BUTTON_A,
+                    KeyEvent.KEYCODE_DPAD_CENTER -> return@onKeyEvent true
+                    KeyEvent.KEYCODE_BUTTON_B,
+                    KeyEvent.KEYCODE_ESCAPE -> if (currentOnBack != null) return@onKeyEvent true
                 }
             }
             false

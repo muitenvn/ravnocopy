@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">Registro detalhado</string>
     <string name="log_detailed_toggle_desc">Registra detalhes extras de WebView HTTP/JS, telemetria do stream, controle, Pad e memória (até 10.000 linhas)</string>
+    <string name="settings_transition_sound_title">Som de transição</string>
+    <string name="settings_transition_sound_desc">Reproduz áudio no vídeo ao alternar para a interface TV (segue volume de mídia e modo silencioso)</string>
     <string name="log_detailed_badge_on">Detalhe: ON</string>
     <string name="log_detailed_badge_off">Detalhe: OFF</string>
     <string name="log_filter_detail">Detalhe [D]</string>

@@ -35,21 +35,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
@@ -118,10 +121,6 @@ internal fun QuickSettingsSheetDialog(
     LaunchedEffect(isTvUiMode, hasRemotePadConnected) {
         if (isTvUiMode || hasRemotePadConnected) {
             GamepadUiNavigation.onGamepadInteraction()
-        }
-        if (isGamepadDetected) {
-            delay(50)
-            runCatching { closeFocusRequester.requestFocus() }
         }
     }
 
@@ -565,31 +564,52 @@ private fun SidePanelCloseButton(
     val corner = (12.dp * uiScale).coerceAtLeast(10.dp)
     val closeDesc = stringResource(R.string.tv_pad_dlg_close)
 
+    val currentOnClick by rememberUpdatedState(onClick)
+    val selfClickDispatcher = remember { { currentOnClick() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .size(size)
             .focusRequester(focusRequester)
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                val code = event.nativeKeyEvent.keyCode
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = null
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                    GamepadUiNavigation.activeFocusedClickHandler = null
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
                 val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
                     code == KeyEvent.KEYCODE_BUTTON_A ||
                     code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code == KeyEvent.KEYCODE_SPACE
                 when {
-                    isConfirm && event.type == KeyEventType.KeyUp -> {
-                        GamepadUiNavigation.onGamepadInteraction()
-                        onClick()
-                        true
-                    }
                     isConfirm && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            currentOnClick()
+                        }
                         true
                     }
+                    isConfirm && event.type == KeyEventType.KeyUp -> true
                     else -> false
                 }
             }
-            .focusable(interactionSource = interactionSource)
             .clip(RoundedCornerShape(corner))
             .background(if (showFocus) PopupColors.Selected else PopupColors.Surface2)
             .border(
@@ -601,7 +621,7 @@ private fun SidePanelCloseButton(
                 interactionSource = interactionSource,
                 indication = ripple(color = PopupColors.Accent),
                 role = Role.Button,
-                onClick = onClick
+                onClick = { currentOnClick() }
             )
             .semantics { contentDescription = closeDesc },
         contentAlignment = Alignment.Center
@@ -628,45 +648,81 @@ private fun SidePanelSwitchRow(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentChecked by rememberUpdatedState(checked)
+    val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
+    val selfClickDispatcher = remember { { currentOnCheckedChange(!currentChecked) } }
+    val selfStepper = remember {
+        { dir: Int ->
+            if (dir < 0 && currentChecked) currentOnCheckedChange(false)
+            else if (dir > 0 && !currentChecked) currentOnCheckedChange(true)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+            if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                GamepadUiNavigation.activeHorizontalStepper = null
+            }
+        }
+    }
+
     val showFocus = isFocused && isGamepadDetected
     val corner = (12.dp * uiScale).coerceAtLeast(10.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                val code = event.nativeKeyEvent.keyCode
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = selfStepper
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else {
+                    if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                        GamepadUiNavigation.activeFocusedClickHandler = null
+                    }
+                    if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                        GamepadUiNavigation.activeHorizontalStepper = null
+                    }
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
                 val isToggle = code == KeyEvent.KEYCODE_DPAD_CENTER ||
                     code == KeyEvent.KEYCODE_BUTTON_A ||
                     code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code == KeyEvent.KEYCODE_SPACE
                 val isLeft = code == KeyEvent.KEYCODE_DPAD_LEFT
                 val isRight = code == KeyEvent.KEYCODE_DPAD_RIGHT
                 when {
-                    isToggle && event.type == KeyEventType.KeyUp -> {
+                    isToggle && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        onCheckedChange(!checked)
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            currentOnCheckedChange(!currentChecked)
+                        }
                         true
                     }
+                    isToggle && event.type == KeyEventType.KeyUp -> true
                     isLeft && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        if (checked) onCheckedChange(false)
+                        if (currentChecked) currentOnCheckedChange(false)
                         true
                     }
                     isRight && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        if (!checked) onCheckedChange(true)
-                        true
-                    }
-                    isToggle && event.type == KeyEventType.KeyDown -> {
-                        GamepadUiNavigation.onGamepadInteraction()
+                        if (!currentChecked) currentOnCheckedChange(true)
                         true
                     }
                     else -> false
                 }
             }
-            .focusable(interactionSource = interactionSource)
             .clip(RoundedCornerShape(corner))
             .background(if (showFocus) PopupColors.Selected else PopupColors.Surface2)
             .border(
@@ -678,7 +734,7 @@ private fun SidePanelSwitchRow(
                 interactionSource = interactionSource,
                 indication = ripple(color = PopupColors.Accent),
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
+                onClick = { currentOnCheckedChange(!currentChecked) }
             )
             .heightIn(min = minHeight)
             .padding(horizontal = (12.dp * uiScale).coerceAtLeast(10.dp), vertical = (8.dp * uiScale).coerceAtLeast(6.dp)),
@@ -750,32 +806,84 @@ private fun SidePanelSegmentRow(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOptionsSize by rememberUpdatedState(options.size)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val selfClickDispatcher = remember {
+        {
+            if (currentOptionsSize > 0) {
+                currentOnSelect((currentSelectedIndex + 1) % currentOptionsSize)
+            }
+        }
+    }
+    val selfStepper = remember {
+        { dir: Int ->
+            if (currentOptionsSize > 0) {
+                val next = (currentSelectedIndex + dir).coerceIn(0, currentOptionsSize - 1)
+                if (next != currentSelectedIndex) currentOnSelect(next)
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+            if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                GamepadUiNavigation.activeHorizontalStepper = null
+            }
+        }
+    }
+
     val showFocus = isFocused && isGamepadDetected
     val corner = (12.dp * uiScale).coerceAtLeast(10.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = selfStepper
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else {
+                    if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                        GamepadUiNavigation.activeFocusedClickHandler = null
+                    }
+                    if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                        GamepadUiNavigation.activeHorizontalStepper = null
+                    }
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
+                val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == KeyEvent.KEYCODE_BUTTON_A ||
+                    code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (event.type == KeyEventType.KeyUp) {
+                    return@onPreviewKeyEvent isConfirm
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (code) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        val next = (selectedIndex - 1).coerceAtLeast(0)
-                        if (next != selectedIndex) onSelect(next)
+                        selfStepper(-1)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        val next = (selectedIndex + 1).coerceAtMost(options.lastIndex)
-                        if (next != selectedIndex) onSelect(next)
+                        selfStepper(1)
                         true
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER -> {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        if (options.isNotEmpty()) {
-                            onSelect((selectedIndex + 1) % options.size)
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            selfClickDispatcher()
                         }
                         true
                     }
@@ -818,6 +926,7 @@ private fun SidePanelSegmentRow(
                 val selected = idx == selectedIndex
                 Box(
                     modifier = Modifier
+                        .focusProperties { canFocus = false }
                         .clip(RoundedCornerShape(7.dp))
                         .background(if (selected) PopupColors.Selected else Color.Transparent)
                         .border(
@@ -858,32 +967,84 @@ private fun SidePanelSegmentCard(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOptionsSize by rememberUpdatedState(options.size)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val selfClickDispatcher = remember {
+        {
+            if (currentOptionsSize > 0) {
+                currentOnSelect((currentSelectedIndex + 1) % currentOptionsSize)
+            }
+        }
+    }
+    val selfStepper = remember {
+        { dir: Int ->
+            if (currentOptionsSize > 0) {
+                val next = (currentSelectedIndex + dir).coerceIn(0, currentOptionsSize - 1)
+                if (next != currentSelectedIndex) currentOnSelect(next)
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+            if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                GamepadUiNavigation.activeHorizontalStepper = null
+            }
+        }
+    }
+
     val showFocus = isFocused && isGamepadDetected
     val corner = (12.dp * uiScale).coerceAtLeast(10.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.nativeKeyEvent.keyCode) {
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = selfStepper
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else {
+                    if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                        GamepadUiNavigation.activeFocusedClickHandler = null
+                    }
+                    if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                        GamepadUiNavigation.activeHorizontalStepper = null
+                    }
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
+                val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    code == KeyEvent.KEYCODE_BUTTON_A ||
+                    code == KeyEvent.KEYCODE_ENTER ||
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (event.type == KeyEventType.KeyUp) {
+                    return@onPreviewKeyEvent isConfirm
+                }
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (code) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        val next = (selectedIndex - 1).coerceAtLeast(0)
-                        if (next != selectedIndex) onSelect(next)
+                        selfStepper(-1)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        val next = (selectedIndex + 1).coerceAtMost(options.lastIndex)
-                        if (next != selectedIndex) onSelect(next)
+                        selfStepper(1)
                         true
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER -> {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        if (options.isNotEmpty()) {
-                            onSelect((selectedIndex + 1) % options.size)
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            selfClickDispatcher()
                         }
                         true
                     }
@@ -923,6 +1084,7 @@ private fun SidePanelSegmentCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .focusProperties { canFocus = false }
                             .heightIn(min = (34.dp * uiScale).coerceAtLeast(32.dp))
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (selected) PopupColors.Selected else PopupColors.Surface)
@@ -994,24 +1156,50 @@ private fun SidePanelSliderRow(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val selfStepper = remember {
+        { dir: Int ->
+            currentOnValueChange((currentValue + dir * step).coerceIn(valueRange.start, valueRange.endInclusive))
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                GamepadUiNavigation.activeHorizontalStepper = null
+            }
+        }
+    }
+
     val showFocus = isFocused && isGamepadDetected
     val corner = (12.dp * uiScale).coerceAtLeast(10.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = null
+                    GamepadUiNavigation.activeHorizontalStepper = selfStepper
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else if (GamepadUiNavigation.activeHorizontalStepper === selfStepper) {
+                    GamepadUiNavigation.activeHorizontalStepper = null
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.nativeKeyEvent.keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        onValueChange((value - step).coerceIn(valueRange.start, valueRange.endInclusive))
+                        selfStepper(-1)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         GamepadUiNavigation.onGamepadInteraction()
-                        onValueChange((value + step).coerceIn(valueRange.start, valueRange.endInclusive))
+                        selfStepper(1)
                         true
                     }
                     else -> false
@@ -1063,6 +1251,7 @@ private fun SidePanelSliderRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height((28.dp * uiScale).coerceAtLeast(24.dp))
+                .focusProperties { canFocus = false }
         )
     }
 }
@@ -1080,6 +1269,17 @@ private fun SidePanelActionButton(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val selfClickDispatcher = remember { { currentOnClick() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+        }
+    }
+
     val showFocus = isFocused && isGamepadDetected
     val corner = (12.dp * uiScale).coerceAtLeast(10.dp)
 
@@ -1103,27 +1303,37 @@ private fun SidePanelActionButton(
 
     Box(
         modifier = modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                val code = event.nativeKeyEvent.keyCode
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) isFocused = next
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = null
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                    GamepadUiNavigation.activeFocusedClickHandler = null
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
                 val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
                     code == KeyEvent.KEYCODE_BUTTON_A ||
                     code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code == KeyEvent.KEYCODE_SPACE
                 when {
-                    isConfirm && event.type == KeyEventType.KeyUp -> {
-                        GamepadUiNavigation.onGamepadInteraction()
-                        onClick()
-                        true
-                    }
                     isConfirm && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            currentOnClick()
+                        }
                         true
                     }
+                    isConfirm && event.type == KeyEventType.KeyUp -> true
                     else -> false
                 }
             }
-            .focusable(interactionSource = interactionSource)
             .clip(RoundedCornerShape(corner))
             .background(bgColor)
             .border(
@@ -1135,7 +1345,7 @@ private fun SidePanelActionButton(
                 interactionSource = interactionSource,
                 indication = ripple(color = if (variant == PopupButtonVariant.SECONDARY) PopupColors.Accent else textColor),
                 role = Role.Button,
-                onClick = onClick
+                onClick = { currentOnClick() }
             )
             .heightIn(min = minHeight)
             .padding(horizontal = (14.dp * uiScale).coerceAtLeast(12.dp), vertical = (6.dp * uiScale).coerceAtLeast(5.dp)),

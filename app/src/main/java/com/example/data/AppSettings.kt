@@ -874,7 +874,8 @@ data class AppConfig(
     val xboxWebUiMode: XboxWebUiMode = XboxWebUiMode.CLASSIC,
     val autoExitPreviewHandlerEnabled: Boolean = true,
     val appUiMode: AppUiMode = AppUiMode.AUTO,
-    val detailedLoggingEnabled: Boolean = true
+    val detailedLoggingEnabled: Boolean = true,
+    val transitionSoundEnabled: Boolean = true
 ) {
     fun isEffectiveTvMode(context: Context): Boolean {
         return when (appUiMode) {
@@ -1203,7 +1204,8 @@ object SettingsRepository {
                     sp.getString("app_ui_mode", AppUiMode.AUTO.name) ?: AppUiMode.AUTO.name
                 )
             } catch (_: Exception) { AppUiMode.AUTO },
-            detailedLoggingEnabled = sp.getBoolean("detailed_logging_enabled", true)
+            detailedLoggingEnabled = sp.getBoolean("detailed_logging_enabled", true),
+            transitionSoundEnabled = sp.getBoolean("transition_sound_enabled", true)
         )
         // Đồng bộ tự động độ phân giải theo mức chất lượng đồ họa đã chọn; giữ nguyên lựa chọn User-Agent của người dùng
         val synced = loaded.copy(
@@ -1314,6 +1316,7 @@ object SettingsRepository {
             putBoolean("auto_exit_preview_handler_enabled", c.autoExitPreviewHandlerEnabled)
             putString("app_ui_mode", c.appUiMode.name)
             putBoolean("detailed_logging_enabled", c.detailedLoggingEnabled)
+            putBoolean("transition_sound_enabled", c.transitionSoundEnabled)
             apply()
         }
     }
@@ -2809,7 +2812,8 @@ object SettingsRepository {
                 enableGeoIpHttpsFallback = true,
                 allowDbIpCellularDownload = false,
                 appUiMode = AppUiMode.AUTO,
-                detailedLoggingEnabled = true
+                detailedLoggingEnabled = true,
+                transitionSoundEnabled = true
             )
         }
         AppLogger.setDetailedLoggingEnabled(true)
@@ -2826,6 +2830,13 @@ object SettingsRepository {
         AppLogger.setDetailedLoggingEnabled(enabled)
         persist(_config.value)
         logSettingChange("detailedLogging", old, enabled)
+    }
+
+    fun updateTransitionSoundEnabled(enabled: Boolean) {
+        val old = _config.value.transitionSoundEnabled
+        _config.update { it.copy(transitionSoundEnabled = enabled) }
+        persist(_config.value)
+        logSettingChange("transitionSound", old, enabled)
     }
 
     fun updateGyroEnabled(enabled: Boolean) {

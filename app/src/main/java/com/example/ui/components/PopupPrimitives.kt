@@ -21,9 +21,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +35,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -97,6 +99,18 @@ fun AdaptivePopupScope.PopupButton(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val selfClickDispatcher = remember { { if (currentEnabled) currentOnClick() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+        }
+    }
+
     val showFocusRing = isFocused && isGamepadDetected && enabled
 
     val minBtnHeight = rDp(if (isTvUiMode) 52f else 44f)
@@ -132,28 +146,40 @@ fun AdaptivePopupScope.PopupButton(
     Box(
         modifier = modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                if (!enabled) return@onKeyEvent false
-                val code = event.nativeKeyEvent.keyCode
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) {
+                    isFocused = next
+                }
+                if (next && currentEnabled) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = null
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else if (!next && GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                    GamepadUiNavigation.activeFocusedClickHandler = null
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                if (!currentEnabled) return@onPreviewKeyEvent false
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
                 val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
                     code == KeyEvent.KEYCODE_BUTTON_A ||
                     code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code == KeyEvent.KEYCODE_SPACE
                 when {
-                    isConfirm && event.type == KeyEventType.KeyUp -> {
-                        GamepadUiNavigation.onGamepadInteraction()
-                        onClick()
-                        true
-                    }
                     isConfirm && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            currentOnClick()
+                        }
                         true
                     }
+                    isConfirm && event.type == KeyEventType.KeyUp -> true
                     else -> false
                 }
             }
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .border(focusStroke, focusRingColor, RoundedCornerShape(outerCorner))
             .padding(focusOffsetGap)
             .clip(RoundedCornerShape(innerCorner))
@@ -163,7 +189,7 @@ fun AdaptivePopupScope.PopupButton(
                 interactionSource = interactionSource,
                 indication = ripple(color = rippleColor),
                 role = Role.Button,
-                onClick = onClick
+                onClick = { currentOnClick() }
             )
             .heightIn(min = minBtnHeight)
             .padding(horizontal = rDp(14f), vertical = rDp(8f))
@@ -400,6 +426,17 @@ private fun AdaptivePopupScope.PopupMenuOptionRow(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val currentOnClick by rememberUpdatedState(option.onClick)
+    val selfClickDispatcher = remember { { currentOnClick() } }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                GamepadUiNavigation.activeFocusedClickHandler = null
+            }
+        }
+    }
+
     val showFocused = isFocused && isGamepadDetected
     val highlighted = showFocused || option.isSelected
 
@@ -411,27 +448,39 @@ private fun AdaptivePopupScope.PopupMenuOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { isFocused = it.isFocused }
-            .onKeyEvent { event ->
-                val code = event.nativeKeyEvent.keyCode
+            .onFocusChanged { state ->
+                val next = state.isFocused || state.hasFocus
+                if (isFocused != next) {
+                    isFocused = next
+                }
+                if (next) {
+                    GamepadUiNavigation.activeFocusedClickHandler = selfClickDispatcher
+                    GamepadUiNavigation.activeHorizontalStepper = null
+                    GamepadUiNavigation.activeHorizontalStepperConsumed = null
+                } else if (GamepadUiNavigation.activeFocusedClickHandler === selfClickDispatcher) {
+                    GamepadUiNavigation.activeFocusedClickHandler = null
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val code = native.keyCode
                 val isConfirm = code == KeyEvent.KEYCODE_DPAD_CENTER ||
                     code == KeyEvent.KEYCODE_BUTTON_A ||
                     code == KeyEvent.KEYCODE_ENTER ||
-                    code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                    code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    code == KeyEvent.KEYCODE_SPACE
                 when {
-                    isConfirm && event.type == KeyEventType.KeyUp -> {
-                        GamepadUiNavigation.onGamepadInteraction()
-                        option.onClick()
-                        true
-                    }
                     isConfirm && event.type == KeyEventType.KeyDown -> {
                         GamepadUiNavigation.onGamepadInteraction()
+                        if (native.repeatCount == 0 && !GamepadUiNavigation.shouldIgnoreDuplicateDown(code)) {
+                            currentOnClick()
+                        }
                         true
                     }
+                    isConfirm && event.type == KeyEventType.KeyUp -> true
                     else -> false
                 }
             }
-            .focusable(interactionSource = interactionSource)
             .clip(RoundedCornerShape(rowCorner))
             .background(if (highlighted) PopupColors.Selected else Color.Transparent)
             .border(
@@ -443,7 +492,7 @@ private fun AdaptivePopupScope.PopupMenuOptionRow(
                 interactionSource = interactionSource,
                 indication = ripple(color = PopupColors.Accent),
                 role = Role.Button,
-                onClick = option.onClick
+                onClick = { currentOnClick() }
             )
             .heightIn(min = rowMinHeight)
             .padding(horizontal = rDp(12f), vertical = rDp(8f))

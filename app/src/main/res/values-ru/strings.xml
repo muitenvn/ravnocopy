@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">Подробный журнал диагностики</string>
     <string name="log_detailed_toggle_desc">Записывает подробности WebView HTTP/JS, телеметрии потока, геймпада, Pad и памяти (до 10 000 записей)</string>
+    <string name="settings_transition_sound_title">Звук перехода</string>
+    <string name="settings_transition_sound_desc">Воспроизводить звук в ролике перехода на ТВ-интерфейс (учитывает громкость и беззвучный режим)</string>
     <string name="log_detailed_badge_on">Подробно: ВКЛ</string>
     <string name="log_detailed_badge_off">Подробно: ВЫКЛ</string>
     <string name="log_filter_detail">Подробно [D]</string>

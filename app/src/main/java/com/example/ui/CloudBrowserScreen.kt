@@ -1910,25 +1910,35 @@ fun CloudBrowserScreen(
     DisposableEffect(webViewInstance, activity) {
         com.example.cloudplay.RemotePadTvServer.onRemotePadButton = { buttonIndex, pressed, analogValue ->
             com.example.ui.components.GamepadUiNavigation.observeVirtualSelectStartPassively(buttonIndex, pressed)
-            if (com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi) {
+            if (com.example.ui.components.GamepadUiNavigation.effectiveShouldRouteToAppUi) {
                 com.example.ui.components.GamepadUiNavigation.dispatchRemotePadButton(buttonIndex, pressed)
+                if (!pressed) {
+                    webViewInstance?.evaluateJavascript(
+                        "if(window.__cpBtn){window.__cpBtn($buttonIndex,false,0);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_button',{detail:{index:$buttonIndex,pressed:false,value:0}}));}",
+                        null
+                    )
+                }
+            } else {
+                val rv = (analogValue.coerceIn(0f, 1f) * 100f).let { kotlin.math.round(it) / 100f }
+                webViewInstance?.evaluateJavascript(
+                    "if(window.__cpBtn){window.__cpBtn($buttonIndex,$pressed,$rv);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_button',{detail:{index:$buttonIndex,pressed:$pressed,value:$rv}}));}",
+                    null
+                )
             }
-            val rv = (analogValue.coerceIn(0f, 1f) * 100f).let { kotlin.math.round(it) / 100f }
-            webViewInstance?.evaluateJavascript(
-                "if(window.__cpBtn){window.__cpBtn($buttonIndex,$pressed,$rv);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_button',{detail:{index:$buttonIndex,pressed:$pressed,value:$rv}}));}",
-                null
-            )
         }
         com.example.cloudplay.RemotePadTvServer.onRemotePadStick = { xAxisIndex, xVal, yAxisIndex, yVal ->
-            if (xAxisIndex == 0 && yAxisIndex == 1 && com.example.ui.components.GamepadUiNavigation.shouldRouteToAppUi) {
-                com.example.ui.components.GamepadUiNavigation.dispatchRemotePadStick(xVal, yVal)
+            if (com.example.ui.components.GamepadUiNavigation.effectiveShouldRouteToAppUi) {
+                if (xAxisIndex == 0 && yAxisIndex == 1) {
+                    com.example.ui.components.GamepadUiNavigation.dispatchRemotePadStick(xVal, yVal)
+                }
+            } else {
+                val rx = (xVal.coerceIn(-1f, 1f) * 100f).let { kotlin.math.round(it) / 100f }
+                val ry = (yVal.coerceIn(-1f, 1f) * 100f).let { kotlin.math.round(it) / 100f }
+                webViewInstance?.evaluateJavascript(
+                    "if(window.__cpStick){window.__cpStick($xAxisIndex,$rx,$yAxisIndex,$ry);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_axes_pair',{detail:{xAxis:$xAxisIndex,xVal:$rx,yAxis:$yAxisIndex,yVal:$ry}}));}",
+                    null
+                )
             }
-            val rx = (xVal.coerceIn(-1f, 1f) * 100f).let { kotlin.math.round(it) / 100f }
-            val ry = (yVal.coerceIn(-1f, 1f) * 100f).let { kotlin.math.round(it) / 100f }
-            webViewInstance?.evaluateJavascript(
-                "if(window.__cpStick){window.__cpStick($xAxisIndex,$rx,$yAxisIndex,$ry);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_axes_pair',{detail:{xAxis:$xAxisIndex,xVal:$rx,yAxis:$yAxisIndex,yVal:$ry}}));}",
-                null
-            )
         }
         com.example.cloudplay.RemotePadTvServer.onRemotePadReleaseAll = {
             com.example.ui.components.GamepadUiNavigation.releaseAllRemotePadInputs()

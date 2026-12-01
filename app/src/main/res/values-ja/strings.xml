@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">詳細ログ記録</string>
     <string name="log_detailed_toggle_desc">WebView HTTP/JS、ストリーム統計、コントローラー、Pad、メモリの詳細を記録（最大10,000行）</string>
+    <string name="settings_transition_sound_title">切り替えサウンド</string>
+    <string name="settings_transition_sound_desc">TV UIへの切り替え動画で音声を再生します（メディア音量・マナーモードに連動）</string>
     <string name="log_detailed_badge_on">詳細: オン</string>
     <string name="log_detailed_badge_off">詳細: オフ</string>
     <string name="log_filter_detail">詳細 [D]</string>

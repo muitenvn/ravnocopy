@@ -680,6 +680,8 @@
     <!-- Detailed Logging & 10,000-entry Capacity -->
     <string name="log_detailed_toggle_title">Journalisation détaillée</string>
     <string name="log_detailed_toggle_desc">Enregistre les détails WebView HTTP/JS, télémétrie de flux, manette, Pad et mémoire (jusqu’à 10 000 lignes)</string>
+    <string name="settings_transition_sound_title">Son de transition</string>
+    <string name="settings_transition_sound_desc">Joue le son lors de la vidéo de passage en mode TV (suit le volume média et le mode silencieux)</string>
     <string name="log_detailed_badge_on">Détail : OUI</string>
     <string name="log_detailed_badge_off">Détail : NON</string>
     <string name="log_filter_detail">Détail [D]</string>
