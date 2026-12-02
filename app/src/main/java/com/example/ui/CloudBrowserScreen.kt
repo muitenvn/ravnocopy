@@ -603,7 +603,7 @@ fun CloudBrowserScreen(
                     com.example.data.AppLogger.info("WEB-A6", "SpaGameNavVerify($triggerSrc): $cleaned")
                 }
             }, 2200L)
-        }, 650L)
+        }, 250L)
     }
 
     val buildClassicNoCacheHeaders: (String) -> Map<String, String> = { locale ->
@@ -1071,7 +1071,8 @@ fun CloudBrowserScreen(
                 return@post
             }
             try {
-                wv.clearCache(true)
+                // Chỉ xóa RAM cache để tránh 302 cũ mà vẫn giữ disk cache tài nguyên tĩnh (JS/CSS/ảnh) của Xbox
+                wv.clearCache(false)
             } catch (_: Exception) {}
             if (useMigrationClear) {
                 wv.evaluateJavascript(
@@ -1499,7 +1500,7 @@ fun CloudBrowserScreen(
         )
         if (wv != null) {
             try {
-                wv.clearCache(true)
+                wv.clearCache(false)
             } catch (_: Exception) {}
             if (useMigrationClear) {
                 wv.evaluateJavascript(
@@ -1666,7 +1667,7 @@ fun CloudBrowserScreen(
             try {
                 CookieManager.getInstance().setCookie("https://www.xbox.com", "MSPC-LOCALE=$liveLocale; domain=.xbox.com; path=/")
                 CookieManager.getInstance().flush()
-                wv.clearCache(true)
+                wv.clearCache(false)
                 syncAutoExitJsFlag(wv, effectiveCommitLoadUrl)
                 wv.stopLoading()
                 wv.loadUrl(effectiveCommitLoadUrl, customHeaders)
@@ -1832,6 +1833,65 @@ fun CloudBrowserScreen(
     }
 
     val currentInjectionScript by rememberUpdatedState(injectionScript)
+
+    val liveStateSyncScript = remember(
+        config.clarityBoostEnabled,
+        config.clarityPreset,
+        currentServer,
+        isBypassModeActive,
+        effectiveLocale,
+        effectiveTranslate,
+        config.preserveGameTitles,
+        config.bilingualMode,
+        config.hideStreamStatsOverlay,
+        config.cellularMode,
+        config.networkTuningMode,
+        config.wifiSpeedFirstPriority,
+        effectiveBitrateMbps,
+        config.lowEndDeviceMode,
+        effectiveSyntheticGamepadEnabled,
+        config.streamRenderScale,
+        config.streamFpsCap,
+        config.gpuLoadReductionEnabled,
+        isCellular,
+        config.physicalGamepadButtonMap,
+        config.physLeftStickInnerDeadzone,
+        config.physLeftStickOuterDeadzone,
+        config.physRightStickInnerDeadzone,
+        config.physRightStickOuterDeadzone,
+        config.controllerShortcutsEnabled,
+        config.shortcutToggleStatsButton,
+        config.shortcutToggleVirtualPadButton,
+        config.shortcutToggleRecordingButton,
+        config.autoExitPreviewHandlerEnabled,
+        config.xboxWebUiMode
+    ) {
+        XboxBridge.getLiveStateSyncScript(
+            clarityBoost = config.clarityBoostEnabled,
+            clarityPreset = config.clarityPreset.name,
+            targetCountry = currentServer.countryCode,
+            targetIp = if (isBypassModeActive) currentServer.ip else "",
+            userLocale = effectiveLocale,
+            xcloudTranslate = effectiveTranslate,
+            preserveTitles = config.preserveGameTitles,
+            bilingualMode = config.bilingualMode,
+            hideStreamStats = config.hideStreamStatsOverlay,
+            cellularMode = config.cellularMode.id,
+            networkTuningMode = config.networkTuningMode.id,
+            speedFirstPriority = config.wifiSpeedFirstPriority,
+            effectiveBitrateMbps = if (config.lowEndDeviceMode) 5 else effectiveBitrateMbps,
+            lowEndDeviceMode = config.lowEndDeviceMode,
+            virtualGamepadEnabled = effectiveSyntheticGamepadEnabled,
+            renderScaleFactor = config.streamRenderScale.scaleFactor,
+            fpsCap = config.streamFpsCap.fps,
+            gpuLoadReduction = config.gpuLoadReductionEnabled,
+            isCellular = isCellular,
+            targetAzureEndpoint = currentServer.azureEndpoint,
+            bypassEnabled = isBypassModeActive,
+            autoExitPreviewAllowed = true
+        )
+    }
+    val currentLiveStateSyncScript by rememberUpdatedState(liveStateSyncScript)
 
     // Dynamically update active WebView when user changes server, bypass mode, or locale
     LaunchedEffect(currentServer, isBypassModeActive, effectiveLocale) {
@@ -2589,15 +2649,22 @@ fun CloudBrowserScreen(
                                 streamController.onUrlChanged(it)
                                 handleMainFrameNavigation(it, "onPageStarted")
                             }
-                            // Luôn đồng bộ cấu hình vùng/máy chủ mới nhất và ghi đè lại cờ __autoExitPreviewEnabled từ live state (tránh DOCUMENT_START cũ bật lại)
+                            // Nếu DOCUMENT_START_SCRIPT đã gắn sẵn, chỉ chạy đoạn đồng bộ siêu nhẹ (~600 byte) thay vì gửi lại toàn bộ ~250KB JS
                             if (XboxBridge.isTrustedHost(url)) {
-                                injectedForCurrentPage = true
-                                view?.evaluateJavascript(currentInjectionScript, null)
+                                if (hasDocumentStartScript) {
+                                    view?.evaluateJavascript(currentLiveStateSyncScript, null)
+                                } else {
+                                    injectedForCurrentPage = true
+                                    view?.evaluateJavascript(currentInjectionScript, null)
+                                }
                                 syncAutoExitJsFlag(view, url.orEmpty())
                                 val safeHp = com.example.data.AppLogger.safeUrlHostPath(url)
                                 if (safeHp != lastLoggedScriptInjectedHostPath) {
                                     lastLoggedScriptInjectedHostPath = safeHp
-                                    com.example.data.AppLogger.info("WEBVIEW", "Inject script: $safeHp")
+                                    com.example.data.AppLogger.info(
+                                        "WEBVIEW",
+                                        if (hasDocumentStartScript) "Sync live state: $safeHp" else "Inject script: $safeHp"
+                                    )
                                 }
                             }
                         }
@@ -2627,6 +2694,8 @@ fun CloudBrowserScreen(
                                         lastLoggedScriptInjectedHostPath = safeHp
                                         com.example.data.AppLogger.info("WEBVIEW", "Inject script (commit): $safeHp")
                                     }
+                                } else if (hasDocumentStartScript) {
+                                    view?.evaluateJavascript(currentLiveStateSyncScript, null)
                                 }
                                 syncAutoExitJsFlag(view, url.orEmpty())
                             }
@@ -2980,11 +3049,13 @@ fun CloudBrowserScreen(
                     val initCfg = SettingsRepository.config.value
                     val initLocale = initCfg.getEffectiveLocale()
                     val isClassicInit = initCfg.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC
+                    var clearedStaleMigrationCk = false
                     if (isClassicInit && initCfg.autoExitPreviewHandlerEnabled) {
                         val hadMigrationCk = clearXboxMigrationStateCookie("init-classic")
                         if (hadMigrationCk) {
+                            clearedStaleMigrationCk = true
                             try {
-                                clearCache(true)
+                                clearCache(false)
                             } catch (_: Exception) {}
                         }
                     }
@@ -3015,7 +3086,7 @@ fun CloudBrowserScreen(
                         isAwaitingOrOnClassicSurface = true
                         lastClassicSwitchElapsedMs = android.os.SystemClock.elapsedRealtime()
                     }
-                    val customHeaders = if (isClassicInit) {
+                    val customHeaders = if (isClassicInit && clearedStaleMigrationCk) {
                         buildClassicNoCacheHeaders(initLocale)
                     } else {
                         mapOf(

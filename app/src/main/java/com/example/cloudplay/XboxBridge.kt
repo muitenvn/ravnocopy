@@ -1070,34 +1070,9 @@ class XboxBridge(
                                 try {
                                     if (config && config.video && config.video.contentType) {
                                         const ct = config.video.contentType.toLowerCase();
-                                        if (ct.indexOf('avc1') !== -1 || ct.indexOf('h264') !== -1) {
-                                            const hasFastBaselineOrMain = hwCodecCaps.h264Baseline || hwCodecCaps.h264Main;
-                                            if (ct.indexOf('avc1.42') !== -1) {
-                                                const supported = hwCodecCaps.h264Baseline || hwCodecCaps.h264Main || hwCodecCaps.h264High;
-                                                if (supported) {
-                                                    return { supported: true, smooth: true, powerEfficient: true };
-                                                }
-                                            } else if (ct.indexOf('avc1.4d') !== -1) {
-                                                const supported = hwCodecCaps.h264Main || hwCodecCaps.h264Baseline || hwCodecCaps.h264High;
-                                                if (supported) {
-                                                    return { supported: true, smooth: true, powerEfficient: true };
-                                                }
-                                            } else if (ct.indexOf('avc1.64') !== -1) {
-                                                // Báo powerEfficient = false cho High Profile khi máy có hỗ trợ Baseline/Main
-                                                // để máy chủ Xbox ưu tiên cấp luồng Constrained Baseline (không giữ khung hình trong bộ đệm DPB).
-                                                if (hwCodecCaps.h264High) {
-                                                    return {
-                                                        supported: true,
-                                                        smooth: true,
-                                                        powerEfficient: !hasFastBaselineOrMain
-                                                    };
-                                                }
-                                            } else if (hasFastBaselineOrMain || hwCodecCaps.h264High) {
-                                                return { supported: true, smooth: true, powerEfficient: true };
-                                            }
-                                            return origDecodingInfo(config);
-                                        }
-                                        // Chỉ tắt VP9 / AV1 khi thiết bị thực sự không có bộ giải mã phần cứng cho chúng
+                                        // Giữ nguyên đánh giá MediaCapabilities thật của Chromium cho H.264 (Baseline/Main/High)
+                                        // để chọn đúng hồ sơ phần cứng tối ưu cho từng dòng chip, không báo sai powerEfficient.
+                                        // Chỉ tắt VP9 / AV1 khi thiết bị thực sự không có bộ giải mã phần cứng cho chúng.
                                         if (ct.indexOf('vp9') !== -1) {
                                             if (!hwCodecCaps.vp9) {
                                                 return { supported: false, smooth: false, powerEfficient: false };
@@ -1123,41 +1098,29 @@ class XboxBridge(
                             const caps = RTCRtpReceiver.getCapabilities('video');
                             if (!caps || !Array.isArray(caps.codecs) || caps.codecs.length === 0) return;
 
-                            // Sắp xếp H.264 ưu tiên Constrained Baseline (42e0 / 4200) -> Main (4d) -> High (64)
-                            // nhằm triệt tiêu độ trễ giữ khung hình trong bộ đệm giải mã phần cứng (DPB reordering = 0).
-                            const h264Baseline = [];
-                            const h264Main = [];
-                            const h264Other = [];
+                            const hwCaps = window.__hwCodecCaps || {};
+                            // Giữ nguyên thứ tự hồ sơ H.264 phần cứng gốc của Chromium (High/Main/Baseline tương thích MediaCodec)
+                            // thay vì ép cứng Baseline Level 3.1 (42e01f), chỉ đẩy H.264 phần cứng lên trước các codec phần mềm.
+                            const h264Codecs = [];
                             const fecCodecs = [];
-                            const others = [];
+                            const hwOtherCodecs = [];
+                            const swFallbackCodecs = [];
 
                             for (let i = 0; i < caps.codecs.length; i++) {
                                 const c = caps.codecs[i];
                                 const mime = (c.mimeType || '').toLowerCase();
-                                const fmtp = (c.sdpFmtpLine || '').toLowerCase();
                                 if (mime === 'video/h264') {
-                                    if (fmtp.indexOf('profile-level-id=42e0') !== -1 || fmtp.indexOf('profile-level-id=4200') !== -1 || fmtp.indexOf('profile-level-id=42') !== -1) {
-                                        if (fmtp.indexOf('packetization-mode=1') !== -1) {
-                                            h264Baseline.unshift(c);
-                                        } else {
-                                            h264Baseline.push(c);
-                                        }
-                                    } else if (fmtp.indexOf('profile-level-id=4d') !== -1) {
-                                        if (fmtp.indexOf('packetization-mode=1') !== -1) {
-                                            h264Main.unshift(c);
-                                        } else {
-                                            h264Main.push(c);
-                                        }
-                                    } else {
-                                        h264Other.push(c);
-                                    }
+                                    h264Codecs.push(c);
                                 } else if (mime === 'video/rtx' || mime === 'video/red' || mime === 'video/ulpfec') {
                                     fecCodecs.push(c);
+                                } else if ((mime === 'video/vp9' && hwCaps.vp9) || (mime === 'video/av1' && hwCaps.av1)) {
+                                    hwOtherCodecs.push(c);
                                 } else {
-                                    others.push(c);
+                                    swFallbackCodecs.push(c);
                                 }
                             }
-                            const sortedCodecs = h264Baseline.concat(h264Main, h264Other, fecCodecs, others);
+                            if (h264Codecs.length === 0) return;
+                            const sortedCodecs = h264Codecs.concat(fecCodecs, hwOtherCodecs, swFallbackCodecs);
 
                             const transceivers = pc.getTransceivers ? pc.getTransceivers() : [];
                             for (let i = 0; i < transceivers.length; i++) {
@@ -1180,13 +1143,12 @@ class XboxBridge(
                             const gt = window.__graphicsTuning || {};
                             const isLowEndMode = !!(gt.lowEndDeviceMode || (window.__networkProfile && window.__networkProfile.lowEndDeviceMode));
                             const isCellularMode = !!(window.__networkProfile && window.__networkProfile.isCellular);
-                            const rawMbps = isLowEndMode ? 6 : ((window.__networkProfile && window.__networkProfile.targetBitrate) ? window.__networkProfile.targetBitrate : $effectiveBitrateMbps);
-                            const maxSafeMbps = isLowEndMode ? 8 : (isCellularMode ? 10 : 15);
+                            const rawMbps = isLowEndMode ? 5 : ((window.__networkProfile && window.__networkProfile.targetBitrate) ? window.__networkProfile.targetBitrate : $effectiveBitrateMbps);
+                            const maxSafeMbps = isLowEndMode ? 7 : (isCellularMode ? 8 : 15);
                             const activeMbps = Math.max(4, Math.min(maxSafeMbps, Math.round(rawMbps)));
                             const targetKbps = activeMbps * 1000;
 
                             // Chuẩn RFC 4566 Section 5: dòng b=AS:<kbps> trong khối m=video PHẢI đứng SAU dòng c=IN ...
-                            // Nếu đặt b=AS: trước c=IN ..., bộ phân tích JSEP của Chromium sẽ từ chối hoặc bỏ qua.
                             const videoIdx = sdp.indexOf('m=video ');
                             if (videoIdx !== -1) {
                                 const beforeVideo = sdp.substring(0, videoIdx);
@@ -1204,33 +1166,6 @@ class XboxBridge(
                                 }
                                 sdp = beforeVideo + videoSection + afterVideo;
                             }
-
-                            // Bổ sung sprop-max-don-diff=0 cho các dòng a=fmtp của H.264 để báo MediaCodec xuất frame ngay
-                            sdp = sdp.replace(/(a=fmtp:\d+ [^\r\n]*profile-level-id=[0-9a-fA-F]+[^\r\n]*)/g, function(line) {
-                                if (line.indexOf('sprop-max-don-diff') === -1) {
-                                    return line + ';sprop-max-don-diff=0';
-                                }
-                                return line;
-                            });
-
-                            // Ưu tiên hồ sơ codec H.264 Constrained Baseline (profile-level-id=42e01f) lên đầu danh sách m=video
-                            // để WebRTC thương lượng cấu hình tối ưu độ trễ giải mã phần cứng MediaCodec
-                            try {
-                                const fmtpMatches = sdp.match(/a=fmtp:(\d+)[^\r\n]*profile-level-id=42[eE]01[fF]/i);
-                                if (fmtpMatches && fmtpMatches[1]) {
-                                    const preferredPt = fmtpMatches[1];
-                                    sdp = sdp.replace(/(m=video \d+ [A-Z\/]+)( [0-9 ]+)/, function(match, mPrefix, ptList) {
-                                        const pts = ptList.trim().split(/\s+/).filter(function(p){ return p.length > 0; });
-                                        const idx = pts.indexOf(preferredPt);
-                                        if (idx > 0) {
-                                            pts.splice(idx, 1);
-                                            pts.unshift(preferredPt);
-                                            return mPrefix + ' ' + pts.join(' ');
-                                        }
-                                        return match;
-                                    });
-                                }
-                            } catch(_) {}
 
                             if (isLowEndMode && window.__pauseTranslator) {
                                 window.__pauseTranslator();
@@ -4268,6 +4203,82 @@ class XboxBridge(
                 lastInjectionScript = built
             }
         }
+
+        /**
+         * Kịch bản đồng bộ siêu nhẹ (~600 byte) dùng khi DOCUMENT_START_SCRIPT đã gắn sẵn,
+         * tránh gửi lại & phân tích lại ~250 KB mã nguồn chính trong mỗi sự kiện onPageStarted.
+         */
+        fun getLiveStateSyncScript(
+            clarityBoost: Boolean,
+            clarityPreset: String = "BALANCED",
+            targetCountry: String = "JP",
+            targetIp: String = "",
+            userLocale: String = "en-US",
+            xcloudTranslate: Boolean = true,
+            preserveTitles: Boolean = true,
+            bilingualMode: Boolean = false,
+            hideStreamStats: Boolean = true,
+            cellularMode: String = "saver",
+            networkTuningMode: String = "auto",
+            speedFirstPriority: Boolean = true,
+            effectiveBitrateMbps: Int = 8,
+            lowEndDeviceMode: Boolean = false,
+            virtualGamepadEnabled: Boolean = false,
+            renderScaleFactor: Float = 1.0f,
+            fpsCap: Int = 60,
+            gpuLoadReduction: Boolean = true,
+            isCellular: Boolean = false,
+            targetAzureEndpoint: String = "",
+            bypassEnabled: Boolean = true,
+            autoExitPreviewAllowed: Boolean = true
+        ): String {
+            val currentConfig = com.example.data.SettingsRepository.config.value
+            val isEnglishUi = currentConfig.isEnglishUI()
+            val autoExitPreviewEnabled = autoExitPreviewAllowed &&
+                currentConfig.autoExitPreviewHandlerEnabled &&
+                currentConfig.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC
+            val nativeGyroAllowed = currentConfig.gyroEnabled &&
+                currentConfig.gyroMode == com.example.data.GyroControlMode.GAME_NATIVE
+            val safeTargetCountry = org.json.JSONObject.quote(targetCountry.trim().uppercase())
+            val safeTargetIp = org.json.JSONObject.quote(if (bypassEnabled) targetIp.trim() else "")
+            val safeAzureEndpoint = org.json.JSONObject.quote(targetAzureEndpoint.trim())
+            val safeLocale = org.json.JSONObject.quote(userLocale)
+            val safePreset = org.json.JSONObject.quote(if (clarityBoost) clarityPreset else "OFF")
+            val safeCellMode = org.json.JSONObject.quote(cellularMode)
+            val safeTuneMode = org.json.JSONObject.quote(networkTuningMode)
+            val initPhysConfJson = runCatching {
+                val physMapJson = org.json.JSONObject().apply {
+                    com.example.data.SettingsRepository.parsePhysicalButtonMap(currentConfig.physicalGamepadButtonMap).forEach { (k, v) ->
+                        put(k.toString(), v)
+                    }
+                }.toString()
+                org.json.JSONObject().apply {
+                    put("buttonMap", org.json.JSONObject(physMapJson))
+                    put("leftInner", currentConfig.physLeftStickInnerDeadzone.toDouble())
+                    put("leftOuter", currentConfig.physLeftStickOuterDeadzone.toDouble())
+                    put("rightInner", currentConfig.physRightStickInnerDeadzone.toDouble())
+                    put("rightOuter", currentConfig.physRightStickOuterDeadzone.toDouble())
+                    put("shortcutsEnabled", currentConfig.controllerShortcutsEnabled)
+                    put("shortcutStatsBtn", currentConfig.shortcutToggleStatsButton)
+                    put("shortcutVpadBtn", currentConfig.shortcutToggleVirtualPadButton)
+                    put("shortcutRecBtn", currentConfig.shortcutToggleRecordingButton)
+                }.toString()
+            }.getOrDefault("{}")
+            return "(function(){window.__cloudPlayIsEnglishUi=$isEnglishUi;if(!window.__cloudPlayInjected)return;" +
+                "if(window.__updateRegionAndLocale)window.__updateRegionAndLocale({country:$safeTargetCountry,ip:$safeTargetIp,azureEndpoint:$safeAzureEndpoint,bypassEnabled:$bypassEnabled,locale:$safeLocale});" +
+                "if(window.__setClarityPreset)window.__setClarityPreset($safePreset);" +
+                "if(window.__toggleClarityBoost)window.__toggleClarityBoost($clarityBoost);" +
+                "if(window.__toggleXCloudTranslation)window.__toggleXCloudTranslation($xcloudTranslate);" +
+                "if(window.__setXCloudTranslationConfig)window.__setXCloudTranslationConfig({preserveTitles:$preserveTitles,bilingual:$bilingualMode,hideStats:$hideStreamStats});" +
+                "if(window.__toggleStreamStatsOverlay)window.__toggleStreamStatsOverlay($hideStreamStats);" +
+                "if(window.__updateNetworkProfile)window.__updateNetworkProfile({cellularMode:$safeCellMode,networkTuningMode:$safeTuneMode,speedFirst:$speedFirstPriority,targetBitrate:$effectiveBitrateMbps,lowEndDeviceMode:$lowEndDeviceMode,isCellular:$isCellular});" +
+                "if(window.__updateGraphicsTuning)window.__updateGraphicsTuning({renderScale:$renderScaleFactor,fpsCap:$fpsCap,gpuLoadReduction:$gpuLoadReduction,lowEndDeviceMode:$lowEndDeviceMode});" +
+                "if(window.__setVirtualGamepadEnabled)window.__setVirtualGamepadEnabled($virtualGamepadEnabled);" +
+                "if(window.__setAutoExitPreviewEnabled)window.__setAutoExitPreviewEnabled($autoExitPreviewEnabled);" +
+                "if(window.__setNativeGyroAllowed)window.__setNativeGyroAllowed($nativeGyroAllowed);" +
+                "if(window.__updatePhysicalControllerConfig)window.__updatePhysicalControllerConfig($initPhysConfJson);" +
+                "if($lowEndDeviceMode&&window.__pauseTranslator)window.__pauseTranslator();})();"
+        }
     }
 
     private fun isCallerTrusted(): Boolean {
@@ -4566,11 +4577,13 @@ class XboxBridge(
     @JavascriptInterface
     fun requestSmartTranslate(rawText: String?, callbackId: String?, isBilingual: Boolean) {
         if (!isCallerTrusted()) return
+        if (NetworkOptimizer.status.value.isLowLatencyStreamActive) return
         if (rawText.isNullOrBlank() || callbackId.isNullOrBlank()) return
         val cfg = com.example.data.SettingsRepository.config.value
         if (!cfg.isEffectiveTranslateEnabled()) return
         val targetLang = cfg.getTargetTranslateLanguageCode()
         scope.launch(Dispatchers.IO) {
+            if (NetworkOptimizer.status.value.isLowLatencyStreamActive) return@launch
             val translated = GoogleGamingTranslator.translate(rawText, targetLang, isBilingual)
             withContext(Dispatchers.Main) {
                 val escapedText = JSONObject.quote(translated)
@@ -4585,18 +4598,20 @@ class XboxBridge(
     @JavascriptInterface
     fun requestBatchTranslate(jsonTexts: String?, batchId: String?, isBilingual: Boolean) {
         if (!isCallerTrusted()) return
+        if (NetworkOptimizer.status.value.isLowLatencyStreamActive) return
         if (jsonTexts.isNullOrBlank() || batchId.isNullOrBlank()) return
         val cfg = com.example.data.SettingsRepository.config.value
         if (!cfg.isEffectiveTranslateEnabled()) return
         val targetLang = cfg.getTargetTranslateLanguageCode()
         scope.launch(Dispatchers.IO) {
             try {
+                if (NetworkOptimizer.status.value.isLowLatencyStreamActive) return@launch
                 val array = org.json.JSONArray(jsonTexts)
                 val list = mutableListOf<String>()
                 for (i in 0 until array.length()) {
                     list.add(array.getString(i))
                 }
-                // Use controlled parallel batch translation instead of sequential loop
+                // Use chunked batch translation to minimize HTTPS round-trips
                 val translatedMap = GoogleGamingTranslator.translateBatch(list, targetLang, isBilingual)
                 val resultMap = org.json.JSONObject()
                 for ((orig, translated) in translatedMap) {

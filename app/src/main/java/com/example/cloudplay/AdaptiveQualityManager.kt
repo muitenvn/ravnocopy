@@ -184,11 +184,11 @@ object AdaptiveQualityManager {
         if (cellularMode == CellularOptimizationMode.AUTO) {
             val isCellular = status.isCellular || (!isWifi && status.physicalType == PhysicalNetworkType.CELLULAR_4G_5G)
             val networkDefaultMbps = when {
-                isWifi && status.isWeakWifiSignal -> 7.0
-                isWifi && status.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 8.0
-                isWifi && status.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 14.0
-                isWifi && status.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 12.0
-                isWifi -> 10.0
+                isWifi && status.isWeakWifiSignal -> 6.0
+                isWifi && status.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 7.0
+                isWifi && status.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 12.0
+                isWifi && status.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 10.0
+                isWifi -> 9.0
                 isCellular && status.isWeakCellularSignal -> 5.0
                 isCellular -> 6.0
                 else -> 8.0
@@ -345,7 +345,7 @@ object AdaptiveQualityManager {
 
         var steppedDownForNextSession = false
         var fixedDecodeSlowHint = false
-        if (deltaFreezes > 0 || effectiveDecode > 18.0 || emaLossPercent > 1.0 || effectiveJitter > 16.0 || rttTrendDelta >= 20.0) {
+        if (deltaFreezes > 0 || effectiveDecode > 15.0 || emaLossPercent > 1.0 || effectiveJitter > 16.0 || rttTrendDelta >= 20.0) {
             val now = System.currentTimeMillis()
             if (highDecodeStartMs == 0L) highDecodeStartMs = now
             highDecodeTicks++
@@ -353,9 +353,9 @@ object AdaptiveQualityManager {
                 if (current.isAutoAdapting) {
                     val baseMbps = (savedNextSessionMbps ?: current.smoothBitrateMbps.roundToInt()).coerceAtLeast(5)
                     val nextLowerMbps = when {
-                        baseMbps >= 15 -> 11
-                        baseMbps >= 12 -> 9
-                        baseMbps >= 9 -> 6
+                        baseMbps >= 13 -> 10
+                        baseMbps >= 10 -> 8
+                        baseMbps >= 8 -> 6
                         else -> 5
                     }
                     if (savedNextSessionMbps != nextLowerMbps) {
@@ -379,12 +379,12 @@ object AdaptiveQualityManager {
             val maxBufMs = if (isCellular) 40.0 else 50.0
             val maxTargetMbps = when {
                 isCellular && netStatus.isWeakCellularSignal -> 5.0
-                isCellular -> 8.0
-                netStatus.isWeakWifiSignal -> 8.0
-                netStatus.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 9.0
+                isCellular -> 7.5
+                netStatus.isWeakWifiSignal -> 7.0
+                netStatus.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 8.0
                 netStatus.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 15.0
-                netStatus.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 14.0
-                else -> 12.0
+                netStatus.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 13.0
+                else -> 11.0
             }
 
             val rttAllowanceMs = if (!isCellular && effectiveRtt > 90.0) ((effectiveRtt - 90.0) * 0.08).coerceAtMost(10.0) else 0.0

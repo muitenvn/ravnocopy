@@ -342,8 +342,75 @@ object GoogleGamingTranslator {
         )
     }
 
+    private suspend fun translateChunkCombined(
+        chunk: List<String>,
+        targetLang: String,
+        bilingual: Boolean
+    ): Map<String, String>? = withContext(Dispatchers.IO) {
+        if (chunk.size <= 1) return@withContext null
+        if (NetworkOptimizer.status.value.isLowLatencyStreamActive) return@withContext emptyMap()
+        val tokenizedEntries = chunk.map { text ->
+            val (tok, placeholders) = tokenizeProtectedContent(text)
+            Triple(text, tok.replace('\n', ' ').replace('\r', ' '), placeholders)
+        }
+        val combinedPayload = tokenizedEntries.joinToString("\n") { it.second }
+        try {
+            val encodedQuery = URLEncoder.encode(combinedPayload, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$encodedQuery"
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .header("Accept", "*/*")
+                .build()
+
+            val response = httpClient.newCall(request).execute()
+            response.use { res ->
+                if (!res.isSuccessful) return@withContext null
+                val responseBody = res.body?.string() ?: return@withContext null
+                val jsonArray = JSONArray(responseBody)
+                val sentencesArray = jsonArray.optJSONArray(0) ?: return@withContext null
+                val translatedBuilder = StringBuilder()
+                for (i in 0 until sentencesArray.length()) {
+                    val sentenceObj = sentencesArray.optJSONArray(i)
+                    if (sentenceObj != null && sentenceObj.length() > 0) {
+                        translatedBuilder.append(sentenceObj.optString(0, ""))
+                    }
+                }
+                val rawLines = translatedBuilder.toString().split('\n')
+                if (rawLines.size != tokenizedEntries.size) {
+                    return@withContext null
+                }
+                val result = LinkedHashMap<String, String>(tokenizedEntries.size)
+                for (i in tokenizedEntries.indices) {
+                    val (origText, _, placeholderMap) = tokenizedEntries[i]
+                    val rawLine = rawLines[i].trim()
+                    if (rawLine.isBlank()) {
+                        result[origText] = origText
+                        continue
+                    }
+                    var finalizedText = restoreProtectedContent(rawLine, placeholderMap).trim()
+                    if (origText.contains("switch", ignoreCase = true) && finalizedText.contains("công tắc", ignoreCase = true)) {
+                        finalizedText = finalizedText.replace(Regex("công tắc", RegexOption.IGNORE_CASE), "Chuyển đổi")
+                    }
+                    putCachedTranslation("$targetLang:$origText", finalizedText)
+                    result[origText] = if (bilingual && finalizedText != origText) {
+                        "$finalizedText ($origText)"
+                    } else {
+                        finalizedText
+                    }
+                }
+                result
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     /**
-     * Controlled parallel batch translation using Semaphore(4) + async/awaitAll.
+     * Chunked batch translation: resolves cache & local dictionary in 0ms, then packs up to 12
+     * single-line strings (~1,100 chars) into a single HTTPS request with automatic fallback.
      */
     suspend fun translateBatch(
         texts: List<String>,
@@ -353,16 +420,84 @@ object GoogleGamingTranslator {
         val distinctTexts = texts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (distinctTexts.isEmpty()) return@withContext emptyMap()
 
+        val results = LinkedHashMap<String, String>(distinctTexts.size)
+        val localDict = XboxTranslator.getDictionaryForLanguage(targetLang)
+        val uncachedSingleLine = mutableListOf<String>()
+        val uncachedMultiLine = mutableListOf<String>()
+
+        for (text in distinctTexts) {
+            val cacheKey = "$targetLang:$text"
+            val cached = getCachedTranslation(cacheKey)
+            if (cached != null) {
+                results[text] = if (bilingual && cached != text) "$cached ($text)" else cached
+                continue
+            }
+            if (localDict.isNotEmpty()) {
+                val dictMatch = localDict[text]
+                    ?: localDict.entries.firstOrNull { it.key.equals(text, ignoreCase = true) }?.value
+                if (dictMatch != null) {
+                    putCachedTranslation(cacheKey, dictMatch)
+                    results[text] = if (bilingual && dictMatch != text) "$dictMatch ($text)" else dictMatch
+                    continue
+                }
+            }
+            if (text.contains('\n') || text.contains('\r') || text.length > 260) {
+                uncachedMultiLine.add(text)
+            } else {
+                uncachedSingleLine.add(text)
+            }
+        }
+
+        if (NetworkOptimizer.status.value.isLowLatencyStreamActive) {
+            return@withContext results
+        }
+
+        // Pack single-line strings into compact chunks (<= 12 items, <= 1,100 chars per HTTPS request)
+        val chunks = mutableListOf<List<String>>()
+        var currentChunk = mutableListOf<String>()
+        var currentChars = 0
+        for (item in uncachedSingleLine) {
+            if (currentChunk.size >= 12 || (currentChunk.isNotEmpty() && currentChars + item.length + 2 > 1100)) {
+                chunks.add(currentChunk)
+                currentChunk = mutableListOf()
+                currentChars = 0
+            }
+            currentChunk.add(item)
+            currentChars += item.length + 2
+        }
+        if (currentChunk.isNotEmpty()) {
+            chunks.add(currentChunk)
+        }
+
         coroutineScope {
-            val deferredList = distinctTexts.map { text ->
+            val chunkDeferreds = chunks.map { chunk ->
                 async {
                     batchSemaphore.withPermit {
-                        text to translate(text, targetLang, bilingual)
+                        if (NetworkOptimizer.status.value.isLowLatencyStreamActive) {
+                            emptyMap()
+                        } else {
+                            translateChunkCombined(chunk, targetLang, bilingual) ?: chunk.associateWith {
+                                translate(it, targetLang, bilingual)
+                            }
+                        }
                     }
                 }
             }
-            deferredList.awaitAll().toMap()
+            val multiDeferreds = uncachedMultiLine.map { text ->
+                async {
+                    batchSemaphore.withPermit {
+                        if (NetworkOptimizer.status.value.isLowLatencyStreamActive) {
+                            text to text
+                        } else {
+                            text to translate(text, targetLang, bilingual)
+                        }
+                    }
+                }
+            }
+            chunkDeferreds.awaitAll().forEach { map -> results.putAll(map) }
+            multiDeferreds.awaitAll().forEach { (k, v) -> results[k] = v }
         }
+        results
     }
 
     fun clearCache() {

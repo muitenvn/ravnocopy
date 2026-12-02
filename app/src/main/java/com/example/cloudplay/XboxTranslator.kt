@@ -695,7 +695,13 @@ object XboxTranslator {
                     reportStatus();
                 };
 
-                function flushTranslationBatch() {
+                let batchFlushTimer = null;
+
+                function performFlushTranslationBatch() {
+                    if (isTranslatorPausedForStream || !isTranslationEnabled) {
+                        queuedBatchMap = Object.create(null);
+                        return;
+                    }
                     const texts = Object.keys(queuedBatchMap);
                     if (texts.length === 0) return;
 
@@ -718,6 +724,19 @@ object XboxTranslator {
                             }
                         }
                     }
+                }
+
+                function flushTranslationBatch() {
+                    if (isTranslatorPausedForStream || !isTranslationEnabled) return;
+                    if (Object.keys(queuedBatchMap).length === 0) return;
+                    if (batchFlushTimer !== null) return;
+                    // Trong lúc trang chưa tải xong hoàn toàn, gom chuỗi đợi 800ms để không tranh băng thông với tài nguyên Xbox;
+                    // sau khi trang đã tải xong, gom nhẹ 300ms để gửi 1 đợt duy nhất thay vì nhiều gói nhỏ.
+                    const delayMs = (document.readyState === 'complete') ? 300 : 800;
+                    batchFlushTimer = setTimeout(function() {
+                        batchFlushTimer = null;
+                        performFlushTranslationBatch();
+                    }, delayMs);
                 }
 
                 function processTextNode(node) {
@@ -903,6 +922,10 @@ object XboxTranslator {
                     if (resumeScanTimer !== null) {
                         clearTimeout(resumeScanTimer);
                         resumeScanTimer = null;
+                    }
+                    if (batchFlushTimer !== null) {
+                        clearTimeout(batchFlushTimer);
+                        batchFlushTimer = null;
                     }
                 }
 

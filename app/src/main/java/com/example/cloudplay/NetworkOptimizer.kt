@@ -446,15 +446,15 @@ object NetworkOptimizer {
         } else when (cellularMode) {
             CellularOptimizationMode.AUTO -> {
                 val autoMbps = when {
-                    isWifi && current.isWeakWifiSignal -> 7 // Đứng xa cục phát Wi-Fi 5GHz/2.4GHz: hạ xuống 7M chống rớt gói qua tường
-                    isWifi && current.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 8 // Wi-Fi 2.4GHz: giữ gói tin gọn chống nhiễu Bluetooth
-                    isWifi && current.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 14
-                    isWifi && current.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 12
-                    isWifi -> 10
+                    isWifi && current.isWeakWifiSignal -> 6 // Đứng xa cục phát Wi-Fi 5GHz/2.4GHz: giữ 6M chống rớt gói & tăng ping qua tường
+                    isWifi && current.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 7 // Wi-Fi 2.4GHz: giữ gói tin gọn chống nhiễu & nghẽn hàng đợi
+                    isWifi && current.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 12
+                    isWifi && current.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 10
+                    isWifi -> 9
                     is3gOrHPlus -> 4 // Mạng 3G / H+ băng thông hẹp
                     isCellular && current.isWeakCellularSignal -> 5 // Sóng 4G yếu / đang chuyển trạm
                     isCellular -> 6
-                    else -> 9
+                    else -> 8
                 }
                 profileName = when {
                     is3gOrHPlus -> "Mạng 3G/H+ Sóng Yếu • Hạn Chế Nghẽn (${autoMbps}M)"
