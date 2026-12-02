@@ -674,7 +674,7 @@ private fun GlobalPopoverBody(
         GamepadLayoutMode.GLOBAL -> Unit
     }
 
-    // Chọn nhanh số ngón chơi (2 / 3 / 4 / 5 ngón) + phạm vi nhớ (theo thể loại / riêng game này)
+    // Chọn nhanh số ngón chơi (2 / 3 / 4 ngón) + phạm vi nhớ (theo thể loại / riêng game này)
     HudSectionLabel(text = stringResource(R.string.gamepad_fingers_title))
     val fingerOptions = GamepadFingerCount.entries
     HudSegmentedControl(
@@ -915,10 +915,11 @@ private fun SingleNodePopoverBody(
         HudSliderRow(
             label = stringResource(R.string.vpad_pop_width),
             valueText = "$wPct%",
-            value = nodeBehavior.widthScale.coerceIn(0.50f, 2.20f),
-            valueRange = 0.50f..2.20f,
+            value = nodeBehavior.widthScale.coerceIn(0.65f, 1.65f),
+            valueRange = 0.65f..1.65f,
             onValueChange = { nextW ->
-                onBehaviorChange(nodeBehavior.copy(widthScale = nextW.coerceIn(0.50f, 2.20f)))
+                val snappedW = ((nextW.coerceIn(0.65f, 1.65f) * 20f).roundToInt() / 20f).coerceIn(0.65f, 1.65f)
+                onBehaviorChange(nodeBehavior.copy(widthScale = snappedW))
             },
             bgColor = PopupColors.Surface2
         )
@@ -926,10 +927,11 @@ private fun SingleNodePopoverBody(
         HudSliderRow(
             label = stringResource(R.string.vpad_pop_height),
             valueText = "$hPct%",
-            value = nodeBehavior.heightScale.coerceIn(0.50f, 2.20f),
-            valueRange = 0.50f..2.20f,
+            value = nodeBehavior.heightScale.coerceIn(0.65f, 1.65f),
+            valueRange = 0.65f..1.65f,
             onValueChange = { nextH ->
-                onBehaviorChange(nodeBehavior.copy(heightScale = nextH.coerceIn(0.50f, 2.20f)))
+                val snappedH = ((nextH.coerceIn(0.65f, 1.65f) * 20f).roundToInt() / 20f).coerceIn(0.65f, 1.65f)
+                onBehaviorChange(nodeBehavior.copy(heightScale = snappedH))
             },
             bgColor = PopupColors.Surface2
         )

@@ -474,9 +474,48 @@ fun CloudBrowserScreen(
     val isCellular by remember {
         com.example.cloudplay.NetworkOptimizer.status.map { it.isCellular }.distinctUntilChanged()
     }.collectAsState(initial = com.example.cloudplay.NetworkOptimizer.status.value.isCellular)
+    val isWeakWifiSignal by remember {
+        com.example.cloudplay.NetworkOptimizer.status.map { it.isWeakWifiSignal }.distinctUntilChanged()
+    }.collectAsState(initial = com.example.cloudplay.NetworkOptimizer.status.value.isWeakWifiSignal)
     val effectiveBitrateMbps by remember {
         com.example.cloudplay.NetworkOptimizer.status.map { it.effectiveBitrateMbps }.distinctUntilChanged()
     }.collectAsState(initial = com.example.cloudplay.NetworkOptimizer.status.value.effectiveBitrateMbps)
+    val decodeRelief720p by remember {
+        com.example.cloudplay.AdaptiveQualityManager.state.map { it.decodeRelief720pRecommended }.distinctUntilChanged()
+    }.collectAsState(initial = com.example.cloudplay.AdaptiveQualityManager.state.value.decodeRelief720pRecommended)
+
+    val effectiveDesktopUa = remember(
+        config.forceDesktopUserAgent,
+        config.lowEndDeviceMode,
+        config.cellularMode,
+        isCellular,
+        isWeakWifiSignal,
+        decodeRelief720p
+    ) {
+        XboxBridge.shouldUseDesktopUserAgentForStream(
+            forceDesktopUserAgent = config.forceDesktopUserAgent,
+            lowEndDeviceMode = config.lowEndDeviceMode,
+            cellularMode = config.cellularMode,
+            isCellular = isCellular,
+            isWeakWifiSignal = isWeakWifiSignal,
+            decodeRelief720p = decodeRelief720p
+        )
+    }
+    val preferLowLatencyDecode = remember(
+        config.lowEndDeviceMode,
+        config.cellularMode,
+        isCellular,
+        isWeakWifiSignal,
+        decodeRelief720p
+    ) {
+        XboxBridge.shouldPreferLowLatencyH264(
+            lowEndDeviceMode = config.lowEndDeviceMode,
+            cellularMode = config.cellularMode,
+            isCellular = isCellular,
+            isWeakWifiSignal = isWeakWifiSignal,
+            decodeRelief720p = decodeRelief720p
+        )
+    }
 
     val effectiveLocale = config.getEffectiveLocale()
     val effectiveTranslate = config.isEffectiveTranslateEnabled()
@@ -1633,7 +1672,17 @@ fun CloudBrowserScreen(
 
         // Kiểm tra điều kiện dùng lại WebView an toàn (bridge + DOCUMENT_START + UA + proxy/cookie)
         VpnManager.ensureWebViewProxyCleanIfNotProxyEngine()
-        val expectedUa = if (liveCfg.forceDesktopUserAgent) EDGE_DESKTOP_UA else try {
+        val liveNetStatus = com.example.cloudplay.NetworkOptimizer.status.value
+        val liveDecodeRelief = com.example.cloudplay.AdaptiveQualityManager.state.value.decodeRelief720pRecommended
+        val liveEffectiveDesktopUa = XboxBridge.shouldUseDesktopUserAgentForStream(
+            forceDesktopUserAgent = liveCfg.forceDesktopUserAgent,
+            lowEndDeviceMode = liveCfg.lowEndDeviceMode,
+            cellularMode = liveCfg.cellularMode,
+            isCellular = liveNetStatus.isCellular,
+            isWeakWifiSignal = liveNetStatus.isWeakWifiSignal,
+            decodeRelief720p = liveDecodeRelief
+        )
+        val expectedUa = if (liveEffectiveDesktopUa) EDGE_DESKTOP_UA else try {
             WebSettings.getDefaultUserAgent(context)
         } catch (_: Exception) {
             ""
@@ -1794,6 +1843,7 @@ fun CloudBrowserScreen(
         config.streamFpsCap,
         config.gpuLoadReductionEnabled,
         isCellular,
+        preferLowLatencyDecode,
         config.physicalGamepadButtonMap,
         config.physLeftStickInnerDeadzone,
         config.physLeftStickOuterDeadzone,
@@ -1828,7 +1878,8 @@ fun CloudBrowserScreen(
             isCellular = isCellular,
             targetAzureEndpoint = currentServer.azureEndpoint,
             bypassEnabled = isBypassModeActive,
-            autoExitPreviewAllowed = true
+            autoExitPreviewAllowed = true,
+            preferLowLatencyDecode = preferLowLatencyDecode
         )
     }
 
@@ -1854,6 +1905,7 @@ fun CloudBrowserScreen(
         config.streamFpsCap,
         config.gpuLoadReductionEnabled,
         isCellular,
+        preferLowLatencyDecode,
         config.physicalGamepadButtonMap,
         config.physLeftStickInnerDeadzone,
         config.physLeftStickOuterDeadzone,
@@ -1888,7 +1940,8 @@ fun CloudBrowserScreen(
             isCellular = isCellular,
             targetAzureEndpoint = currentServer.azureEndpoint,
             bypassEnabled = isBypassModeActive,
-            autoExitPreviewAllowed = true
+            autoExitPreviewAllowed = true,
+            preferLowLatencyDecode = preferLowLatencyDecode
         )
     }
     val currentLiveStateSyncScript by rememberUpdatedState(liveStateSyncScript)
@@ -1939,10 +1992,10 @@ fun CloudBrowserScreen(
         }
     }
 
-    LaunchedEffect(config.cellularMode, config.networkTuningMode, config.wifiSpeedFirstPriority, effectiveBitrateMbps, config.lowEndDeviceMode, isCellular) {
+    LaunchedEffect(config.cellularMode, config.networkTuningMode, config.wifiSpeedFirstPriority, effectiveBitrateMbps, config.lowEndDeviceMode, isCellular, preferLowLatencyDecode) {
         val targetMbps = if (config.lowEndDeviceMode) 5 else effectiveBitrateMbps
         webViewInstance?.evaluateJavascript(
-            "if (window.__updateNetworkProfile) window.__updateNetworkProfile({ cellularMode: '${config.cellularMode.id}', networkTuningMode: '${config.networkTuningMode.id}', speedFirst: ${config.wifiSpeedFirstPriority}, targetBitrate: $targetMbps, lowEndDeviceMode: ${config.lowEndDeviceMode}, isCellular: $isCellular });",
+            "if (window.__updateNetworkProfile) window.__updateNetworkProfile({ cellularMode: '${config.cellularMode.id}', networkTuningMode: '${config.networkTuningMode.id}', speedFirst: ${config.wifiSpeedFirstPriority}, targetBitrate: $targetMbps, lowEndDeviceMode: ${config.lowEndDeviceMode}, isCellular: $isCellular, preferLowLatencyDecode: $preferLowLatencyDecode });",
             null
         )
     }
@@ -2346,14 +2399,14 @@ fun CloudBrowserScreen(
                         allowContentAccess = false
                         setSupportZoom(false)
 
-                        val initialUa = if (config.forceDesktopUserAgent) {
+                        val initialUa = if (effectiveDesktopUa) {
                             EDGE_DESKTOP_UA
                         } else {
                             settings.userAgentString
                         }
                         userAgentString = initialUa
                     }
-                    setTag(com.example.R.id.webview_desktop_ua_tag, config.forceDesktopUserAgent)
+                    setTag(com.example.R.id.webview_desktop_ua_tag, effectiveDesktopUa)
 
                     CookieManager.getInstance().let { cookieManager ->
                         cookieManager.setAcceptCookie(true)
@@ -3115,17 +3168,17 @@ fun CloudBrowserScreen(
             },
             update = { view ->
                 // Tránh gọi IPC sang luồng Chromium (WebSettings.getDefaultUserAgent / view.settings.userAgentString)
-                // mỗi khi Compose vẽ lại theo nhịp telemetry trong trận.
-                val wantDesktopUa = config.forceDesktopUserAgent
+                // mỗi khi Compose vẽ lại theo nhịp telemetry trong trận, và không đổi UA giữa lúc đang stream.
+                val wantDesktopUa = effectiveDesktopUa
                 val lastDesktopFlag = view.getTag(com.example.R.id.webview_desktop_ua_tag) as? Boolean
-                if (lastDesktopFlag != wantDesktopUa) {
+                if (lastDesktopFlag != wantDesktopUa && !streamUiState.isStreamConnected) {
                     view.setTag(com.example.R.id.webview_desktop_ua_tag, wantDesktopUa)
                     val desiredUa = if (wantDesktopUa) EDGE_DESKTOP_UA else WebSettings.getDefaultUserAgent(context)
                     if (view.settings.userAgentString != desiredUa) {
                         view.settings.userAgentString = desiredUa
                         com.example.data.AppLogger.info(
                             "WEB-UI",
-                            "Update WebView UA: ua=${if (wantDesktopUa) "desktop" else "mobile"} mode=${config.xboxWebUiMode.name}"
+                            "Update WebView UA: ua=${if (wantDesktopUa) "desktop" else "mobile"} (720pRelief=$decodeRelief720p cell=$isCellular) mode=${config.xboxWebUiMode.name}"
                         )
                     }
                 }
@@ -3562,12 +3615,8 @@ fun CloudBrowserScreen(
                 ?: matchedLaunchGame?.heroImageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
                 ?: if (isSpecificGameLaunchUrl) streamUiState.gameImageUrl?.takeIf { it.startsWith("http", ignoreCase = true) } else null
         }
-        val launchResolutionTag = remember(config.lowEndDeviceMode, config.forceDesktopUserAgent, config.cellularMode) {
-            if (config.lowEndDeviceMode || !config.forceDesktopUserAgent || config.cellularMode == com.example.data.CellularOptimizationMode.DATA_SAVER_HIGH_SPEED) {
-                "720p"
-            } else {
-                "1080p"
-            }
+        val launchResolutionTag = remember(effectiveDesktopUa) {
+            if (!effectiveDesktopUa) "720p" else "1080p"
         }
         IsolatedInGameLoadingOverlay(
             isLoading = isLoadingOverlayVisible,

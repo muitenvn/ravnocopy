@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,12 @@ import kotlin.math.sqrt
 private fun padIdleFillAlpha(opacity: Float): Float = (opacity * 0.38f).coerceIn(0.08f, 0.46f)
 private fun padIdleBorderAlpha(opacity: Float): Float = (opacity * 0.42f).coerceIn(0.15f, 0.58f)
 private fun padIdleTextAlpha(opacity: Float): Float = (opacity + 0.24f).coerceIn(0.46f, 0.96f)
+
+internal fun cappedControlMultiplier(scale: Float, dimScale: Float): Float =
+    (scale * dimScale).coerceIn(0.45f, 2.15f)
+
+internal fun cappedControlDimDp(baseDp: Dp, scale: Float, dimScale: Float): Dp =
+    baseDp * cappedControlMultiplier(scale, dimScale)
 
 @Composable
 internal fun VirtualAnalogStick(
@@ -216,7 +223,7 @@ internal fun VirtualAnalogStick(
                                         (curvedX == 0f && curvedY == 0f) ||
                                         deltaX >= 0.14f ||
                                         deltaY >= 0.14f
-                                    if (isFastFlickOrZero || (nowMs - lastSentAtMs) >= 8L) {
+                                    if (isFastFlickOrZero || (nowMs - lastSentAtMs) >= 16L) {
                                         lastSentX = curvedX
                                         lastSentY = curvedY
                                         lastSentAtMs = nowMs
@@ -316,10 +323,13 @@ internal fun VirtualAnalogStick(
             }
         }
 
-        // Tâm cần tối giản phẳng
+        // Tâm cần tối giản phẳng (dùng graphicsLayer để dịch chuyển thuần GPU, không chạy lại layout mỗi frame)
         Box(
             modifier = Modifier
-                .offset { IntOffset(stickX.roundToInt(), stickY.roundToInt()) }
+                .graphicsLayer {
+                    translationX = stickX
+                    translationY = stickY
+                }
                 .size(knobSizeDp)
                 .clip(CircleShape)
                 .background(
@@ -773,8 +783,8 @@ internal fun StandaloneDpadButton(
     onButton: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
-        widthDp = 38.dp * scale * widthScale,
-        heightDp = 38.dp * scale * heightScale,
+        widthDp = cappedControlDimDp(38.dp, scale, widthScale),
+        heightDp = cappedControlDimDp(38.dp, scale, heightScale),
         shape = RoundedCornerShape(10.dp),
         opacity = opacity,
         accentColor = HudAccent,
@@ -909,7 +919,10 @@ internal fun GamepadTriggerButton(
 
     Box(
         modifier = Modifier
-            .size(width = (62.dp * scale * widthScale), height = (36.dp * scale * heightScale))
+            .size(
+                width = cappedControlDimDp(68.dp, scale, widthScale),
+                height = cappedControlDimDp(44.dp, scale, heightScale)
+            )
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (isPressedVisual) {
@@ -1041,8 +1054,8 @@ internal fun GamepadShoulderButton(
 ) {
     if (!directionalSwipe) {
         GamepadConfigurableButtonBox(
-            widthDp = 54.dp * scale * widthScale,
-            heightDp = 34.dp * scale * heightScale,
+            widthDp = cappedControlDimDp(60.dp, scale, widthScale),
+            heightDp = cappedControlDimDp(40.dp, scale, heightScale),
             shape = RoundedCornerShape(11.dp),
             opacity = opacity,
             accentColor = HudAccent,
@@ -1175,7 +1188,10 @@ internal fun GamepadShoulderButton(
 
     Box(
         modifier = Modifier
-            .size(width = 54.dp * scale * widthScale, height = 34.dp * scale * heightScale)
+            .size(
+                width = cappedControlDimDp(60.dp, scale, widthScale),
+                height = cappedControlDimDp(40.dp, scale, heightScale)
+            )
             .clip(shape)
             .background(
                 if (isAnyVisualActive) {
@@ -1373,8 +1389,8 @@ internal fun GamepadThumbClickMiniButton(
     onStateChange: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
-        widthDp = 40.dp * scale * widthScale,
-        heightDp = 30.dp * scale * heightScale,
+        widthDp = cappedControlDimDp(48.dp, scale, widthScale),
+        heightDp = cappedControlDimDp(38.dp, scale, heightScale),
         shape = RoundedCornerShape(999.dp),
         opacity = opacity,
         accentColor = HudAccent,
@@ -1413,8 +1429,8 @@ internal fun GamepadSmallButton(
 ) {
     val hasCustomDim = abs(widthScale - 1.0f) >= 0.02f || abs(heightScale - 1.0f) >= 0.02f
     GamepadConfigurableButtonBox(
-        widthDp = if (hasCustomDim) (60.dp * scale * widthScale) else null,
-        heightDp = if (hasCustomDim) (28.dp * scale * heightScale) else null,
+        widthDp = if (hasCustomDim) cappedControlDimDp(60.dp, scale, widthScale) else null,
+        heightDp = if (hasCustomDim) cappedControlDimDp(28.dp, scale, heightScale) else null,
         shape = RoundedCornerShape(999.dp),
         opacity = opacity,
         accentColor = HudAccent,
@@ -1453,8 +1469,8 @@ internal fun GamepadXboxNexusButton(
 ) {
     // Biểu tượng Guide hình học riêng của Ravno (hình thoi xoay + chấm tâm tối giản, không dùng logo Xbox hay 4 ô vuông)
     GamepadConfigurableButtonBox(
-        widthDp = 32.dp * scale * widthScale,
-        heightDp = 32.dp * scale * heightScale,
+        widthDp = cappedControlDimDp(32.dp, scale, widthScale),
+        heightDp = cappedControlDimDp(32.dp, scale, heightScale),
         shape = RoundedCornerShape(percent = 50),
         opacity = opacity,
         accentColor = HudAccent,
@@ -1509,8 +1525,8 @@ internal fun StandaloneAbxyButton(
     onButton: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
-        widthDp = 46.dp * scale * widthScale,
-        heightDp = 46.dp * scale * heightScale,
+        widthDp = cappedControlDimDp(46.dp, scale, widthScale),
+        heightDp = cappedControlDimDp(46.dp, scale, heightScale),
         shape = RoundedCornerShape(percent = 50),
         opacity = opacity,
         accentColor = accentColor,
@@ -1551,8 +1567,8 @@ internal fun CustomVirtualGamepadButton(
     val shape = if (isRound) RoundedCornerShape(percent = 50) else RoundedCornerShape(12.dp)
     val baseW = if (isRound) 46.dp else 62.dp
     val baseH = if (isRound) 46.dp else 36.dp
-    val widthDp = baseW * scale * widthScale
-    val heightDp = baseH * scale * heightScale
+    val widthDp = cappedControlDimDp(baseW, scale, widthScale)
+    val heightDp = cappedControlDimDp(baseH, scale, heightScale)
 
     GamepadConfigurableButtonBox(
         widthDp = widthDp,

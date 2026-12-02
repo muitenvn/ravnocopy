@@ -358,8 +358,8 @@ internal fun parseButtonBehaviors(raw: String): Map<String, GamepadButtonBehavio
                     ?.filter { it in 0..16 }
                     ?.toSet()
                     ?: emptySet()
-                val wScale = (fields.getOrNull(4)?.toFloatOrNull() ?: 1.0f).coerceIn(0.50f, 2.50f)
-                val hScale = (fields.getOrNull(5)?.toFloatOrNull() ?: 1.0f).coerceIn(0.50f, 2.50f)
+                val wScale = (fields.getOrNull(4)?.toFloatOrNull() ?: 1.0f).coerceIn(0.65f, 1.65f)
+                val hScale = (fields.getOrNull(5)?.toFloatOrNull() ?: 1.0f).coerceIn(0.65f, 1.65f)
                 val dirSwipe = fields.getOrNull(6) == "1"
                 val incShoulder = fields.getOrNull(7) != "0"
                 val dirParts = fields.getOrNull(8)
@@ -406,8 +406,8 @@ internal fun serializeButtonBehaviors(map: Map<String, GamepadButtonBehavior>): 
                 null -> "_"
             }
             val extrasCode = v.extraButtons.sorted().joinToString(",")
-            val wCode = ((v.widthScale.coerceIn(0.50f, 2.50f) * 100f).roundToInt() / 100f).toString()
-            val hCode = ((v.heightScale.coerceIn(0.50f, 2.50f) * 100f).roundToInt() / 100f).toString()
+            val wCode = ((v.widthScale.coerceIn(0.65f, 1.65f) * 100f).roundToInt() / 100f).toString()
+            val hCode = ((v.heightScale.coerceIn(0.65f, 1.65f) * 100f).roundToInt() / 100f).toString()
             val dirSwipeCode = if (v.directionalSwipe) "1" else "0"
             val incShoulderCode = if (v.swipeIncludeShoulder) "1" else "0"
             val dirBtnsCode = "${v.swipeUpBtn},${v.swipeDownBtn},${v.swipeLeftBtn},${v.swipeRightBtn}"

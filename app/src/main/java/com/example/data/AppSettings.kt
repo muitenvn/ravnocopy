@@ -190,7 +190,7 @@ enum class CellularOptimizationMode(
         resolutionBadgeEn = "720p • Low",
         deviceLoadBadgeEn = "720p Cool & Light",
         descriptionEn = "Best for weak 4G signal, saving mobile data, and keeping your phone cool.",
-        request1080p = true
+        request1080p = false
     ),
     MEDIUM(
         id = "medium",
@@ -384,15 +384,13 @@ enum class GamepadLayoutMode {
 enum class GamepadFingerCount(val fingers: Int) {
     TWO(2),
     THREE(3),
-    FOUR(4),
-    FIVE(5);
+    FOUR(4);
 
     companion object {
         fun fromFingers(count: Int): GamepadFingerCount = when (count) {
             2 -> TWO
             3 -> THREE
-            4 -> FOUR
-            5 -> FIVE
+            4, 5 -> FOUR
             else -> TWO
         }
     }

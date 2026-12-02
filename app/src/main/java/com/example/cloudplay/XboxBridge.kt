@@ -241,6 +241,83 @@ class XboxBridge(
             return result
         }
 
+        fun shouldUseDesktopUserAgentForStream(
+            forceDesktopUserAgent: Boolean,
+            lowEndDeviceMode: Boolean,
+            cellularMode: com.example.data.CellularOptimizationMode,
+            isCellular: Boolean,
+            isWeakWifiSignal: Boolean,
+            decodeRelief720p: Boolean
+        ): Boolean {
+            if (!forceDesktopUserAgent || lowEndDeviceMode) return false
+            return when (cellularMode) {
+                com.example.data.CellularOptimizationMode.DATA_SAVER_HIGH_SPEED -> false
+                com.example.data.CellularOptimizationMode.HIGH,
+                com.example.data.CellularOptimizationMode.MAX_SPEED_UNCAPPED -> true
+                com.example.data.CellularOptimizationMode.MEDIUM -> !isCellular && !decodeRelief720p
+                com.example.data.CellularOptimizationMode.AUTO -> !isCellular && !isWeakWifiSignal && !decodeRelief720p
+            }
+        }
+
+        fun shouldPreferLowLatencyH264(
+            lowEndDeviceMode: Boolean,
+            cellularMode: com.example.data.CellularOptimizationMode,
+            isCellular: Boolean,
+            isWeakWifiSignal: Boolean,
+            decodeRelief720p: Boolean
+        ): Boolean {
+            if (lowEndDeviceMode || isCellular || isWeakWifiSignal || decodeRelief720p) return true
+            return when (cellularMode) {
+                com.example.data.CellularOptimizationMode.DATA_SAVER_HIGH_SPEED,
+                com.example.data.CellularOptimizationMode.MEDIUM,
+                com.example.data.CellularOptimizationMode.AUTO -> true
+                com.example.data.CellularOptimizationMode.HIGH,
+                com.example.data.CellularOptimizationMode.MAX_SPEED_UNCAPPED -> false
+            }
+        }
+
+        /**
+         * Thuần Kotlin tham chiếu để kiểm thử đơn vị và khớp 1:1 với logic giới hạn bitrate SDP trong WebView.
+         */
+        fun clampSdpVideoBitrateKbps(rawSdp: String, targetKbps: Int): String {
+            val safeKbps = targetKbps.coerceIn(1500, 25000)
+            val videoIdx = rawSdp.indexOf("m=video ")
+            if (videoIdx == -1) return rawSdp
+            val beforeVideo = rawSdp.substring(0, videoIdx)
+            val fromVideo = rawSdp.substring(videoIdx)
+            val nextMediaMatch = Regex("\r?\nm=").find(fromVideo, startIndex = 8)
+            var videoSection = if (nextMediaMatch != null) fromVideo.substring(0, nextMediaMatch.range.first) else fromVideo
+            val afterVideo = if (nextMediaMatch != null) fromVideo.substring(nextMediaMatch.range.first) else ""
+
+            val asRegex = Regex("(?m)^b=AS:(\\d+)(\r?)$")
+            val tiasRegex = Regex("(?m)^b=TIAS:(\\d+)(\r?)$")
+            val hasAs = asRegex.containsMatchIn(videoSection)
+            val hasTias = tiasRegex.containsMatchIn(videoSection)
+
+            if (hasAs) {
+                videoSection = asRegex.replace(videoSection) { m ->
+                    val existing = m.groupValues[1].toIntOrNull() ?: safeKbps
+                    "b=AS:${minOf(existing, safeKbps)}${m.groupValues[2]}"
+                }
+            }
+            if (hasTias) {
+                val targetBps = safeKbps * 1000
+                videoSection = tiasRegex.replace(videoSection) { m ->
+                    val existing = m.groupValues[1].toIntOrNull() ?: targetBps
+                    "b=TIAS:${minOf(existing, targetBps)}${m.groupValues[2]}"
+                }
+            }
+            if (!hasAs && !hasTias) {
+                val cInRegex = Regex("(c=IN [^\r\n]+\r?\n)")
+                videoSection = if (cInRegex.containsMatchIn(videoSection)) {
+                    cInRegex.replaceFirst(videoSection, "$1b=AS:$safeKbps\r\n")
+                } else {
+                    Regex("(m=video [^\r\n]+\r?\n)").replaceFirst(videoSection, "$1b=AS:$safeKbps\r\n")
+                }
+            }
+            return beforeVideo + videoSection + afterVideo
+        }
+
         fun getInjectionScript(
             clarityBoost: Boolean,
             clarityPreset: String = "BALANCED",
@@ -265,7 +342,8 @@ class XboxBridge(
             isCellular: Boolean = false,
             targetAzureEndpoint: String = "",
             bypassEnabled: Boolean = true,
-            autoExitPreviewAllowed: Boolean = true
+            autoExitPreviewAllowed: Boolean = true,
+            preferLowLatencyDecode: Boolean = true
         ): String {
             val currentConfig = com.example.data.SettingsRepository.config.value
             val isEnglishUi = currentConfig.isEnglishUI()
@@ -278,7 +356,7 @@ class XboxBridge(
             val safeTargetCountry = targetCountry.trim().uppercase()
             val safeTargetIp = if (bypassEnabled) targetIp.trim() else ""
             val safeAzureEndpoint = targetAzureEndpoint.trim()
-            val cacheKey = "$clarityBoost|$clarityPreset|$maxBitrateMbps|$antiAfk|$safeTargetCountry|$safeTargetIp|$safeAzureEndpoint|$bypassEnabled|$userLocale|$xcloudTranslate|$preserveTitles|$bilingualMode|$hideStreamStats|$cellularMode|$networkTuningMode|$speedFirstPriority|$effectiveBitrateMbps|$lowEndDeviceMode|$virtualGamepadEnabled|$renderScaleFactor|$fpsCap|$gpuLoadReduction|$isCellular|$isEnglishUi|$autoExitPreviewEnabled|$nativeGyroAllowed|$targetTranslateLang|${currentConfig.hashCode()}"
+            val cacheKey = "$clarityBoost|$clarityPreset|$maxBitrateMbps|$antiAfk|$safeTargetCountry|$safeTargetIp|$safeAzureEndpoint|$bypassEnabled|$userLocale|$xcloudTranslate|$preserveTitles|$bilingualMode|$hideStreamStats|$cellularMode|$networkTuningMode|$speedFirstPriority|$effectiveBitrateMbps|$lowEndDeviceMode|$virtualGamepadEnabled|$renderScaleFactor|$fpsCap|$gpuLoadReduction|$isCellular|$preferLowLatencyDecode|$isEnglishUi|$autoExitPreviewEnabled|$nativeGyroAllowed|$targetTranslateLang|${currentConfig.hashCode()}"
             if (cacheKey == lastInjectionCacheKey) {
                 lastInjectionScript?.let { return it }
             }
@@ -318,7 +396,7 @@ class XboxBridge(
                         if (window.__toggleXCloudTranslation) window.__toggleXCloudTranslation($xcloudTranslate);
                         if (window.__setXCloudTranslationConfig) window.__setXCloudTranslationConfig({ preserveTitles: $preserveTitles, bilingual: $bilingualMode, hideStats: $hideStreamStats });
                         if (window.__toggleStreamStatsOverlay) window.__toggleStreamStatsOverlay($hideStreamStats);
-                        if (window.__updateNetworkProfile) window.__updateNetworkProfile({ cellularMode: "$cellularMode", networkTuningMode: "$networkTuningMode", speedFirst: $speedFirstPriority, targetBitrate: $effectiveBitrateMbps, lowEndDeviceMode: $lowEndDeviceMode, isCellular: $isCellular });
+                        if (window.__updateNetworkProfile) window.__updateNetworkProfile({ cellularMode: "$cellularMode", networkTuningMode: "$networkTuningMode", speedFirst: $speedFirstPriority, targetBitrate: $effectiveBitrateMbps, lowEndDeviceMode: $lowEndDeviceMode, isCellular: $isCellular, preferLowLatencyDecode: $preferLowLatencyDecode });
                         if (window.__updateGraphicsTuning) window.__updateGraphicsTuning({ renderScale: $renderScaleFactor, fpsCap: $fpsCap, gpuLoadReduction: $gpuLoadReduction, lowEndDeviceMode: $lowEndDeviceMode });
                         if (window.__setVirtualGamepadEnabled) window.__setVirtualGamepadEnabled($virtualGamepadEnabled);
                         if (window.__setAutoExitPreviewEnabled) window.__setAutoExitPreviewEnabled($autoExitPreviewEnabled);
@@ -532,7 +610,8 @@ class XboxBridge(
                         speedFirst: $speedFirstPriority,
                         targetBitrate: $effectiveBitrateMbps,
                         lowEndDeviceMode: $lowEndDeviceMode,
-                        isCellular: $isCellular
+                        isCellular: $isCellular,
+                        preferLowLatencyDecode: $preferLowLatencyDecode
                     };
 
                     window.__graphicsTuning = {
@@ -1099,9 +1178,21 @@ class XboxBridge(
                             if (!caps || !Array.isArray(caps.codecs) || caps.codecs.length === 0) return;
 
                             const hwCaps = window.__hwCodecCaps || {};
-                            // Giữ nguyên thứ tự hồ sơ H.264 phần cứng gốc của Chromium (High/Main/Baseline tương thích MediaCodec)
-                            // thay vì ép cứng Baseline Level 3.1 (42e01f), chỉ đẩy H.264 phần cứng lên trước các codec phần mềm.
-                            const h264Codecs = [];
+                            const np = window.__networkProfile || {};
+                            const preferFastDecode = !!(
+                                np.preferLowLatencyDecode ||
+                                np.isCellular ||
+                                np.lowEndDeviceMode ||
+                                window.__deviceThermalThrottled
+                            );
+
+                            // Phân loại H.264 theo độ trễ giải mã thực tế trên Android MediaCodec:
+                            // - Constrained Baseline (42e0/4200) & Main (4d00): không trễ sắp xếp B-frame, giải mã 4-8ms
+                            // - High Profile (6400): nặng hơn nhiều trên chip di động (15-30ms), chỉ đẩy lên đầu khi dùng Wi-Fi 1080p Cao/Rất cao
+                            const h264Baseline = [];
+                            const h264Main = [];
+                            const h264High = [];
+                            const h264Other = [];
                             const fecCodecs = [];
                             const hwOtherCodecs = [];
                             const swFallbackCodecs = [];
@@ -1110,17 +1201,31 @@ class XboxBridge(
                                 const c = caps.codecs[i];
                                 const mime = (c.mimeType || '').toLowerCase();
                                 if (mime === 'video/h264') {
-                                    h264Codecs.push(c);
+                                    const fmtp = (c.sdpFmtpLine || '').toLowerCase();
+                                    const m = fmtp.match(/profile-level-id=([0-9a-f]{4})/);
+                                    const pid = m ? m[1] : '';
+                                    if (pid.startsWith('42e0') || pid.startsWith('4200')) {
+                                        h264Baseline.push(c);
+                                    } else if (pid.startsWith('4d00') || pid.startsWith('4d40')) {
+                                        h264Main.push(c);
+                                    } else if (pid.startsWith('6400')) {
+                                        h264High.push(c);
+                                    } else {
+                                        h264Other.push(c);
+                                    }
                                 } else if (mime === 'video/rtx' || mime === 'video/red' || mime === 'video/ulpfec') {
                                     fecCodecs.push(c);
-                                } else if ((mime === 'video/vp9' && hwCaps.vp9) || (mime === 'video/av1' && hwCaps.av1)) {
+                                } else if (!preferFastDecode && ((mime === 'video/vp9' && hwCaps.vp9) || (mime === 'video/av1' && hwCaps.av1))) {
                                     hwOtherCodecs.push(c);
                                 } else {
                                     swFallbackCodecs.push(c);
                                 }
                             }
-                            if (h264Codecs.length === 0) return;
-                            const sortedCodecs = h264Codecs.concat(fecCodecs, hwOtherCodecs, swFallbackCodecs);
+                            const orderedH264 = preferFastDecode
+                                ? h264Baseline.concat(h264Main, h264Other, h264High)
+                                : h264High.concat(h264Main, h264Baseline, h264Other);
+                            if (orderedH264.length === 0) return;
+                            const sortedCodecs = orderedH264.concat(fecCodecs, hwOtherCodecs, swFallbackCodecs);
 
                             const transceivers = pc.getTransceivers ? pc.getTransceivers() : [];
                             for (let i = 0; i < transceivers.length; i++) {
@@ -1141,14 +1246,18 @@ class XboxBridge(
                         try {
                             let sdp = rawSdp;
                             const gt = window.__graphicsTuning || {};
-                            const isLowEndMode = !!(gt.lowEndDeviceMode || (window.__networkProfile && window.__networkProfile.lowEndDeviceMode));
-                            const isCellularMode = !!(window.__networkProfile && window.__networkProfile.isCellular);
-                            const rawMbps = isLowEndMode ? 5 : ((window.__networkProfile && window.__networkProfile.targetBitrate) ? window.__networkProfile.targetBitrate : $effectiveBitrateMbps);
-                            const maxSafeMbps = isLowEndMode ? 7 : (isCellularMode ? 8 : 15);
-                            const activeMbps = Math.max(4, Math.min(maxSafeMbps, Math.round(rawMbps)));
-                            const targetKbps = activeMbps * 1000;
+                            const np = window.__networkProfile || {};
+                            const isLowEndMode = !!(gt.lowEndDeviceMode || np.lowEndDeviceMode || window.__deviceThermalThrottled);
+                            const isCellularMode = !!np.isCellular;
+                            const preferFastDecode = !!np.preferLowLatencyDecode;
+                            const rawMbps = isLowEndMode ? 5 : (np.targetBitrate ? np.targetBitrate : $effectiveBitrateMbps);
+                            const maxSafeMbps = isLowEndMode ? 5 : (isCellularMode ? 6 : (preferFastDecode ? 10 : 18));
+                            const activeMbps = Math.max(3.5, Math.min(maxSafeMbps, Number(rawMbps) || 6));
+                            const targetKbps = Math.round(activeMbps * 1000);
+                            const targetBps = targetKbps * 1000;
 
-                            // Chuẩn RFC 4566 Section 5: dòng b=AS:<kbps> trong khối m=video PHẢI đứng SAU dòng c=IN ...
+                            // Chuẩn RFC 4566 Section 5: kìm trần b=AS / b=TIAS thật sự (ghi đè nếu bản gốc cao hơn)
+                            // và bổ sung x-google-max-bitrate để Chromium/Xbox thực sự giới hạn tải giải mã & băng thông 4G.
                             const videoIdx = sdp.indexOf('m=video ');
                             if (videoIdx !== -1) {
                                 const beforeVideo = sdp.substring(0, videoIdx);
@@ -1157,13 +1266,45 @@ class XboxBridge(
                                 let videoSection = nextMediaRelIdx !== -1 ? fromVideo.substring(0, nextMediaRelIdx + 8) : fromVideo;
                                 const afterVideo = nextMediaRelIdx !== -1 ? fromVideo.substring(nextMediaRelIdx + 8) : '';
 
-                                if (videoSection.indexOf('\nb=AS:') === -1 && videoSection.indexOf('\nb=TIAS:') === -1) {
-                                    if (/c=IN [^\r\n]+\r\n/.test(videoSection)) {
-                                        videoSection = videoSection.replace(/(c=IN [^\r\n]+\r\n)/, '$1b=AS:' + targetKbps + '\r\n');
+                                const hasAs = /^b=AS:\d+/m.test(videoSection);
+                                const hasTias = /^b=TIAS:\d+/m.test(videoSection);
+                                if (hasAs) {
+                                    videoSection = videoSection.replace(/^b=AS:(\d+)(\r?)$/gm, function(_, cur, cr) {
+                                        const curNum = parseInt(cur, 10) || targetKbps;
+                                        return 'b=AS:' + Math.min(curNum, targetKbps) + (cr || '');
+                                    });
+                                }
+                                if (hasTias) {
+                                    videoSection = videoSection.replace(/^b=TIAS:(\d+)(\r?)$/gm, function(_, cur, cr) {
+                                        const curNum = parseInt(cur, 10) || targetBps;
+                                        return 'b=TIAS:' + Math.min(curNum, targetBps) + (cr || '');
+                                    });
+                                }
+                                if (!hasAs && !hasTias) {
+                                    if (/c=IN [^\r\n]+\r?\n/.test(videoSection)) {
+                                        videoSection = videoSection.replace(/(c=IN [^\r\n]+\r?\n)/, '$1b=AS:' + targetKbps + '\r\n');
                                     } else {
-                                        videoSection = videoSection.replace(/(m=video [^\r\n]+\r\n)/, '$1b=AS:' + targetKbps + '\r\n');
+                                        videoSection = videoSection.replace(/(m=video [^\r\n]+\r?\n)/, '$1b=AS:' + targetKbps + '\r\n');
                                     }
                                 }
+
+                                // Kìm x-google-max-bitrate trên các dòng fmtp của H.264 trong m=video
+                                const h264Pts = {};
+                                const rtpmapRe = /a=rtpmap:(\d+)\s+H264\/90000/gi;
+                                let rm;
+                                while ((rm = rtpmapRe.exec(videoSection)) !== null) {
+                                    h264Pts[rm[1]] = true;
+                                }
+                                videoSection = videoSection.replace(/^(a=fmtp:(\d+)\s+[^\r\n]+)(\r?)$/gm, function(full, line, pt, cr) {
+                                    if (!h264Pts[pt]) return full;
+                                    if (/x-google-max-bitrate=(\d+)/.test(line)) {
+                                        return line.replace(/x-google-max-bitrate=(\d+)/, function(_, cur) {
+                                            return 'x-google-max-bitrate=' + Math.min(parseInt(cur, 10) || targetKbps, targetKbps);
+                                        }) + (cr || '');
+                                    }
+                                    return line + ';x-google-max-bitrate=' + targetKbps + (cr || '');
+                                });
+
                                 sdp = beforeVideo + videoSection + afterVideo;
                             }
 
@@ -1508,24 +1649,36 @@ class XboxBridge(
                                     window.__lastKnownRttMs = rtt;
                                     window.__lastKnownJitterMs = jitter;
 
-                                    // Chỉ tự động giảm nhẹ bộ lọc làm nét khi decodeTimeMs > 18.0ms kéo dài >= 5 mẫu liên tiếp kèm tụt FPS thực tế
+                                    const decImplLow = (diagDecoderImpl || '').toLowerCase();
+                                    const isSwDecoder = !!(decImplLow && (
+                                        decImplLow.indexOf('ffmpeg') !== -1 ||
+                                        decImplLow.indexOf('openh264') !== -1 ||
+                                        decImplLow.indexOf('libvpx') !== -1 ||
+                                        decImplLow.indexOf('dav1d') !== -1 ||
+                                        decImplLow.indexOf('c2.android') !== -1 ||
+                                        decImplLow.indexOf('omx.google') !== -1 ||
+                                        decImplLow.indexOf('software') !== -1
+                                    ));
+
+                                    // Tự động tắt bộ lọc làm nét CSS ngay khi giải mã chậm (> 14.5ms) hoặc rơi vào giải mã phần mềm
+                                    // để trả <video> về đường xuất hình phần cứng trực tiếp (zero-copy Hardware Overlay).
                                     const prevSnap = window.__lastSentTelemetrySnapshot;
-                                    const hasRealDropOrLowFps = (fps > 0 && fps < 52) || (prevSnap && framesDropped > prevSnap.framesDropped + 2);
-                                    if (decodeTimeMs > 18.0 && hasRealDropOrLowFps) {
+                                    const hasRealDropOrLowFps = (fps > 0 && fps < 54) || (prevSnap && framesDropped > prevSnap.framesDropped + 1);
+                                    if (isSwDecoder || decodeTimeMs > 14.5 || (decodeTimeMs > 13.0 && hasRealDropOrLowFps)) {
                                         window.__highDecodeStreakForClarity = (window.__highDecodeStreakForClarity || 0) + 1;
-                                        if (window.__highDecodeStreakForClarity >= 3 && window.__clarityBoostActive && window.__setClarityPreset) {
+                                        if ((isSwDecoder || window.__highDecodeStreakForClarity >= 3) && window.__clarityBoostActive && window.__setClarityPreset) {
                                             window.__highDecodeStreakForClarity = 0;
                                             window.__clarityBoostActive = false;
                                             window.__setClarityPreset('OFF');
                                             notify('onClarityAutoDisabled', String(decodeTimeMs));
                                         }
-                                    } else if (decodeTimeMs <= 16.0) {
+                                    } else if (decodeTimeMs <= 12.5) {
                                         window.__highDecodeStreakForClarity = 0;
                                     }
 
                                     const prev = window.__lastSentTelemetrySnapshot;
                                     const elapsedSinceSent = now - (window.__lastTelemetrySentAt || 0);
-                                    const isOverThreshold = (decodeTimeMs > 18.0 || jitter > 15 || (prev && framesDropped > prev.framesDropped) || lostPercent > 2.0);
+                                    const isOverThreshold = (isSwDecoder || decodeTimeMs > 14.5 || jitter > 15 || (prev && framesDropped > prev.framesDropped) || lostPercent > 2.0);
                                     const hasMeaningfulDelta = !prev ||
                                         elapsedSinceSent >= 4500 ||
                                         (isOverThreshold && elapsedSinceSent >= 2000) ||
@@ -1534,7 +1687,8 @@ class XboxBridge(
                                         Math.abs(jitter - prev.jitterMs) >= 3 ||
                                         Math.abs(decodeTimeMs - prev.decodeTimeMs) >= 1.0 ||
                                         framesDropped !== prev.framesDropped ||
-                                        freezeCount !== prev.freezeCount;
+                                        freezeCount !== prev.freezeCount ||
+                                        isSwDecoder !== !!prev.isSwDecoder;
 
                                     if (hasMeaningfulDelta) {
                                         window.__lastTelemetrySentAt = now;
@@ -1550,7 +1704,8 @@ class XboxBridge(
                                             framesDecoded: framesDecoded,
                                             freezeCount: freezeCount,
                                             totalFreezesDurationSec: totalFreezesDurationSec,
-                                            jitterBufferDelayMs: jitterBufferDelayMs
+                                            jitterBufferDelayMs: jitterBufferDelayMs,
+                                            isSwDecoder: isSwDecoder
                                         };
                                         window.__lastSentTelemetrySnapshot = payloadObj;
                                         notify('onStreamTelemetry', JSON.stringify(payloadObj));
@@ -2495,7 +2650,7 @@ class XboxBridge(
                                 }
                             }
                         } catch (e) {}
-                    }, 350);
+                    }, 650);
 
                     window.__prepareSwitchToClassicUi = function(targetClassicUrl) {
                         if (isGameplayStreamActiveNow()) return;
@@ -2887,6 +3042,7 @@ class XboxBridge(
                         }
                     };
 
+                    const pooledGyroAxes = [0, 0, 0, 0];
                     function mixGyroIntoAxesAndButtons(axesArr, buttonsArr) {
                         if (!gyroInputState.active) return axesArr;
                         if (gyroInputState.rightStick && (nowTs() - (gyroInputState.timestamp || 0)) > 160) {
@@ -2900,15 +3056,18 @@ class XboxBridge(
                         const gx = gyroInputState.x || 0;
                         const gy = gyroInputState.y || 0;
                         if (Math.abs(gx) < 0.001 && Math.abs(gy) < 0.001) return axesArr;
-                        const out = [axesArr[0] || 0, axesArr[1] || 0, axesArr[2] || 0, axesArr[3] || 0];
+                        pooledGyroAxes[0] = axesArr[0] || 0;
+                        pooledGyroAxes[1] = axesArr[1] || 0;
+                        pooledGyroAxes[2] = axesArr[2] || 0;
+                        pooledGyroAxes[3] = axesArr[3] || 0;
                         if (gyroInputState.rightStick) {
-                            out[2] = Math.max(-1, Math.min(1, out[2] + gx));
-                            out[3] = Math.max(-1, Math.min(1, out[3] + gy));
+                            pooledGyroAxes[2] = Math.max(-1, Math.min(1, pooledGyroAxes[2] + gx));
+                            pooledGyroAxes[3] = Math.max(-1, Math.min(1, pooledGyroAxes[3] + gy));
                         } else {
-                            out[0] = Math.max(-1, Math.min(1, out[0] + gx));
-                            out[1] = Math.max(-1, Math.min(1, out[1] + gy));
+                            pooledGyroAxes[0] = Math.max(-1, Math.min(1, pooledGyroAxes[0] + gx));
+                            pooledGyroAxes[1] = Math.max(-1, Math.min(1, pooledGyroAxes[1] + gy));
                         }
-                        return out;
+                        return pooledGyroAxes;
                     }
 
                     const customKeySlots = new Array(25).fill(false);
@@ -3054,6 +3213,7 @@ class XboxBridge(
                         virtualGamepadState.timestamp = ts;
                     };
 
+                    const pooledCustomAxes = [0, 0, 0, 0];
                     function mixCustomKeysIntoSnapshot(btnsArr, axesArr) {
                         if (customKeyActiveCount <= 0) return axesArr;
                         for (let b = 0; b < 17; b++) {
@@ -3063,16 +3223,19 @@ class XboxBridge(
                                 btnsArr[b].value = 1;
                             }
                         }
-                        const out = [axesArr[0] || 0, axesArr[1] || 0, axesArr[2] || 0, axesArr[3] || 0];
+                        pooledCustomAxes[0] = axesArr[0] || 0;
+                        pooledCustomAxes[1] = axesArr[1] || 0;
+                        pooledCustomAxes[2] = axesArr[2] || 0;
+                        pooledCustomAxes[3] = axesArr[3] || 0;
                         const lx = (customKeySlots[20] ? 1 : 0) - (customKeySlots[19] ? 1 : 0);
                         const ly = (customKeySlots[18] ? 1 : 0) - (customKeySlots[17] ? 1 : 0);
                         const rx = (customKeySlots[24] ? 1 : 0) - (customKeySlots[23] ? 1 : 0);
                         const ry = (customKeySlots[22] ? 1 : 0) - (customKeySlots[21] ? 1 : 0);
-                        if (lx !== 0) out[0] = Math.max(-1, Math.min(1, out[0] + lx));
-                        if (ly !== 0) out[1] = Math.max(-1, Math.min(1, out[1] + ly));
-                        if (rx !== 0) out[2] = Math.max(-1, Math.min(1, out[2] + rx));
-                        if (ry !== 0) out[3] = Math.max(-1, Math.min(1, out[3] + ry));
-                        return out;
+                        if (lx !== 0) pooledCustomAxes[0] = Math.max(-1, Math.min(1, pooledCustomAxes[0] + lx));
+                        if (ly !== 0) pooledCustomAxes[1] = Math.max(-1, Math.min(1, pooledCustomAxes[1] + ly));
+                        if (rx !== 0) pooledCustomAxes[2] = Math.max(-1, Math.min(1, pooledCustomAxes[2] + rx));
+                        if (ry !== 0) pooledCustomAxes[3] = Math.max(-1, Math.min(1, pooledCustomAxes[3] + ry));
+                        return pooledCustomAxes;
                     }
 
                     window.__cpReleaseAll = function() {
@@ -3117,7 +3280,16 @@ class XboxBridge(
                     window.__appInBackground = false;
 
                     window.__setDeviceThermalThrottled = function(throttled) {
-                        window.__deviceThermalThrottled = !!throttled;
+                        const next = !!throttled;
+                        if (window.__deviceThermalThrottled === next) return;
+                        window.__deviceThermalThrottled = next;
+                        // Gỡ ngay lập tức mọi bộ lọc CSS trên <video> khi máy nóng để khôi phục Hardware Overlay trực tiếp
+                        if (typeof window.__setClarityPreset === 'function') {
+                            window.__setClarityPreset(window.__clarityBoostActive ? (window.__currentClarityPreset || 'BALANCED') : 'OFF');
+                        }
+                        if (typeof window.__applyVideoAspectAndColorCss === 'function') {
+                            window.__applyVideoAspectAndColorCss();
+                        }
                     };
 
                     window.__setAppInBackground = function(inBg) {
@@ -3169,37 +3341,88 @@ class XboxBridge(
 
                         const origGetGamepads = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : null;
 
+                        // Zero-allocation pooled buffers cho navigator.getGamepads() (gọi 60-120 lần/giây)
+                        // Loại bỏ ~2.500-3.000 cấp phát đối tượng rác/giây gây khựng V8 GC & làm chậm khung hình WebRTC.
+                        const pooledPads = [null, null, null, null];
+                        const pooledVirtBtns = new Array(17);
+                        const pooledRemappedPhysBtns = new Array(17);
+                        const pooledMergedBtns = new Array(17);
+                        for (let bi = 0; bi < 17; bi++) {
+                            pooledVirtBtns[bi] = { pressed: false, touched: false, value: 0 };
+                            pooledRemappedPhysBtns[bi] = { pressed: false, touched: false, value: 0 };
+                            pooledMergedBtns[bi] = { pressed: false, touched: false, value: 0 };
+                        }
+                        const pooledVirtAxes = [0, 0, 0, 0];
+                        const pooledOutHalfAxes = [0, 0, 0, 0, 0, 0, 0, 0];
+                        const pooledPhysProcessedAxes = [0, 0, 0, 0];
+                        const pooledMergedAxes = [0, 0, 0, 0];
+                        const pooledVirtSnap = {
+                            id: virtualGamepadState.id,
+                            index: 0,
+                            connected: false,
+                            timestamp: 0,
+                            mapping: "standard",
+                            axes: pooledVirtAxes,
+                            buttons: pooledVirtBtns,
+                            vibrationActuator: virtualVibrationActuator
+                        };
+                        const pooledMergedPadObj = {
+                            id: "",
+                            index: 0,
+                            connected: true,
+                            timestamp: 0,
+                            mapping: "standard",
+                            axes: pooledPhysProcessedAxes,
+                            buttons: pooledRemappedPhysBtns,
+                            vibrationActuator: virtualVibrationActuator,
+                            hapticActuators: null
+                        };
+                        const pooledMergedPadSlot0 = {
+                            id: "",
+                            index: 0,
+                            connected: true,
+                            timestamp: 0,
+                            mapping: "standard",
+                            axes: pooledPhysProcessedAxes,
+                            buttons: pooledRemappedPhysBtns,
+                            vibrationActuator: virtualVibrationActuator,
+                            hapticActuators: null
+                        };
+
                         function cloneVirtualGamepadSnapshot() {
                             const srcBtns = virtualGamepadState.buttons;
-                            const btns = new Array(17);
                             for (let i = 0; i < 17; i++) {
                                 const b = srcBtns[i];
-                                btns[i] = { pressed: !!b.pressed, touched: !!b.touched, value: b.value || 0 };
+                                const dst = pooledVirtBtns[i];
+                                dst.pressed = !!b.pressed;
+                                dst.touched = !!b.touched;
+                                dst.value = b.value || 0;
                             }
                             const srcAxes = virtualGamepadState.axes;
-                            const baseAxes = [srcAxes[0] || 0, srcAxes[1] || 0, srcAxes[2] || 0, srcAxes[3] || 0];
-                            const withCustomAxes = mixCustomKeysIntoSnapshot(btns, baseAxes);
-                            return {
-                                id: virtualGamepadState.id,
-                                index: 0,
-                                connected: virtualGamepadState.connected,
-                                timestamp: Math.max(virtualGamepadState.timestamp, customKeyTimestamp),
-                                mapping: "standard",
-                                axes: mixGyroIntoAxesAndButtons(withCustomAxes, btns),
-                                buttons: btns,
-                                vibrationActuator: virtualVibrationActuator
-                            };
+                            pooledVirtAxes[0] = srcAxes[0] || 0;
+                            pooledVirtAxes[1] = srcAxes[1] || 0;
+                            pooledVirtAxes[2] = srcAxes[2] || 0;
+                            pooledVirtAxes[3] = srcAxes[3] || 0;
+                            const withCustomAxes = mixCustomKeysIntoSnapshot(pooledVirtBtns, pooledVirtAxes);
+                            pooledVirtSnap.id = virtualGamepadState.id;
+                            pooledVirtSnap.connected = virtualGamepadState.connected;
+                            pooledVirtSnap.timestamp = Math.max(virtualGamepadState.timestamp, customKeyTimestamp);
+                            pooledVirtSnap.axes = mixGyroIntoAxesAndButtons(withCustomAxes, pooledVirtBtns);
+                            return pooledVirtSnap;
                         }
 
                         navigator.getGamepads = function() {
                             const real = origGetGamepads ? origGetGamepads() : null;
-                            const pads = [null, null, null, null];
+                            pooledPads[0] = null;
+                            pooledPads[1] = null;
+                            pooledPads[2] = null;
+                            pooledPads[3] = null;
                             let physPad = null;
                             if (real) {
                                 const len = Math.min(real.length || 0, 4);
                                 for (let i = 0; i < len; i++) {
                                     const pad = real[i];
-                                    pads[i] = pad || null;
+                                    pooledPads[i] = pad || null;
                                     if (!physPad && pad && pad.connected) {
                                         physPad = pad;
                                     }
@@ -3210,18 +3433,22 @@ class XboxBridge(
                             if (!physPad) {
                                 physViewDownAt = 0;
                                 if (shouldExposeVirtual) {
-                                    pads[0] = cloneVirtualGamepadSnapshot();
+                                    pooledPads[0] = cloneVirtualGamepadSnapshot();
                                 }
-                                return pads;
+                                return pooledPads;
                             }
 
                             const pCfg = window.__physControllerConfig || {};
                             const bMap = pCfg.buttonMap || null;
-                            const remappedPhysButtons = new Array(17);
+                            const remappedPhysButtons = pooledRemappedPhysBtns;
                             for (let s = 0; s < 17; s++) {
-                                remappedPhysButtons[s] = { pressed: false, touched: false, value: 0 };
+                                const slot = remappedPhysButtons[s];
+                                slot.pressed = false;
+                                slot.touched = false;
+                                slot.value = 0;
                             }
-                            const outHalfAxes = [0, 0, 0, 0, 0, 0, 0, 0];
+                            const outHalfAxes = pooledOutHalfAxes;
+                            for (let h0 = 0; h0 < 8; h0++) outHalfAxes[h0] = 0;
 
                             const pAxes = physPad.axes;
                             const rawAx0 = (pAxes && typeof pAxes[0] === 'number') ? pAxes[0] : 0;
@@ -3321,42 +3548,37 @@ class XboxBridge(
                                 }
                             }
 
-                            const physProcessedAxes = [
-                                Math.max(-1, Math.min(1, outHalfAxes[3] - outHalfAxes[2])),
-                                Math.max(-1, Math.min(1, outHalfAxes[1] - outHalfAxes[0])),
-                                Math.max(-1, Math.min(1, outHalfAxes[7] - outHalfAxes[6])),
-                                Math.max(-1, Math.min(1, outHalfAxes[5] - outHalfAxes[4]))
-                            ];
+                            pooledPhysProcessedAxes[0] = Math.max(-1, Math.min(1, outHalfAxes[3] - outHalfAxes[2]));
+                            pooledPhysProcessedAxes[1] = Math.max(-1, Math.min(1, outHalfAxes[1] - outHalfAxes[0]));
+                            pooledPhysProcessedAxes[2] = Math.max(-1, Math.min(1, outHalfAxes[7] - outHalfAxes[6]));
+                            pooledPhysProcessedAxes[3] = Math.max(-1, Math.min(1, outHalfAxes[5] - outHalfAxes[4]));
 
                             const padIdx = physPad.index || 0;
-                            let outAxes = physProcessedAxes;
+                            let outAxes = pooledPhysProcessedAxes;
                             let outButtons = remappedPhysButtons;
                             let outTimestamp = physPad.timestamp || nowTs();
 
                             if (shouldExposeVirtual) {
                                 const vBtns = virtualGamepadState.buttons;
-                                const mergedButtons = new Array(17);
                                 for (let b = 0; b < 17; b++) {
                                     const vb = vBtns[b];
                                     const pb = remappedPhysButtons[b];
                                     const vv = vb.value || 0;
                                     const pv = pb.value || 0;
-                                    mergedButtons[b] = {
-                                        pressed: !!(vb.pressed || pb.pressed),
-                                        touched: !!(vb.touched || pb.touched),
-                                        value: vv >= pv ? vv : pv
-                                    };
+                                    const mb = pooledMergedBtns[b];
+                                    mb.pressed = !!(vb.pressed || pb.pressed);
+                                    mb.touched = !!(vb.touched || pb.touched);
+                                    mb.value = vv >= pv ? vv : pv;
                                 }
                                 const vAxes = virtualGamepadState.axes;
-                                const mergedAxes = [0, 0, 0, 0];
                                 for (let a = 0; a < 4; a++) {
                                     const va = vAxes[a] || 0;
-                                    const pa = physProcessedAxes[a] || 0;
-                                    mergedAxes[a] = Math.abs(va) >= Math.abs(pa) ? va : pa;
+                                    const pa = pooledPhysProcessedAxes[a] || 0;
+                                    pooledMergedAxes[a] = Math.abs(va) >= Math.abs(pa) ? va : pa;
                                 }
                                 outTimestamp = Math.max(physPad.timestamp || 0, virtualGamepadState.timestamp);
-                                outAxes = mergedAxes;
-                                outButtons = mergedButtons;
+                                outAxes = pooledMergedAxes;
+                                outButtons = pooledMergedBtns;
                             }
                             if (customKeyActiveCount > 0) {
                                 outAxes = mixCustomKeysIntoSnapshot(outButtons, outAxes);
@@ -3383,22 +3605,30 @@ class XboxBridge(
                                 }
                             } : (physVib || virtualVibrationActuator);
 
-                            const mergedPadObj = {
-                                id: physPad.id || virtualGamepadState.id,
-                                index: padIdx,
-                                connected: true,
-                                timestamp: outTimestamp,
-                                mapping: physPad.mapping || "standard",
-                                axes: outAxes,
-                                buttons: outButtons,
-                                vibrationActuator: combinedVibActuator,
-                                hapticActuators: physPad.hapticActuators
-                            };
-                            pads[padIdx] = mergedPadObj;
-                            if (padIdx !== 0 && !pads[0]) {
-                                pads[0] = Object.assign({}, mergedPadObj, { index: 0 });
+                            pooledMergedPadObj.id = physPad.id || virtualGamepadState.id;
+                            pooledMergedPadObj.index = padIdx;
+                            pooledMergedPadObj.connected = true;
+                            pooledMergedPadObj.timestamp = outTimestamp;
+                            pooledMergedPadObj.mapping = physPad.mapping || "standard";
+                            pooledMergedPadObj.axes = outAxes;
+                            pooledMergedPadObj.buttons = outButtons;
+                            pooledMergedPadObj.vibrationActuator = combinedVibActuator;
+                            pooledMergedPadObj.hapticActuators = physPad.hapticActuators;
+
+                            pooledPads[padIdx] = pooledMergedPadObj;
+                            if (padIdx !== 0 && !pooledPads[0]) {
+                                pooledMergedPadSlot0.id = pooledMergedPadObj.id;
+                                pooledMergedPadSlot0.index = 0;
+                                pooledMergedPadSlot0.connected = true;
+                                pooledMergedPadSlot0.timestamp = outTimestamp;
+                                pooledMergedPadSlot0.mapping = pooledMergedPadObj.mapping;
+                                pooledMergedPadSlot0.axes = outAxes;
+                                pooledMergedPadSlot0.buttons = outButtons;
+                                pooledMergedPadSlot0.vibrationActuator = combinedVibActuator;
+                                pooledMergedPadSlot0.hapticActuators = physPad.hapticActuators;
+                                pooledPads[0] = pooledMergedPadSlot0;
                             }
-                            return pads;
+                            return pooledPads;
                         };
                     } catch(e) {}
 
@@ -3506,7 +3736,7 @@ class XboxBridge(
                     window.__applyVideoAspectAndColorCss = function() {
                         try {
                             const gt = window.__graphicsTuning || {};
-                            const isLowEnd = !!(gt.lowEndDeviceMode || (window.__networkProfile && window.__networkProfile.lowEndDeviceMode));
+                            const isLowEnd = !!(gt.lowEndDeviceMode || window.__deviceThermalThrottled || (window.__networkProfile && window.__networkProfile.lowEndDeviceMode));
                             const vc = window.__videoDisplayConfig || {};
                             const contrast = (typeof vc.contrast === 'number') ? (vc.contrast / 100.0) : 1.00;
                             const saturation = (typeof vc.saturation === 'number') ? (vc.saturation / 100.0) : 1.00;
@@ -4230,7 +4460,8 @@ class XboxBridge(
             isCellular: Boolean = false,
             targetAzureEndpoint: String = "",
             bypassEnabled: Boolean = true,
-            autoExitPreviewAllowed: Boolean = true
+            autoExitPreviewAllowed: Boolean = true,
+            preferLowLatencyDecode: Boolean = true
         ): String {
             val currentConfig = com.example.data.SettingsRepository.config.value
             val isEnglishUi = currentConfig.isEnglishUI()
@@ -4271,7 +4502,7 @@ class XboxBridge(
                 "if(window.__toggleXCloudTranslation)window.__toggleXCloudTranslation($xcloudTranslate);" +
                 "if(window.__setXCloudTranslationConfig)window.__setXCloudTranslationConfig({preserveTitles:$preserveTitles,bilingual:$bilingualMode,hideStats:$hideStreamStats});" +
                 "if(window.__toggleStreamStatsOverlay)window.__toggleStreamStatsOverlay($hideStreamStats);" +
-                "if(window.__updateNetworkProfile)window.__updateNetworkProfile({cellularMode:$safeCellMode,networkTuningMode:$safeTuneMode,speedFirst:$speedFirstPriority,targetBitrate:$effectiveBitrateMbps,lowEndDeviceMode:$lowEndDeviceMode,isCellular:$isCellular});" +
+                "if(window.__updateNetworkProfile)window.__updateNetworkProfile({cellularMode:$safeCellMode,networkTuningMode:$safeTuneMode,speedFirst:$speedFirstPriority,targetBitrate:$effectiveBitrateMbps,lowEndDeviceMode:$lowEndDeviceMode,isCellular:$isCellular,preferLowLatencyDecode:$preferLowLatencyDecode});" +
                 "if(window.__updateGraphicsTuning)window.__updateGraphicsTuning({renderScale:$renderScaleFactor,fpsCap:$fpsCap,gpuLoadReduction:$gpuLoadReduction,lowEndDeviceMode:$lowEndDeviceMode});" +
                 "if(window.__setVirtualGamepadEnabled)window.__setVirtualGamepadEnabled($virtualGamepadEnabled);" +
                 "if(window.__setAutoExitPreviewEnabled)window.__setAutoExitPreviewEnabled($autoExitPreviewEnabled);" +

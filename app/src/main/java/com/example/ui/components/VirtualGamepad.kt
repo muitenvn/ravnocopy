@@ -347,8 +347,8 @@ fun VirtualGamepadOverlay(
 
     fun nodeDimScales(nodeId: String): Pair<Float, Float> {
         val b = customButtonBehaviors[nodeId]
-        val w = (b?.widthScale ?: 1.0f).coerceIn(0.50f, 2.20f)
-        val h = (b?.heightScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+        val w = (b?.widthScale ?: 1.0f).coerceIn(0.65f, 1.65f)
+        val h = (b?.heightScale ?: 1.0f).coerceIn(0.65f, 1.65f)
         return w to h
     }
 
@@ -356,7 +356,7 @@ fun VirtualGamepadOverlay(
         fun btnSize(id: String): Pair<Float, Float> {
             val s = (baseScale * rawNodeScaleMult(id)).coerceIn(0.45f, 2.50f)
             val (w, h) = nodeDimScales(id)
-            return (46f * s * w) to (46f * s * h)
+            return (46f * cappedControlMultiplier(s, w)) to (46f * cappedControlMultiplier(s, h))
         }
         val (wY, hY) = btnSize("btn_y")
         val (wA, hA) = btnSize("btn_a")
@@ -375,7 +375,7 @@ fun VirtualGamepadOverlay(
         fun btnSize(id: String): Pair<Float, Float> {
             val s = (baseScale * rawNodeScaleMult(id)).coerceIn(0.45f, 2.50f)
             val (w, h) = nodeDimScales(id)
-            return (38f * s * w) to (38f * s * h)
+            return (38f * cappedControlMultiplier(s, w)) to (38f * cappedControlMultiplier(s, h))
         }
         val (wU, hU) = btnSize("dpad_up")
         val (wD, hD) = btnSize("dpad_down")
@@ -400,19 +400,19 @@ fun VirtualGamepadOverlay(
 
     val portraitTriggerBoost = if (effectiveFingerCount.fingers >= 3) 1.05f else 1.0f
     val unscaledPortraitShoulderW = (
-        (if ("btn_lt" !in hiddenButtons) 62f * rawNodeScaleMult("btn_lt") * nodeDimScales("btn_lt").first * portraitTriggerBoost else 0f) +
-            (if ("btn_lb" !in hiddenButtons) 54f * rawNodeScaleMult("btn_lb") * nodeDimScales("btn_lb").first else 0f) +
-            (if ("btn_l3" !in hiddenButtons) 40f * rawNodeScaleMult("btn_l3") * nodeDimScales("btn_l3").first else 0f) +
-            (if ("btn_r3" !in hiddenButtons) 40f * rawNodeScaleMult("btn_r3") * nodeDimScales("btn_r3").first else 0f) +
-            (if ("btn_rb" !in hiddenButtons) 54f * rawNodeScaleMult("btn_rb") * nodeDimScales("btn_rb").first else 0f) +
-            (if ("btn_rt" !in hiddenButtons) 62f * rawNodeScaleMult("btn_rt") * nodeDimScales("btn_rt").first * portraitTriggerBoost else 0f)
-        ).coerceAtLeast(240f)
+        (if ("btn_lt" !in hiddenButtons) 68f * cappedControlMultiplier(rawNodeScaleMult("btn_lt") * portraitTriggerBoost, nodeDimScales("btn_lt").first) else 0f) +
+            (if ("btn_lb" !in hiddenButtons) 60f * cappedControlMultiplier(rawNodeScaleMult("btn_lb"), nodeDimScales("btn_lb").first) else 0f) +
+            (if ("btn_l3" !in hiddenButtons) 48f * cappedControlMultiplier(rawNodeScaleMult("btn_l3"), nodeDimScales("btn_l3").first) else 0f) +
+            (if ("btn_r3" !in hiddenButtons) 48f * cappedControlMultiplier(rawNodeScaleMult("btn_r3"), nodeDimScales("btn_r3").first) else 0f) +
+            (if ("btn_rb" !in hiddenButtons) 60f * cappedControlMultiplier(rawNodeScaleMult("btn_rb"), nodeDimScales("btn_rb").first) else 0f) +
+            (if ("btn_rt" !in hiddenButtons) 68f * cappedControlMultiplier(rawNodeScaleMult("btn_rt") * portraitTriggerBoost, nodeDimScales("btn_rt").first) else 0f)
+        ).coerceAtLeast(260f)
     val unscaledPortraitShoulderMaxH = maxOf(
-        if ("btn_lt" !in hiddenButtons) 36f * rawNodeScaleMult("btn_lt") * nodeDimScales("btn_lt").second * portraitTriggerBoost else 0f,
-        if ("btn_rt" !in hiddenButtons) 36f * rawNodeScaleMult("btn_rt") * nodeDimScales("btn_rt").second * portraitTriggerBoost else 0f,
-        if ("btn_lb" !in hiddenButtons) 34f * rawNodeScaleMult("btn_lb") * nodeDimScales("btn_lb").second else 0f,
-        if ("btn_rb" !in hiddenButtons) 34f * rawNodeScaleMult("btn_rb") * nodeDimScales("btn_rb").second else 0f,
-        36f
+        if ("btn_lt" !in hiddenButtons) 44f * cappedControlMultiplier(rawNodeScaleMult("btn_lt") * portraitTriggerBoost, nodeDimScales("btn_lt").second) else 0f,
+        if ("btn_rt" !in hiddenButtons) 44f * cappedControlMultiplier(rawNodeScaleMult("btn_rt") * portraitTriggerBoost, nodeDimScales("btn_rt").second) else 0f,
+        if ("btn_lb" !in hiddenButtons) 40f * cappedControlMultiplier(rawNodeScaleMult("btn_lb"), nodeDimScales("btn_lb").second) else 0f,
+        if ("btn_rb" !in hiddenButtons) 40f * cappedControlMultiplier(rawNodeScaleMult("btn_rb"), nodeDimScales("btn_rb").second) else 0f,
+        44f
     )
 
     val portraitShoulderScale = if (viewportWidthDp > 0.dp) {
@@ -756,7 +756,7 @@ fun VirtualGamepadOverlay(
         val v = analogValue ?: if (pressed) 1f else 0f
         val rv = (v * 100f).roundToInt() / 100f
         webView?.evaluateJavascript(
-            "if(window.__cpBtn){window.__cpBtn($buttonIndex,$pressed,$rv);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_button',{detail:{index:$buttonIndex,pressed:$pressed,value:$rv}}));}",
+            "window.__cpBtn&&window.__cpBtn($buttonIndex,$pressed,$rv)",
             null
         )
     }
@@ -798,12 +798,15 @@ fun VirtualGamepadOverlay(
         val rx = (xVal.coerceIn(-1f, 1f) * 100f).roundToInt() / 100f
         val ry = (yVal.coerceIn(-1f, 1f) * 100f).roundToInt() / 100f
         webView?.evaluateJavascript(
-            "if(window.__cpStick){window.__cpStick($xAxisIndex,$rx,$yAxisIndex,$ry);}else if(window.dispatchEvent){window.dispatchEvent(new CustomEvent('virtual_gamepad_axes_pair',{detail:{xAxis:$xAxisIndex,xVal:$rx,yAxis:$yAxisIndex,yVal:$ry}}));}",
+            "window.__cpStick&&window.__cpStick($xAxisIndex,$rx,$yAxisIndex,$ry)",
             null
         )
     }
 
     fun Modifier.trackNodeBounds(key: String): Modifier = this.onGloballyPositioned { coords ->
+        if (!isEditPositionMode && activePopoverNodeId == null && key != "left_stick" && key != "all") {
+            return@onGloballyPositioned
+        }
         val pos = coords.positionInWindow() - rootPosInWindow
         val next = Rect(pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height)
         val old = nodeBoundsMap[key]
@@ -838,13 +841,13 @@ fun VirtualGamepadOverlay(
             val vw = rootSizePx.width.toFloat()
             val vh = rootSizePx.height.toFloat()
             fun dpPx(v: Float): Float = with(density) { v.dp.toPx() }
-            val shoulderBase = minOf(effectiveScale, landscapeTopBarScale)
+            val shoulderBase = minOf(effectiveScale.coerceIn(0.88f, 1.08f), landscapeTopBarScale.coerceAtLeast(0.86f))
             val systemBase = minOf(1.0f, landscapeTopBarScale)
 
             fun measuredSizePx(nodeId: String, baseW: Float, baseH: Float, baseScale: Float): Pair<Float, Float> {
                 val s = nodeScale(nodeId, baseScale)
                 val (ws, hs) = nodeDimScales(nodeId)
-                return dpPx(baseW * s * ws) to dpPx(baseH * s * hs)
+                return dpPx(baseW * cappedControlMultiplier(s, ws)) to dpPx(baseH * cappedControlMultiplier(s, hs))
             }
 
             val specs = mutableListOf<LandscapeLayoutNodeSpec>()
@@ -870,20 +873,20 @@ fun VirtualGamepadOverlay(
             val topPadV = dpPx(10f)
             val topGap = dpPx(8f)
             val leftShoulderMeta = listOf(
-                Triple("btn_lt", 62f, 36f),
-                Triple("btn_lb", 54f, 34f),
-                Triple("btn_l3", 40f, 30f)
+                Triple("btn_lt", 68f, 44f),
+                Triple("btn_lb", 60f, 40f),
+                Triple("btn_l3", 48f, 38f)
             ).filter { it.first !in hiddenButtons }
             val rightShoulderMeta = listOf(
-                Triple("btn_r3", 40f, 30f),
-                Triple("btn_rb", 54f, 34f),
-                Triple("btn_rt", 62f, 36f)
+                Triple("btn_r3", 48f, 38f),
+                Triple("btn_rb", 60f, 40f),
+                Triple("btn_rt", 68f, 44f)
             ).filter { it.first !in hiddenButtons }
 
             val allShoulderSizes = (leftShoulderMeta + rightShoulderMeta).associate { (id, bw, bh) ->
                 id to measuredSizePx(id, bw, bh, shoulderBase)
             }
-            val topRowMaxH = allShoulderSizes.values.maxOfOrNull { it.second } ?: dpPx(36f * shoulderBase)
+            val topRowMaxH = allShoulderSizes.values.maxOfOrNull { it.second } ?: dpPx(44f * shoulderBase)
 
             var curLeftX = topPadH
             leftShoulderMeta.forEach { (id, _, _) ->
@@ -1905,8 +1908,8 @@ fun VirtualGamepadOverlay(
                 }
             }
         } else {
-            // Bố cục màn hình ngang: tối ưu theo ma trận 13 thể loại × 2/3/4/5 ngón
-            val landscapeShoulderBase = minOf(effectiveScale, landscapeTopBarScale)
+            // Bố cục màn hình ngang: tối ưu theo ma trận 13 thể loại × 2/3/4 ngón
+            val landscapeShoulderBase = minOf(effectiveScale.coerceIn(0.88f, 1.08f), landscapeTopBarScale.coerceAtLeast(0.86f))
             val landscapeSystemBase = minOf(1.0f, landscapeTopBarScale)
 
             // Top Shoulder Triggers & L3/R3 Individual Draggable Buttons

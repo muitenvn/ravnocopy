@@ -214,12 +214,12 @@ object SmartGamepadLayoutCatalog {
 
     // Kích thước gốc (dp) từng nút để kiểm tra va chạm hình học thực tế (scale × widthScale × heightScale)
     private val NODE_BASE_SIZES_DP: Map<String, Pair<Float, Float>> = mapOf(
-        "btn_lt" to (62f to 36f),
-        "btn_rt" to (62f to 36f),
-        "btn_lb" to (54f to 34f),
-        "btn_rb" to (54f to 34f),
-        "btn_l3" to (40f to 30f),
-        "btn_r3" to (40f to 30f),
+        "btn_lt" to (68f to 44f),
+        "btn_rt" to (68f to 44f),
+        "btn_lb" to (60f to 40f),
+        "btn_rb" to (60f to 40f),
+        "btn_l3" to (48f to 38f),
+        "btn_r3" to (48f to 38f),
         "btn_view" to (62f to 28f),
         "btn_xbox" to (32f to 32f),
         "btn_menu" to (66f to 28f),
@@ -824,11 +824,13 @@ object SmartGamepadLayoutCatalog {
             val baseSize = NODE_BASE_SIZES_DP[nodeId] ?: (46f to 46f)
             val nodeScale = (scales[nodeId] ?: 1.0f).coerceIn(MIN_SCALE, MAX_SCALE)
             val beh = behaviors[nodeId]
-            val wScale = (beh?.widthScale ?: 1.0f).coerceIn(0.50f, 2.20f)
-            val hScale = (beh?.heightScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+            val wScale = (beh?.widthScale ?: 1.0f).coerceIn(0.65f, 1.65f)
+            val hScale = (beh?.heightScale ?: 1.0f).coerceIn(0.65f, 1.65f)
 
-            val halfW = ((baseSize.first * nodeScale * wScale) / refW) * 0.5f
-            val halfH = ((baseSize.second * nodeScale * hScale) / refH) * 0.5f
+            val effW = (nodeScale * wScale).coerceIn(0.45f, 2.15f)
+            val effH = (nodeScale * hScale).coerceIn(0.45f, 2.15f)
+            val halfW = ((baseSize.first * effW) / refW) * 0.5f
+            val halfH = ((baseSize.second * effH) / refH) * 0.5f
             val minX = (0.04f + halfW).coerceAtMost(0.45f)
             val maxX = (0.96f - halfW).coerceAtLeast(0.55f)
             val minY = (0.04f + halfH).coerceAtMost(0.45f)
@@ -932,11 +934,13 @@ object SmartGamepadLayoutCatalog {
             val baseSize = NODE_BASE_SIZES_DP[nodeId] ?: (46f to 46f)
             val nodeScale = (scales[nodeId] ?: 1.0f).coerceIn(MIN_SCALE, MAX_SCALE)
             val beh = behaviors[nodeId]
-            val wScale = (beh?.widthScale ?: 1.0f).coerceIn(0.50f, 2.20f)
-            val hScale = (beh?.heightScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+            val wScale = (beh?.widthScale ?: 1.0f).coerceIn(0.65f, 1.65f)
+            val hScale = (beh?.heightScale ?: 1.0f).coerceIn(0.65f, 1.65f)
 
-            val halfW = ((baseSize.first * nodeScale * wScale) / refW) * 0.5f
-            val halfH = ((baseSize.second * nodeScale * hScale) / refH) * 0.5f
+            val effW = (nodeScale * wScale).coerceIn(0.45f, 2.15f)
+            val effH = (nodeScale * hScale).coerceIn(0.45f, 2.15f)
+            val halfW = ((baseSize.first * effW) / refW) * 0.5f
+            val halfH = ((baseSize.second * effH) / refH) * 0.5f
             val minX = (0.025f + halfW).coerceAtMost(0.45f)
             val maxX = (0.975f - halfW).coerceAtLeast(0.55f)
             val minY = (0.04f + halfH).coerceAtMost(0.45f)

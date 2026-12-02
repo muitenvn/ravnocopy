@@ -69,7 +69,8 @@ data class StreamTelemetry(
     val speedPriorityActive: Boolean = true,
     val appliedProfile: String = "Tự Động",
     val estimatedDataSavedMb: Double = 0.0,
-    val hasStatsSample: Boolean = true
+    val hasStatsSample: Boolean = true,
+    val isSoftwareDecoder: Boolean = false
 )
 
 object NetworkOptimizer {
@@ -452,8 +453,8 @@ object NetworkOptimizer {
                     isWifi && current.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 10
                     isWifi -> 9
                     is3gOrHPlus -> 4 // Mạng 3G / H+ băng thông hẹp
-                    isCellular && current.isWeakCellularSignal -> 5 // Sóng 4G yếu / đang chuyển trạm
-                    isCellular -> 6
+                    isCellular && current.isWeakCellularSignal -> 4 // Sóng 4G yếu / đang chuyển trạm: giữ 720p nhẹ chống nghẽn
+                    isCellular -> 5 // Mạng 4G chuẩn: ưu tiên 720p mượt & giải mã nhanh (chống nóng + chống nghẽn trạm phát)
                     else -> 8
                 }
                 profileName = when {
@@ -548,6 +549,7 @@ object NetworkOptimizer {
             val freezeCount = json.optInt("freezeCount", 0).coerceAtLeast(0)
             val totalFreezesDurationSec = json.optDouble("totalFreezesDurationSec", 0.0).coerceAtLeast(0.0)
             val jitterBufferDelayMs = json.optDouble("jitterBufferDelayMs", 0.0).coerceAtLeast(0.0)
+            val isSwDecoder = json.optBoolean("isSwDecoder", false)
 
             val nowMs = try {
                 val rt = SystemClock.elapsedRealtime()
@@ -588,7 +590,8 @@ object NetworkOptimizer {
                 speedPriorityActive = currentStatus.speedFirstPriority,
                 appliedProfile = currentStatus.activeProfileName,
                 estimatedDataSavedMb = totalDataSavedMegabytes,
-                hasStatsSample = hasStatsSample
+                hasStatsSample = hasStatsSample,
+                isSoftwareDecoder = isSwDecoder
             )
             _telemetry.value = newTelemetry
             if (hasStatsSample) {

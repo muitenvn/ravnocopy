@@ -1,8 +1,10 @@
 package com.example.data
 
+import com.example.cloudplay.XboxBridge
 import com.example.ui.components.ControlOffsetValue
 import com.example.ui.components.LandscapeLayoutNodeSpec
 import com.example.ui.components.VirtualGamepadLayoutSolver
+import com.example.ui.components.cappedControlMultiplier
 import com.example.ui.components.parseControlOffsetValues
 import com.example.ui.components.serializeControlOffsetValues
 import org.junit.Assert.assertEquals
@@ -21,12 +23,12 @@ class GamepadGenreFingerProfilesTest {
     )
 
     private val baseSizesDp: Map<String, Pair<Float, Float>> = mapOf(
-        "btn_lt" to (62f to 36f),
-        "btn_rt" to (62f to 36f),
-        "btn_lb" to (54f to 34f),
-        "btn_rb" to (54f to 34f),
-        "btn_l3" to (40f to 30f),
-        "btn_r3" to (40f to 30f),
+        "btn_lt" to (68f to 44f),
+        "btn_rt" to (68f to 44f),
+        "btn_lb" to (60f to 40f),
+        "btn_rb" to (60f to 40f),
+        "btn_l3" to (48f to 38f),
+        "btn_r3" to (48f to 38f),
         "left_stick" to (122f to 122f),
         "right_stick" to (122f to 122f),
         "dpad" to (104f to 104f),
@@ -37,6 +39,15 @@ class GamepadGenreFingerProfilesTest {
         "custom_1" to (62f to 36f),
         "custom_2" to (62f to 36f)
     )
+
+    @Test
+    fun legacyFiveFingerPreferenceMigratesCleanlyToFour() {
+        assertEquals(3, GamepadFingerCount.entries.size)
+        assertEquals(GamepadFingerCount.TWO, GamepadFingerCount.fromFingers(2))
+        assertEquals(GamepadFingerCount.THREE, GamepadFingerCount.fromFingers(3))
+        assertEquals(GamepadFingerCount.FOUR, GamepadFingerCount.fromFingers(4))
+        assertEquals(GamepadFingerCount.FOUR, GamepadFingerCount.fromFingers(5))
+    }
 
     @Test
     fun absoluteRelativeAndPixelOffsetsRoundTripCleanly() {
@@ -69,11 +80,13 @@ class GamepadGenreFingerProfilesTest {
     }
 
     @Test
-    fun all52GenreFingerProfilesHaveCompletePositionsAndZeroCollisions() {
+    fun all39GenreFingerProfilesHaveCompletePositionsAndZeroCollisions() {
         val viewports = listOf(
             860f to 390f, // 20:9 phone landscape
             720f to 405f  // 16:9 phone landscape
         )
+
+        assertEquals(13 * 3, DetectedGameGenre.entries.size * GamepadFingerCount.entries.size)
 
         for (genre in DetectedGameGenre.entries) {
             for (fingers in GamepadFingerCount.entries) {
@@ -113,8 +126,8 @@ class GamepadGenreFingerProfilesTest {
                         val (bw, bh) = baseSizesDp[nodeId] ?: (46f to 46f)
                         val s = profile.scales[nodeId] ?: 1.0f
                         val beh = profile.behaviors[nodeId]
-                        val w = bw * s * (beh?.widthScale ?: 1.0f)
-                        val h = bh * s * (beh?.heightScale ?: 1.0f)
+                        val w = bw * cappedControlMultiplier(s, beh?.widthScale ?: 1.0f)
+                        val h = bh * cappedControlMultiplier(s, beh?.heightScale ?: 1.0f)
                         specs.add(
                             LandscapeLayoutNodeSpec(
                                 id = nodeId,
@@ -183,7 +196,6 @@ class GamepadGenreFingerProfilesTest {
         fun dist(p1: Pair<Float, Float>, p2: Pair<Float, Float>): Float =
             hypot(p1.first - p2.first, p1.second - p2.second)
 
-        // Racing moves right_stick far inward and repositions A/B/X/Y away from FPS & Standard
         assertTrue(
             "Racing right_stick must be meaningfully repositioned vs FPS",
             dist(racing4.absolutePositions["right_stick"]!!, fps4.absolutePositions["right_stick"]!!) >= 0.08f
@@ -192,12 +204,10 @@ class GamepadGenreFingerProfilesTest {
             "FPS btn_a (Jump) must be meaningfully repositioned vs Racing btn_a (Nitro)",
             dist(fps4.absolutePositions["btn_a"]!!, racing4.absolutePositions["btn_a"]!!) >= 0.14f
         )
-        // Fighting swaps D-pad to outer-left primary spot
         assertTrue(
             "Fighting D-Pad must be left of Left Stick",
             fighting4.absolutePositions["dpad"]!!.first < fighting4.absolutePositions["left_stick"]!!.first
         )
-        // Platformer places X & A horizontally side-by-side unlike Standard diamond
         assertTrue(
             "Platformer X/A positions must differ meaningfully from Standard",
             dist(platformer4.absolutePositions["btn_x"]!!, standard4.absolutePositions["btn_x"]!!) >= 0.06f
@@ -210,7 +220,6 @@ class GamepadGenreFingerProfilesTest {
             val p2 = GamepadGenreFingerProfiles.buildProfile(genre, GamepadFingerCount.TWO)
             val p3 = GamepadGenreFingerProfiles.buildProfile(genre, GamepadFingerCount.THREE)
             val p4 = GamepadGenreFingerProfiles.buildProfile(genre, GamepadFingerCount.FOUR)
-            val p5 = GamepadGenreFingerProfiles.buildProfile(genre, GamepadFingerCount.FIVE)
 
             // 2-finger drops triggers down to thumb reach vs 4-finger top claw
             val lt2Y = p2.absolutePositions["btn_lt"]!!.second
@@ -221,9 +230,113 @@ class GamepadGenreFingerProfilesTest {
             val lt3Y = p3.absolutePositions["btn_lt"]!!.second
             val rt3Y = p3.absolutePositions["btn_rt"]!!.second
             assertTrue("$genre: 3-finger should be asymmetric (LT y=$lt3Y, RT y=$rt3Y)", abs(lt3Y - rt3Y) >= 0.10f)
-
-            // 5-finger adds 2 upper-inner custom buttons
-            assertTrue("$genre: 5-finger must provide custom_1 & custom_2", p5.customButtons.size >= 2)
         }
+    }
+
+    @Test
+    fun rlButtonCombinedScaleCappedPreventingRunawayExplosion() {
+        // 90% widthScale on ergonomic LT (68x44) remains comfortably tappable (>= 60dp wide)
+        val lt90Width = 68f * cappedControlMultiplier(1.0f, 0.90f)
+        assertTrue("LT at 90% width should be >= 60dp, got $lt90Width", lt90Width >= 60f)
+
+        // Even at max nodeScale (2.0) * max widthScale (1.65), combined multiplier caps at 2.15x instead of 3.3-4.4x
+        assertEquals(2.15f, cappedControlMultiplier(2.0f, 1.65f), 0.001f)
+        val ltMaxWidth = 68f * cappedControlMultiplier(2.0f, 1.65f)
+        assertTrue("LT max width must stay bounded (<= 150dp), got $ltMaxWidth", ltMaxWidth <= 150f)
+    }
+
+    @Test
+    fun adaptiveDesktopUaDropsTo720pOn4gLowEndAndDecodeRelief() {
+        // 4G + AUTO -> 720p mobile stream (no 1080p Desktop UA)
+        assertFalse(
+            XboxBridge.shouldUseDesktopUserAgentForStream(
+                forceDesktopUserAgent = true,
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.AUTO,
+                isCellular = true,
+                isWeakWifiSignal = false,
+                decodeRelief720p = false
+            )
+        )
+        // Good Wi-Fi + AUTO -> 1080p Desktop UA
+        assertTrue(
+            XboxBridge.shouldUseDesktopUserAgentForStream(
+                forceDesktopUserAgent = true,
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.AUTO,
+                isCellular = false,
+                isWeakWifiSignal = false,
+                decodeRelief720p = false
+            )
+        )
+        // Good Wi-Fi + AUTO + sustained slow decoding relief -> drop to 720p
+        assertFalse(
+            XboxBridge.shouldUseDesktopUserAgentForStream(
+                forceDesktopUserAgent = true,
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.AUTO,
+                isCellular = false,
+                isWeakWifiSignal = false,
+                decodeRelief720p = true
+            )
+        )
+        // DATA_SAVER_HIGH_SPEED (720p Thấp) -> always 720p
+        assertFalse(
+            XboxBridge.shouldUseDesktopUserAgentForStream(
+                forceDesktopUserAgent = true,
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.DATA_SAVER_HIGH_SPEED,
+                isCellular = false,
+                isWeakWifiSignal = false,
+                decodeRelief720p = false
+            )
+        )
+        // Explicit HIGH mode honors 1080p even on 4G
+        assertTrue(
+            XboxBridge.shouldUseDesktopUserAgentForStream(
+                forceDesktopUserAgent = true,
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.HIGH,
+                isCellular = true,
+                isWeakWifiSignal = false,
+                decodeRelief720p = true
+            )
+        )
+        // Low-latency H.264 Baseline/Main preference
+        assertTrue(
+            XboxBridge.shouldPreferLowLatencyH264(
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.AUTO,
+                isCellular = true,
+                isWeakWifiSignal = false,
+                decodeRelief720p = false
+            )
+        )
+        assertFalse(
+            XboxBridge.shouldPreferLowLatencyH264(
+                lowEndDeviceMode = false,
+                cellularMode = CellularOptimizationMode.HIGH,
+                isCellular = false,
+                isWeakWifiSignal = false,
+                decodeRelief720p = false
+            )
+        )
+    }
+
+    @Test
+    fun sdpBitrateClampReplacesHigherExistingAsAndTiasLinesAndInsertsWhenMissing() {
+        val sdpWithHighAs = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\nb=AS:15000\r\nb=TIAS:15000000\r\na=rtpmap:96 H264/90000\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nb=AS:128\r\n"
+        val clamped = XboxBridge.clampSdpVideoBitrateKbps(sdpWithHighAs, 5000)
+        assertTrue("Video b=AS must clamp to 5000", clamped.contains("b=AS:5000\r\n"))
+        assertTrue("Video b=TIAS must clamp to 5000000", clamped.contains("b=TIAS:5000000\r\n"))
+        assertTrue("Audio b=AS must remain untouched", clamped.contains("m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nb=AS:128\r\n"))
+
+        val sdpWithLowerAs = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\nb=AS:3000\r\n"
+        val keptLower = XboxBridge.clampSdpVideoBitrateKbps(sdpWithLowerAs, 5000)
+        assertTrue("Lower existing b=AS must not be raised", keptLower.contains("b=AS:3000\r\n"))
+
+        val sdpWithoutBandwidth = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:96 H264/90000\r\n"
+        val inserted = XboxBridge.clampSdpVideoBitrateKbps(sdpWithoutBandwidth, 4000)
+        assertTrue("Missing bandwidth line must insert b=AS:4000", inserted.contains("c=IN IP4 0.0.0.0\r\nb=AS:4000\r\n"))
     }
 }

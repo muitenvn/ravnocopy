@@ -41,7 +41,8 @@ data class AdaptiveQualityState(
     val qualityGrade: String = "Sẵn sàng",
     val qualityNotice: String = "Tự động điều chỉnh độ phân giải (720p ⇄ 1080p) và băng thông theo mạng thực tế",
     val lastDegradeReason: String? = null,
-    val lastUpgradeReason: String? = null
+    val lastUpgradeReason: String? = null,
+    val decodeRelief720pRecommended: Boolean = false
 )
 
 private fun tierForMbps(mbps: Double): QualityTier = when {
@@ -189,8 +190,8 @@ object AdaptiveQualityManager {
                 isWifi && status.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 12.0
                 isWifi && status.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 10.0
                 isWifi -> 9.0
-                isCellular && status.isWeakCellularSignal -> 5.0
-                isCellular -> 6.0
+                isCellular && status.isWeakCellularSignal -> 4.0
+                isCellular -> 5.0
                 else -> 8.0
             }
             val initialSeedMbps = savedNextSessionMbps?.toDouble()?.coerceAtMost(networkDefaultMbps) ?: networkDefaultMbps
@@ -262,6 +263,8 @@ object AdaptiveQualityManager {
             )
             val idx = (fixedMbps.roundToInt() - 1).coerceIn(0, FULL_CONTINUOUS_SPECTRUM.lastIndex)
 
+            val clearRelief = cellularMode == CellularOptimizationMode.HIGH ||
+                cellularMode == CellularOptimizationMode.MAX_SPEED_UNCAPPED
             _state.value = current.copy(
                 isAutoAdapting = false,
                 ladderSteps = FULL_CONTINUOUS_SPECTRUM,
@@ -272,7 +275,8 @@ object AdaptiveQualityManager {
                 minAutoMbps = 1.0,
                 maxAutoMbps = 20.0,
                 qualityGrade = if (isEn) "Fixed (${fixedMbps.toInt()}M)" else "Cố Định (${fixedMbps.toInt()}M)",
-                qualityNotice = nextSessionNote
+                qualityNotice = nextSessionNote,
+                decodeRelief720pRecommended = if (clearRelief) false else current.decodeRelief720pRecommended
             )
 
             QualityAdapter.applyAdaptiveBitrate(
@@ -345,22 +349,27 @@ object AdaptiveQualityManager {
 
         var steppedDownForNextSession = false
         var fixedDecodeSlowHint = false
-        if (deltaFreezes > 0 || effectiveDecode > 15.0 || emaLossPercent > 1.0 || effectiveJitter > 16.0 || rttTrendDelta >= 20.0) {
+        var triggerDecodeRelief720p = false
+        val isSlowDecodingNow = telemetry.isSoftwareDecoder || effectiveDecode > 14.5 || decodeTime > 16.5
+        if (isSlowDecodingNow || deltaFreezes > 0 || emaLossPercent > 1.0 || effectiveJitter > 16.0 || rttTrendDelta >= 20.0) {
             val now = System.currentTimeMillis()
             if (highDecodeStartMs == 0L) highDecodeStartMs = now
             highDecodeTicks++
-            if (highDecodeTicks >= 3) {
+            if (telemetry.isSoftwareDecoder || highDecodeTicks >= 3) {
                 if (current.isAutoAdapting) {
-                    val baseMbps = (savedNextSessionMbps ?: current.smoothBitrateMbps.roundToInt()).coerceAtLeast(5)
+                    val baseMbps = (savedNextSessionMbps ?: current.smoothBitrateMbps.roundToInt()).coerceAtLeast(4)
                     val nextLowerMbps = when {
-                        baseMbps >= 13 -> 10
-                        baseMbps >= 10 -> 8
-                        baseMbps >= 8 -> 6
-                        else -> 5
+                        baseMbps >= 13 -> 9
+                        baseMbps >= 9 -> 7
+                        baseMbps >= 7 -> 5
+                        else -> 4
                     }
                     if (savedNextSessionMbps != nextLowerMbps) {
                         savedNextSessionMbps = nextLowerMbps
                         steppedDownForNextSession = true
+                    }
+                    if (isSlowDecodingNow && !current.decodeRelief720pRecommended) {
+                        triggerDecodeRelief720p = true
                     }
                 } else {
                     fixedDecodeSlowHint = true
@@ -378,10 +387,10 @@ object AdaptiveQualityManager {
             val minBufMs = if (isCellular) (effectiveJitter * 1.5).coerceAtLeast(15.0) else (effectiveJitter * 1.3).coerceAtLeast(12.0)
             val maxBufMs = if (isCellular) 40.0 else 50.0
             val maxTargetMbps = when {
-                isCellular && netStatus.isWeakCellularSignal -> 5.0
-                isCellular -> 7.5
-                netStatus.isWeakWifiSignal -> 7.0
-                netStatus.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 8.0
+                isCellular && netStatus.isWeakCellularSignal -> 4.5
+                isCellular -> 6.5
+                netStatus.isWeakWifiSignal -> 6.5
+                netStatus.physicalType == PhysicalNetworkType.WIFI_2_4GHZ -> 7.5
                 netStatus.physicalType == PhysicalNetworkType.WIFI_6GHZ -> 15.0
                 netStatus.physicalType == PhysicalNetworkType.WIFI_5GHZ -> 13.0
                 else -> 11.0
@@ -475,7 +484,7 @@ object AdaptiveQualityManager {
             val bitrateChanged = abs(nextBitrateMbps - current.smoothBitrateMbps) >= 0.5
             val gradeChanged = current.qualityGrade != grade
 
-            if (bufferChanged || bitrateChanged || gradeChanged || steppedDownForNextSession) {
+            if (bufferChanged || bitrateChanged || gradeChanged || steppedDownForNextSession || triggerDecodeRelief720p) {
                 val updatedTier = tierForMbps(nextBitrateMbps)
                 val updatedIdx = (nextBitrateMbps.roundToInt() - 1).coerceIn(0, FULL_CONTINUOUS_SPECTRUM.lastIndex)
                 val updatedStep = current.currentStep.copy(
@@ -489,6 +498,11 @@ object AdaptiveQualityManager {
                     }
                 )
                 val notice = when {
+                    triggerDecodeRelief720p -> if (isEn) {
+                        "Slow decoding detected: switching next session to light 720p low-latency H.264"
+                    } else {
+                        "Giải mã đang chậm: phiên tới tự hạ về 720p + H.264 giải mã nhanh cho mượt"
+                    }
                     actionNote != null && (bufferChanged || bitrateChanged) -> "$actionNote (Đệm ${nextBufMs.roundToInt()}ms)"
                     steppedDownForNextSession -> nextSessionNote
                     else -> nextSessionNote
@@ -502,7 +516,8 @@ object AdaptiveQualityManager {
                     qualityGrade = grade,
                     qualityNotice = notice,
                     lastDegradeReason = if (deltaBufferMs > 0 || nextBitrateMbps < current.smoothBitrateMbps) actionNote else current.lastDegradeReason,
-                    lastUpgradeReason = if (deltaBufferMs < 0 || nextBitrateMbps > current.smoothBitrateMbps) actionNote else current.lastUpgradeReason
+                    lastUpgradeReason = if (deltaBufferMs < 0 || nextBitrateMbps > current.smoothBitrateMbps) actionNote else current.lastUpgradeReason,
+                    decodeRelief720pRecommended = current.decodeRelief720pRecommended || triggerDecodeRelief720p
                 )
 
                 if (bufferChanged || bitrateChanged) {
