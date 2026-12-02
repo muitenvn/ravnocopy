@@ -1889,12 +1889,28 @@ object SettingsRepository {
     fun updateGamepadLayoutPreset(
         preset: GamepadLayoutPreset,
         gameKey: String? = null,
-        forPortrait: Boolean = false
+        forPortrait: Boolean = false,
+        fingerCount: GamepadFingerCount? = null
     ) {
         val old = _config.value.gamepadLayoutPreset
-        val seed = SmartGamepadLayoutCatalog.buildProfileForPreset(preset)
-            .toPerGameSeed(forPortrait = forPortrait)
+        val baseGenre = SmartGamepadLayoutCatalog.buildProfileForPreset(preset).genre
+        val resolvedFinger = fingerCount ?: getFingerCountForGenre(baseGenre.name)
+        val resolvedProfile = SmartGamepadLayoutCatalog.buildProfileForPreset(
+            preset = preset,
+            fingerCount = resolvedFinger
+        )
+        val seed = resolvedProfile.toPerGameSeed(forPortrait = forPortrait)
         val normKey = normalizeGameLayoutKey(gameKey)
+        if (_config.value.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && normKey.isNotEmpty()) {
+            _config.update { it.copy(gamepadLayoutPreset = preset) }
+            setPerGameGenreOverride(normKey, resolvedProfile.genre.name)
+            // Khi người dùng chủ động chọn mẫu bố cục mới, gỡ bản lưu cũ của game để bố cục mới hiện ngay lập tức
+            if (getPerGameLayout(normKey) != null) {
+                useGlobalLayoutForGame(normKey)
+            }
+            logSettingChange("virtualPadPreset($normKey)", old.name, preset.name)
+            return
+        }
         if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
             _config.update { it.copy(gamepadLayoutPreset = preset) }
             savePerGameLayout(normKey, seed.copy(userEdited = preset != GamepadLayoutPreset.STANDARD))

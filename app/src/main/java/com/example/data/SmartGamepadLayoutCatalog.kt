@@ -8,6 +8,7 @@ import com.example.ui.components.parseButtonScales
 import com.example.ui.components.serializeButtonBehaviors
 import com.example.ui.components.serializeButtonOpacities
 import com.example.ui.components.serializeButtonScales
+import com.example.ui.components.serializeControlPositionsAndOffsets
 import com.example.ui.components.serializeControlRatioOffsets
 import com.example.ui.components.serializeCustomButtons
 import com.example.ui.components.serializeHiddenButtons
@@ -59,6 +60,7 @@ data class ResolvedAutoGamepadProfile(
     val author: String = "",
     val schemaVersion: Int = 2,
     val offsets: Map<String, Pair<Float, Float>> = emptyMap(),
+    val absolutePositions: Map<String, Pair<Float, Float>> = emptyMap(),
     val portraitOffsets: Map<String, Pair<Float, Float>> = emptyMap(),
     val scales: Map<String, Float> = emptyMap(),
     val opacities: Map<String, Float> = emptyMap(),
@@ -90,9 +92,15 @@ data class ResolvedAutoGamepadProfile(
     }
 
     fun toPerGameSeed(forPortrait: Boolean = false): PerGameGamepadLayout {
-        val chosenOffsets = if (forPortrait && portraitOffsets.isNotEmpty()) portraitOffsets else offsets
+        val serializedOffsets = if (forPortrait && portraitOffsets.isNotEmpty()) {
+            serializeControlRatioOffsets(portraitOffsets)
+        } else if (!forPortrait && absolutePositions.isNotEmpty()) {
+            serializeControlPositionsAndOffsets(absolutePositions, offsets)
+        } else {
+            serializeControlRatioOffsets(offsets)
+        }
         return PerGameGamepadLayout(
-            offsets = serializeControlRatioOffsets(chosenOffsets),
+            offsets = serializedOffsets,
             scales = serializeButtonScales(scales),
             opacities = serializeButtonOpacities(opacities),
             haptics = "",
@@ -406,18 +414,14 @@ object SmartGamepadLayoutCatalog {
                         fingerCount = resolvedFingers
                     )
                 } else {
-                    // Giữ tinh chỉnh cộng đồng/AI nhưng không ẩn nút và áp ma trận số ngón người dùng chọn
+                    // Giữ tinh chỉnh cộng đồng/AI nhưng không ẩn nút và luôn ghép đủ bố cục vị trí theo thể loại × số ngón
                     val baseRemote = remote.copy(
                         genre = effectiveGenre,
                         fingerCount = resolvedFingers,
                         hiddenButtons = emptySet()
                     )
-                    if (fingerCount != null) {
-                        GamepadGenreFingerProfiles.applyFingerCountToProfile(baseRemote, resolvedFingers)
-                            .copy(fingerCount = resolvedFingers)
-                    } else {
-                        baseRemote
-                    }
+                    GamepadGenreFingerProfiles.applyFingerCountToProfile(baseRemote, resolvedFingers)
+                        .copy(fingerCount = resolvedFingers)
                 }
             }
         }
@@ -867,6 +871,120 @@ object SmartGamepadLayoutCatalog {
             if (abs(finalDx) >= 0.004f || abs(finalDy) >= 0.004f) {
                 safe[nodeId] = finalDx to finalDy
             }
+        }
+        return safe
+    }
+
+    /**
+     * Bảo đảm mọi tọa độ tâm tuyệt đối (0..1) nằm gọn trong khung màn hình ngang,
+     * tránh thanh hệ thống trên giữa (View / Ravno Guide / Menu / Cài đặt)
+     * và không va chạm AABB theo kích thước thực tế (scale × widthScale × heightScale).
+     */
+    internal fun sanitizeAndValidateAbsolutePositions(
+        rawPositions: Map<String, Pair<Float, Float>>,
+        scales: Map<String, Float> = emptyMap(),
+        behaviors: Map<String, GamepadButtonBehavior> = emptyMap()
+    ): Map<String, Pair<Float, Float>> {
+        if (rawPositions.isEmpty()) return emptyMap()
+
+        val refW = 800f
+        val refH = 390f
+        val gapX = 8f / refW
+        val gapY = 8f / refH
+
+        data class PlacedNode(
+            val id: String,
+            var cx: Float,
+            var cy: Float,
+            val halfW: Float,
+            val halfH: Float,
+            val minX: Float,
+            val maxX: Float,
+            val minY: Float,
+            val maxY: Float,
+            val fixed: Boolean = false
+        )
+
+        fun areMutuallyExclusive(a: String, b: String): Boolean {
+            if ((a == "abxy" && b in SPLIT_ABXY_NODE_IDS) || (b == "abxy" && a in SPLIT_ABXY_NODE_IDS)) return true
+            if ((a == "dpad" && b in SPLIT_DPAD_NODE_IDS) || (b == "dpad" && a in SPLIT_DPAD_NODE_IDS)) return true
+            return false
+        }
+
+        val placed = mutableListOf<PlacedNode>()
+        // Vùng cấm của thanh hệ thống giữa trên (View / Ravno / Menu / ⚙)
+        placed.add(
+            PlacedNode(
+                id = "__system_bar_guard",
+                cx = 0.50f,
+                cy = 0.075f,
+                halfW = 0.155f,
+                halfH = 0.055f,
+                minX = 0.34f,
+                maxX = 0.66f,
+                minY = 0.02f,
+                maxY = 0.14f,
+                fixed = true
+            )
+        )
+
+        for ((nodeId, pos) in rawPositions) {
+            val baseSize = NODE_BASE_SIZES_DP[nodeId] ?: (46f to 46f)
+            val nodeScale = (scales[nodeId] ?: 1.0f).coerceIn(MIN_SCALE, MAX_SCALE)
+            val beh = behaviors[nodeId]
+            val wScale = (beh?.widthScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+            val hScale = (beh?.heightScale ?: 1.0f).coerceIn(0.50f, 2.20f)
+
+            val halfW = ((baseSize.first * nodeScale * wScale) / refW) * 0.5f
+            val halfH = ((baseSize.second * nodeScale * hScale) / refH) * 0.5f
+            val minX = (0.025f + halfW).coerceAtMost(0.45f)
+            val maxX = (0.975f - halfW).coerceAtLeast(0.55f)
+            val minY = (0.04f + halfH).coerceAtMost(0.45f)
+            val maxY = (0.96f - halfH).coerceAtLeast(0.55f)
+
+            val cx = pos.first.coerceIn(minX, maxX)
+            val cy = pos.second.coerceIn(minY, maxY)
+            placed.add(PlacedNode(nodeId, cx, cy, halfW, halfH, minX, maxX, minY, maxY, fixed = false))
+        }
+
+        repeat(8) {
+            var anyMoved = false
+            for (i in 1 until placed.size) {
+                val a = placed[i]
+                for (j in 0 until i) {
+                    val b = placed[j]
+                    if (!b.fixed && areMutuallyExclusive(a.id, b.id)) continue
+                    val reqX = a.halfW + b.halfW + gapX
+                    val reqY = a.halfH + b.halfH + gapY
+                    val distX = a.cx - b.cx
+                    val distY = a.cy - b.cy
+                    val overlapX = reqX - abs(distX)
+                    val overlapY = reqY - abs(distY)
+                    if (overlapX > 0.001f && overlapY > 0.001f) {
+                        val moveA = if (b.fixed) 1.0f else 0.55f
+                        val moveB = if (b.fixed) 0.0f else 0.45f
+                        if (overlapX < overlapY) {
+                            val dir = if (distX >= 0f) 1f else -1f
+                            val push = overlapX + 0.002f
+                            a.cx = (a.cx + dir * push * moveA).coerceIn(a.minX, a.maxX)
+                            if (!b.fixed) b.cx = (b.cx - dir * push * moveB).coerceIn(b.minX, b.maxX)
+                        } else {
+                            val dir = if (distY >= 0f) 1f else -1f
+                            val push = overlapY + 0.002f
+                            a.cy = (a.cy + dir * push * moveA).coerceIn(a.minY, a.maxY)
+                            if (!b.fixed) b.cy = (b.cy - dir * push * moveB).coerceIn(b.minY, b.maxY)
+                        }
+                        anyMoved = true
+                    }
+                }
+            }
+            if (!anyMoved) return@repeat
+        }
+
+        val safe = LinkedHashMap<String, Pair<Float, Float>>()
+        for (i in 1 until placed.size) {
+            val n = placed[i]
+            safe[n.id] = n.cx.coerceIn(0.03f, 0.97f) to n.cy.coerceIn(0.03f, 0.97f)
         }
         return safe
     }

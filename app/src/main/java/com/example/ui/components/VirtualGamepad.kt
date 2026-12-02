@@ -817,33 +817,11 @@ fun VirtualGamepadOverlay(
         }
     }
 
-    fun resolveRawNodeOffsetPx(key: String): Pair<Float, Float> {
-        val rawVal = customOffsets[key] ?: return 0f to 0f
-        val w = rootSizePx.width
-        val h = rootSizePx.height
-        if (rawVal.isRatio) {
-            // Trên màn hình dọc, bộ khung cầm tay nửa dưới tự xếp sẵn vị trí không va chạm -> bỏ qua offset màn ngang
-            if (isPortraitViewport && !usingPortraitAutoSeed) return 0f to 0f
-            if (w <= 0 || h <= 0) return 0f to 0f
-            val pxX = (rawVal.x * w.toFloat()).coerceIn(-w * 0.85f, w * 0.85f)
-            val pxY = (rawVal.y * h.toFloat()).coerceIn(-h * 0.85f, h * 0.85f)
-            return pxX to pxY
-        }
-        return if (w > 0 && h > 0) {
-            rawVal.x.coerceIn(-w * 0.85f, w * 0.85f) to rawVal.y.coerceIn(-h * 0.85f, h * 0.85f)
-        } else {
-            rawVal.x to rawVal.y
-        }
-    }
-
-    // Bộ tách va chạm tự động thời gian thực trên màn hình ngang cho bố cục tự động (tính đúng scale × ngang × dọc)
-    val landscapeCollisionDeltaPx: Map<String, Pair<Float, Float>> = remember(
+    // Tính sẵn khung tọa độ gốc chính xác từng pixel của các nút màn ngang (khớp 1:1 với Compose Row/Box bên dưới)
+    val landscapeBaseSpecs: List<LandscapeLayoutNodeSpec> = remember(
         isPortraitViewport,
-        isEditPositionMode,
-        perGameLayout,
         rootSizePx,
         density,
-        effectiveOffsetsRaw,
         effectiveScalesRaw,
         effectiveBehaviorsRaw,
         effectiveCustomButtonsRaw,
@@ -854,8 +832,8 @@ fun VirtualGamepadOverlay(
         rightStickBaseScale,
         landscapeTopBarScale
     ) {
-        if (isPortraitViewport || isEditPositionMode || perGameLayout != null || rootSizePx.width <= 0 || rootSizePx.height <= 0) {
-            emptyMap()
+        if (isPortraitViewport || rootSizePx.width <= 0 || rootSizePx.height <= 0) {
+            emptyList()
         } else {
             val vw = rootSizePx.width.toFloat()
             val vh = rootSizePx.height.toFloat()
@@ -910,7 +888,6 @@ fun VirtualGamepadOverlay(
             var curLeftX = topPadH
             leftShoulderMeta.forEach { (id, _, _) ->
                 val (w, h) = allShoulderSizes[id] ?: return@forEach
-                val (ox, oy) = resolveRawNodeOffsetPx(id)
                 specs.add(
                     LandscapeLayoutNodeSpec(
                         id = id,
@@ -918,8 +895,8 @@ fun VirtualGamepadOverlay(
                         baseTopPx = topPadV + (topRowMaxH - h) * 0.5f,
                         widthPx = w,
                         heightPx = h,
-                        rawOffsetX = ox,
-                        rawOffsetY = oy,
+                        rawOffsetX = 0f,
+                        rawOffsetY = 0f,
                         mobility = 1.0f
                     )
                 )
@@ -930,7 +907,6 @@ fun VirtualGamepadOverlay(
             rightShoulderMeta.asReversed().forEach { (id, _, _) ->
                 val (w, h) = allShoulderSizes[id] ?: return@forEach
                 curRightEdge -= w
-                val (ox, oy) = resolveRawNodeOffsetPx(id)
                 specs.add(
                     LandscapeLayoutNodeSpec(
                         id = id,
@@ -938,8 +914,8 @@ fun VirtualGamepadOverlay(
                         baseTopPx = topPadV + (topRowMaxH - h) * 0.5f,
                         widthPx = w,
                         heightPx = h,
-                        rawOffsetX = ox,
-                        rawOffsetY = oy,
+                        rawOffsetX = 0f,
+                        rawOffsetY = 0f,
                         mobility = 1.0f
                     )
                 )
@@ -952,7 +928,6 @@ fun VirtualGamepadOverlay(
             var leftBottomX = edgePad
             if ("left_stick" !in hiddenButtons) {
                 val ls = dpPx(122f * nodeScale("left_stick", effectiveScale))
-                val (ox, oy) = resolveRawNodeOffsetPx("left_stick")
                 specs.add(
                     LandscapeLayoutNodeSpec(
                         id = "left_stick",
@@ -960,8 +935,8 @@ fun VirtualGamepadOverlay(
                         baseTopPx = vh - edgePad - ls,
                         widthPx = ls,
                         heightPx = ls,
-                        rawOffsetX = ox,
-                        rawOffsetY = oy,
+                        rawOffsetX = 0f,
+                        rawOffsetY = 0f,
                         mobility = 0.35f
                     )
                 )
@@ -970,7 +945,6 @@ fun VirtualGamepadOverlay(
             if (!dpadSplitMode) {
                 if ("dpad" !in hiddenButtons) {
                     val ds = dpPx(104f * nodeScale("dpad", effectiveScale))
-                    val (ox, oy) = resolveRawNodeOffsetPx("dpad")
                     specs.add(
                         LandscapeLayoutNodeSpec(
                             id = "dpad",
@@ -978,8 +952,8 @@ fun VirtualGamepadOverlay(
                             baseTopPx = vh - edgePad - ds,
                             widthPx = ds,
                             heightPx = ds,
-                            rawOffsetX = ox,
-                            rawOffsetY = oy,
+                            rawOffsetX = 0f,
+                            rawOffsetY = 0f,
                             mobility = 0.75f
                         )
                     )
@@ -995,7 +969,6 @@ fun VirtualGamepadOverlay(
                 ).forEach { (id, pos) ->
                     if (id !in hiddenButtons) {
                         val (w, h) = measuredSizePx(id, 38f, 38f, effectiveScale)
-                        val (ox, oy) = resolveRawNodeOffsetPx(id)
                         specs.add(
                             LandscapeLayoutNodeSpec(
                                 id = id,
@@ -1003,8 +976,8 @@ fun VirtualGamepadOverlay(
                                 baseTopPx = boxTop + dpPx(pos.second),
                                 widthPx = w,
                                 heightPx = h,
-                                rawOffsetX = ox,
-                                rawOffsetY = oy,
+                                rawOffsetX = 0f,
+                                rawOffsetY = 0f,
                                 mobility = 0.85f
                             )
                         )
@@ -1034,7 +1007,6 @@ fun VirtualGamepadOverlay(
             if ("right_stick" !in hiddenButtons) {
                 val rs = dpPx(122f * nodeScale("right_stick", rightStickBaseScale))
                 val rBaseLeft = if (abxyBoxW > 0f) abxyBaseLeft - pairGap - rs else vw - edgePad - rs
-                val (ox, oy) = resolveRawNodeOffsetPx("right_stick")
                 specs.add(
                     LandscapeLayoutNodeSpec(
                         id = "right_stick",
@@ -1042,8 +1014,8 @@ fun VirtualGamepadOverlay(
                         baseTopPx = vh - edgePad - rs,
                         widthPx = rs,
                         heightPx = rs,
-                        rawOffsetX = ox,
-                        rawOffsetY = oy,
+                        rawOffsetX = 0f,
+                        rawOffsetY = 0f,
                         mobility = 0.35f
                     )
                 )
@@ -1058,7 +1030,6 @@ fun VirtualGamepadOverlay(
                 ).forEach { (id, pos) ->
                     if (id !in hiddenButtons) {
                         val (w, h) = measuredSizePx(id, 46f, 46f, effectiveScale)
-                        val (ox, oy) = resolveRawNodeOffsetPx(id)
                         specs.add(
                             LandscapeLayoutNodeSpec(
                                 id = id,
@@ -1066,15 +1037,14 @@ fun VirtualGamepadOverlay(
                                 baseTopPx = abxyBaseTop + dpPx(pos.second),
                                 widthPx = w,
                                 heightPx = h,
-                                rawOffsetX = ox,
-                                rawOffsetY = oy,
+                                rawOffsetX = 0f,
+                                rawOffsetY = 0f,
                                 mobility = 0.90f
                             )
                         )
                     }
                 }
             } else if ("abxy" !in hiddenButtons) {
-                val (ox, oy) = resolveRawNodeOffsetPx("abxy")
                 specs.add(
                     LandscapeLayoutNodeSpec(
                         id = "abxy",
@@ -1082,8 +1052,8 @@ fun VirtualGamepadOverlay(
                         baseTopPx = abxyBaseTop,
                         widthPx = abxyBoxW,
                         heightPx = abxyBoxH,
-                        rawOffsetX = ox,
-                        rawOffsetY = oy,
+                        rawOffsetX = 0f,
+                        rawOffsetY = 0f,
                         mobility = 0.70f
                     )
                 )
@@ -1094,7 +1064,6 @@ fun VirtualGamepadOverlay(
                 val baseW = if (customDef.isRound) 46f else 62f
                 val baseH = if (customDef.isRound) 46f else 36f
                 val (w, h) = measuredSizePx(customDef.id, baseW, baseH, effectiveScale)
-                val (ox, oy) = resolveRawNodeOffsetPx(customDef.id)
                 specs.add(
                     LandscapeLayoutNodeSpec(
                         id = customDef.id,
@@ -1102,19 +1071,81 @@ fun VirtualGamepadOverlay(
                         baseTopPx = (vh - h) * 0.5f,
                         widthPx = w,
                         heightPx = h,
-                        rawOffsetX = ox,
-                        rawOffsetY = oy,
+                        rawOffsetX = 0f,
+                        rawOffsetY = 0f,
                         mobility = 1.0f
                     )
                 )
             }
 
+            specs
+        }
+    }
+
+    val landscapeBaseRectMap: Map<String, LandscapeLayoutNodeSpec> = remember(landscapeBaseSpecs) {
+        landscapeBaseSpecs.associateBy { it.id }
+    }
+
+    fun resolveRawNodeOffsetPx(key: String): Pair<Float, Float> {
+        val rawVal = customOffsets[key] ?: return 0f to 0f
+        val w = rootSizePx.width
+        val h = rootSizePx.height
+        if (rawVal.isAbsolute) {
+            // Trên màn hình dọc, bộ khung cầm tay nửa dưới tự xếp sẵn vị trí không va chạm -> bỏ qua tọa độ màn ngang
+            if (isPortraitViewport && !usingPortraitAutoSeed) return 0f to 0f
+            if (w <= 0 || h <= 0) return 0f to 0f
+            val baseSpec = landscapeBaseRectMap[key] ?: return 0f to 0f
+            val targetCenterX = rawVal.x.coerceIn(0.03f, 0.97f) * w.toFloat()
+            val targetCenterY = rawVal.y.coerceIn(0.03f, 0.97f) * h.toFloat()
+            val baseCenterX = baseSpec.baseLeftPx + baseSpec.widthPx * 0.5f
+            val baseCenterY = baseSpec.baseTopPx + baseSpec.heightPx * 0.5f
+            return (targetCenterX - baseCenterX) to (targetCenterY - baseCenterY)
+        }
+        if (rawVal.isRatio) {
+            // Trên màn hình dọc, bộ khung cầm tay nửa dưới tự xếp sẵn vị trí không va chạm -> bỏ qua offset màn ngang
+            if (isPortraitViewport && !usingPortraitAutoSeed) return 0f to 0f
+            if (w <= 0 || h <= 0) return 0f to 0f
+            val pxX = (rawVal.x * w.toFloat()).coerceIn(-w * 0.85f, w * 0.85f)
+            val pxY = (rawVal.y * h.toFloat()).coerceIn(-h * 0.85f, h * 0.85f)
+            return pxX to pxY
+        }
+        return if (w > 0 && h > 0) {
+            rawVal.x.coerceIn(-w * 0.85f, w * 0.85f) to rawVal.y.coerceIn(-h * 0.85f, h * 0.85f)
+        } else {
+            rawVal.x to rawVal.y
+        }
+    }
+
+    // Bộ tách va chạm tự động thời gian thực trên màn hình ngang cho bố cục tự động (tính đúng scale × ngang × dọc)
+    val landscapeCollisionDeltaPx: Map<String, Pair<Float, Float>> = remember(
+        isPortraitViewport,
+        isEditPositionMode,
+        perGameLayout,
+        rootSizePx,
+        density,
+        effectiveOffsetsRaw,
+        landscapeBaseSpecs
+    ) {
+        if (isPortraitViewport || isEditPositionMode || perGameLayout != null || landscapeBaseSpecs.isEmpty() || rootSizePx.width <= 0 || rootSizePx.height <= 0) {
+            emptyMap()
+        } else {
+            val vw = rootSizePx.width.toFloat()
+            val vh = rootSizePx.height.toFloat()
+            fun dpPx(v: Float): Float = with(density) { v.dp.toPx() }
+            val resolvedSpecs = landscapeBaseSpecs.map { spec ->
+                if (spec.mobility <= 0f) {
+                    spec
+                } else {
+                    val (ox, oy) = resolveRawNodeOffsetPx(spec.id)
+                    spec.copy(rawOffsetX = ox, rawOffsetY = oy)
+                }
+            }
             VirtualGamepadLayoutSolver.resolveLandscapeCollisions(
-                nodes = specs,
+                nodes = resolvedSpecs,
                 viewportW = vw,
                 viewportH = vh,
                 minGapPx = dpPx(6f),
-                marginPx = dpPx(6f)
+                marginPx = dpPx(8f)
             )
         }
     }
@@ -1136,21 +1167,25 @@ fun VirtualGamepadOverlay(
         if (isPortraitViewport && !usingPortraitAutoSeed) {
             val baseX = if (cur != null && !cur.isRatio) cur.x else 0f
             val baseY = if (cur != null && !cur.isRatio) cur.y else 0f
-            customOffsets[key] = ControlOffsetValue(baseX + dxPx, baseY + dyPx, isRatio = false)
+            customOffsets[key] = ControlOffsetValue(baseX + dxPx, baseY + dyPx, isRatio = false, isAbsolute = false)
             return
         }
-        if (cur != null && cur.isRatio && w > 0 && h > 0) {
+        if (cur != null && cur.isAbsolute && w > 0 && h > 0) {
+            val nextX = (cur.x + dxPx / w.toFloat()).coerceIn(0.03f, 0.97f)
+            val nextY = (cur.y + dyPx / h.toFloat()).coerceIn(0.03f, 0.97f)
+            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true, isAbsolute = true)
+        } else if (cur != null && cur.isRatio && w > 0 && h > 0) {
             val nextX = (cur.x + dxPx / w.toFloat()).coerceIn(-0.80f, 0.80f)
             val nextY = (cur.y + dyPx / h.toFloat()).coerceIn(-0.80f, 0.80f)
-            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true)
+            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true, isAbsolute = false)
         } else if (cur == null && activeAutoProfile != null && perGameLayout == null && w > 0 && h > 0) {
             val nextX = (dxPx / w.toFloat()).coerceIn(-0.80f, 0.80f)
             val nextY = (dyPx / h.toFloat()).coerceIn(-0.80f, 0.80f)
-            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true)
+            customOffsets[key] = ControlOffsetValue(nextX, nextY, isRatio = true, isAbsolute = false)
         } else {
             val baseX = cur?.x ?: 0f
             val baseY = cur?.y ?: 0f
-            customOffsets[key] = ControlOffsetValue(baseX + dxPx, baseY + dyPx, isRatio = false)
+            customOffsets[key] = ControlOffsetValue(baseX + dxPx, baseY + dyPx, isRatio = false, isAbsolute = false)
         }
     }
 
@@ -1836,7 +1871,8 @@ fun VirtualGamepadOverlay(
                     }
                 }
 
-                // Hàng 3: Tầng trên — Cần trái L & cụm ABXY tách 2 bên mép
+                // Hàng 3: Tầng trên — Cần trái L (hoặc D-Pad ưu tiên cho Đối kháng) & cụm ABXY tách 2 bên mép
+                val isPortraitFighting = effectiveGenre == DetectedGameGenre.FIGHTING
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1844,11 +1880,15 @@ fun VirtualGamepadOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    renderLeftStick(effectiveScale)
+                    if (isPortraitFighting) {
+                        renderDpad(effectiveScale)
+                    } else {
+                        renderLeftStick(effectiveScale)
+                    }
                     renderAbxy(effectiveScale)
                 }
 
-                // Hàng 4: Tầng dưới — D-Pad & Cần phải R tách thoáng ở phía trong
+                // Hàng 4: Tầng dưới — D-Pad (hoặc Cần L với Đối kháng) & Cần phải R tách thoáng ở phía trong
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1856,7 +1896,11 @@ fun VirtualGamepadOverlay(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    renderDpad(effectiveScale)
+                    if (isPortraitFighting) {
+                        renderLeftStick(effectiveScale)
+                    } else {
+                        renderDpad(effectiveScale)
+                    }
                     renderRightStick(rightStickBaseScale)
                 }
             }
@@ -2299,7 +2343,8 @@ fun VirtualGamepadOverlay(
                             SettingsRepository.updateGamepadLayoutPreset(
                                 preset = preset,
                                 gameKey = normGameKey.ifEmpty { null },
-                                forPortrait = isPortraitViewport
+                                forPortrait = isPortraitViewport,
+                                fingerCount = effectiveFingerCount
                             )
                         },
                         onSelectGenreOverride = { chosenGenre ->
@@ -2307,6 +2352,9 @@ fun VirtualGamepadOverlay(
                             releaseAllVirtualInputs()
                             if (normGameKey.isNotEmpty()) {
                                 SettingsRepository.setPerGameGenreOverride(normGameKey, chosenGenre?.name)
+                                if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout != null) {
+                                    SettingsRepository.useGlobalLayoutForGame(normGameKey)
+                                }
                             }
                         },
                         onSelectFingerCount = { chosenFingers, applyToGameOnly ->
@@ -2318,6 +2366,31 @@ fun VirtualGamepadOverlay(
                                 SettingsRepository.setFingerCountForGenre(effectiveGenre.name, chosenFingers)
                                 if (normGameKey.isNotEmpty() && perGameFingerOverride != null) {
                                     SettingsRepository.setPerGameFingerCount(normGameKey, null)
+                                }
+                            }
+                            when (config.gamepadLayoutMode) {
+                                GamepadLayoutMode.AUTO_BY_GAME -> {
+                                    if (normGameKey.isNotEmpty() && perGameLayout != null) {
+                                        SettingsRepository.useGlobalLayoutForGame(normGameKey)
+                                    }
+                                }
+                                GamepadLayoutMode.GLOBAL -> {
+                                    SettingsRepository.updateGamepadLayoutPreset(
+                                        preset = config.gamepadLayoutPreset,
+                                        gameKey = null,
+                                        forPortrait = isPortraitViewport,
+                                        fingerCount = chosenFingers
+                                    )
+                                }
+                                GamepadLayoutMode.PER_GAME -> {
+                                    if (normGameKey.isNotEmpty()) {
+                                        SettingsRepository.updateGamepadLayoutPreset(
+                                            preset = effectivePreset,
+                                            gameKey = normGameKey,
+                                            forPortrait = isPortraitViewport,
+                                            fingerCount = chosenFingers
+                                        )
+                                    }
                                 }
                             }
                         },

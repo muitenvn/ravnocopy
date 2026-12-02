@@ -133,7 +133,8 @@ internal fun isCustomNodeId(nodeId: String): Boolean = nodeId.startsWith("custom
 data class ControlOffsetValue(
     val x: Float,
     val y: Float,
-    val isRatio: Boolean = false
+    val isRatio: Boolean = false,
+    val isAbsolute: Boolean = false
 ) {
     fun toPixels(containerWidthPx: Int, containerHeightPx: Int): Pair<Float, Float> {
         if (!isRatio) return x to y
@@ -151,21 +152,28 @@ internal fun parseControlOffsetValues(raw: String): Map<String, ControlOffsetVal
             val nodeId = parts[0].trim()
             val payload = parts[1].trim()
             if (nodeId.isNotEmpty() && payload.isNotEmpty()) {
-                val isRatio = payload.startsWith("r") || payload.startsWith("R")
-                val cleanPayload = if (isRatio) payload.substring(1) else payload
+                val isAbsolute = payload.startsWith("p") || payload.startsWith("P")
+                val isRelativeRatio = payload.startsWith("r") || payload.startsWith("R")
+                val cleanPayload = if (isAbsolute || isRelativeRatio) payload.substring(1) else payload
                 val coords = cleanPayload.split(",")
                 if (coords.size == 2) {
                     val x = coords[0].toFloatOrNull()
                     val y = coords[1].toFloatOrNull()
                     if (x != null && y != null && x.isFinite() && y.isFinite()) {
-                        result[nodeId] = if (isRatio) {
-                            ControlOffsetValue(
+                        result[nodeId] = when {
+                            isAbsolute -> ControlOffsetValue(
+                                x = x.coerceIn(0.03f, 0.97f),
+                                y = y.coerceIn(0.03f, 0.97f),
+                                isRatio = true,
+                                isAbsolute = true
+                            )
+                            isRelativeRatio -> ControlOffsetValue(
                                 x = x.coerceIn(-0.80f, 0.80f),
                                 y = y.coerceIn(-0.80f, 0.80f),
-                                isRatio = true
+                                isRatio = true,
+                                isAbsolute = false
                             )
-                        } else {
-                            ControlOffsetValue(x = x, y = y, isRatio = false)
+                            else -> ControlOffsetValue(x = x, y = y, isRatio = false, isAbsolute = false)
                         }
                     }
                 }
@@ -178,16 +186,25 @@ internal fun parseControlOffsetValues(raw: String): Map<String, ControlOffsetVal
 internal fun serializeControlOffsetValues(map: Map<String, ControlOffsetValue>): String {
     return map.entries
         .filter { (_, v) ->
-            if (v.isRatio) abs(v.x) >= 0.002f || abs(v.y) >= 0.002f
-            else v.x.roundToInt() != 0 || v.y.roundToInt() != 0
+            when {
+                v.isAbsolute -> true
+                v.isRatio -> abs(v.x) >= 0.002f || abs(v.y) >= 0.002f
+                else -> v.x.roundToInt() != 0 || v.y.roundToInt() != 0
+            }
         }
         .joinToString(";") { (k, v) ->
-            if (v.isRatio) {
-                val rx = (v.x.coerceIn(-0.80f, 0.80f) * 1000f).roundToInt() / 1000f
-                val ry = (v.y.coerceIn(-0.80f, 0.80f) * 1000f).roundToInt() / 1000f
-                "$k:r$rx,$ry"
-            } else {
-                "$k:${v.x.roundToInt()},${v.y.roundToInt()}"
+            when {
+                v.isAbsolute -> {
+                    val px = (v.x.coerceIn(0.03f, 0.97f) * 1000f).roundToInt() / 1000f
+                    val py = (v.y.coerceIn(0.03f, 0.97f) * 1000f).roundToInt() / 1000f
+                    "$k:p$px,$py"
+                }
+                v.isRatio -> {
+                    val rx = (v.x.coerceIn(-0.80f, 0.80f) * 1000f).roundToInt() / 1000f
+                    val ry = (v.y.coerceIn(-0.80f, 0.80f) * 1000f).roundToInt() / 1000f
+                    "$k:r$rx,$ry"
+                }
+                else -> "$k:${v.x.roundToInt()},${v.y.roundToInt()}"
             }
         }
 }
@@ -197,10 +214,37 @@ internal fun serializeControlRatioOffsets(map: Map<String, Pair<Float, Float>>):
         ControlOffsetValue(
             x = pair.first.coerceIn(-0.80f, 0.80f),
             y = pair.second.coerceIn(-0.80f, 0.80f),
-            isRatio = true
+            isRatio = true,
+            isAbsolute = false
         )
     }
     return serializeControlOffsetValues(converted)
+}
+
+internal fun serializeControlPositionsAndOffsets(
+    absolutePositions: Map<String, Pair<Float, Float>>,
+    relativeOffsets: Map<String, Pair<Float, Float>> = emptyMap()
+): String {
+    val combined = LinkedHashMap<String, ControlOffsetValue>()
+    absolutePositions.forEach { (k, pos) ->
+        combined[k] = ControlOffsetValue(
+            x = pos.first.coerceIn(0.03f, 0.97f),
+            y = pos.second.coerceIn(0.03f, 0.97f),
+            isRatio = true,
+            isAbsolute = true
+        )
+    }
+    relativeOffsets.forEach { (k, delta) ->
+        if (!combined.containsKey(k)) {
+            combined[k] = ControlOffsetValue(
+                x = delta.first.coerceIn(-0.80f, 0.80f),
+                y = delta.second.coerceIn(-0.80f, 0.80f),
+                isRatio = true,
+                isAbsolute = false
+            )
+        }
+    }
+    return serializeControlOffsetValues(combined)
 }
 
 internal fun parseControlOffsets(raw: String): Map<String, Pair<Float, Float>> {
