@@ -180,7 +180,7 @@ object SmartGamepadLayoutCatalog {
     )
 
     private val MAJOR_OVERLAP_CHECK_NODES = setOf(
-        "btn_lt", "btn_rt", "left_stick", "right_stick", "dpad", "abxy", "custom_1", "custom_2"
+        "btn_lt", "btn_rt", "left_stick", "right_stick", "dpad", "abxy", "custom_1", "custom_2", "custom_3", "custom_4"
     )
 
     // Mỏ neo tương đối chuẩn (0..1) của từng nút trên màn hình ngang
@@ -212,8 +212,12 @@ object SmartGamepadLayoutCatalog {
         "custom_4" to (0.50f to 0.50f)
     )
 
-    // Kích thước gốc (dp) từng nút để kiểm tra va chạm hình học thực tế (scale × widthScale × heightScale)
-    private val NODE_BASE_SIZES_DP: Map<String, Pair<Float, Float>> = mapOf(
+    // Nguồn duy nhất cho kích thước gốc (dp) của nút tùy chỉnh & mọi nút để kiểm tra va chạm đồng nhất giữa runtime/catalog/test
+    internal const val CUSTOM_PILL_BASE_WIDTH_DP = 62f
+    internal const val CUSTOM_PILL_BASE_HEIGHT_DP = 36f
+    internal const val CUSTOM_ROUND_BASE_SIZE_DP = 46f
+
+    internal val NODE_BASE_SIZES_DP: Map<String, Pair<Float, Float>> = mapOf(
         "btn_lt" to (68f to 44f),
         "btn_rt" to (68f to 44f),
         "btn_lb" to (60f to 40f),
@@ -235,10 +239,10 @@ object SmartGamepadLayoutCatalog {
         "btn_a" to (46f to 46f),
         "btn_x" to (46f to 46f),
         "btn_b" to (46f to 46f),
-        "custom_1" to (56f to 40f),
-        "custom_2" to (56f to 40f),
-        "custom_3" to (56f to 40f),
-        "custom_4" to (56f to 40f)
+        "custom_1" to (CUSTOM_PILL_BASE_WIDTH_DP to CUSTOM_PILL_BASE_HEIGHT_DP),
+        "custom_2" to (CUSTOM_PILL_BASE_WIDTH_DP to CUSTOM_PILL_BASE_HEIGHT_DP),
+        "custom_3" to (CUSTOM_PILL_BASE_WIDTH_DP to CUSTOM_PILL_BASE_HEIGHT_DP),
+        "custom_4" to (CUSTOM_PILL_BASE_WIDTH_DP to CUSTOM_PILL_BASE_HEIGHT_DP)
     )
 
     private val SPLIT_ABXY_NODE_IDS = setOf("btn_a", "btn_b", "btn_x", "btn_y")
@@ -540,7 +544,15 @@ object SmartGamepadLayoutCatalog {
                     }
                 }
                 if (targets.isNotEmpty() && seenCombos.add(targets.toSet())) {
-                    val customId = "custom_${customButtons.size + 1}"
+                    val requestedId = cObj.optString("id", "").trim()
+                    val customId = if (requestedId in CUSTOM_NODE_IDS && customButtons.none { it.id == requestedId }) {
+                        requestedId
+                    } else {
+                        (1..MAX_CUSTOM_BUTTONS)
+                            .map { "custom_$it" }
+                            .firstOrNull { cid -> customButtons.none { it.id == cid } }
+                            ?: "custom_${customButtons.size + 1}"
+                    }
                     customButtons.add(
                         CustomGamepadButtonDef(
                             id = customId,

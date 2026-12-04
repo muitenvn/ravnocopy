@@ -22,23 +22,26 @@ class GamepadGenreFingerProfilesTest {
         "btn_a", "btn_b", "btn_x", "btn_y"
     )
 
-    private val baseSizesDp: Map<String, Pair<Float, Float>> = mapOf(
-        "btn_lt" to (68f to 44f),
-        "btn_rt" to (68f to 44f),
-        "btn_lb" to (60f to 40f),
-        "btn_rb" to (60f to 40f),
-        "btn_l3" to (48f to 38f),
-        "btn_r3" to (48f to 38f),
-        "left_stick" to (122f to 122f),
-        "right_stick" to (122f to 122f),
-        "dpad" to (104f to 104f),
-        "btn_a" to (46f to 46f),
-        "btn_b" to (46f to 46f),
-        "btn_x" to (46f to 46f),
-        "btn_y" to (46f to 46f),
-        "custom_1" to (62f to 36f),
-        "custom_2" to (62f to 36f)
-    )
+    private fun baseSizeFor(nodeId: String, profile: ResolvedAutoGamepadProfile): Pair<Float, Float> {
+        val customDef = profile.customButtons.firstOrNull { it.id == nodeId }
+        if (customDef != null) {
+            return if (customDef.isRound) {
+                SmartGamepadLayoutCatalog.CUSTOM_ROUND_BASE_SIZE_DP to SmartGamepadLayoutCatalog.CUSTOM_ROUND_BASE_SIZE_DP
+            } else {
+                SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_WIDTH_DP to SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_HEIGHT_DP
+            }
+        }
+        return SmartGamepadLayoutCatalog.NODE_BASE_SIZES_DP[nodeId] ?: (46f to 46f)
+    }
+
+    @Test
+    fun customButtonBaseSizeMatchesSingleSourceOfTruth() {
+        val expectedPill = SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_WIDTH_DP to
+            SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_HEIGHT_DP
+        for (id in listOf("custom_1", "custom_2", "custom_3", "custom_4")) {
+            assertEquals("Unified base size for $id", expectedPill, SmartGamepadLayoutCatalog.NODE_BASE_SIZES_DP[id])
+        }
+    }
 
     @Test
     fun legacyFiveFingerPreferenceMigratesCleanlyToFour() {
@@ -80,7 +83,7 @@ class GamepadGenreFingerProfilesTest {
     }
 
     @Test
-    fun all39GenreFingerProfilesHaveCompletePositionsAndZeroCollisions() {
+    fun all39GenreFingerProfilesHaveCompletePositionsZeroCollisionsAndClearSightline() {
         val viewports = listOf(
             860f to 390f, // 20:9 phone landscape
             720f to 405f  // 16:9 phone landscape
@@ -92,6 +95,9 @@ class GamepadGenreFingerProfilesTest {
             for (fingers in GamepadFingerCount.entries) {
                 val profile = GamepadGenreFingerProfiles.buildProfile(genre, fingers)
                 assertTrue("$genre/$fingers must split ABXY", profile.abxySplit)
+                assertFalse("$genre/$fingers must keep unified D-Pad", profile.dpadSplit)
+                assertTrue("$genre/$fingers must not hide any default Xbox button", profile.hiddenButtons.isEmpty())
+                assertTrue("$genre/$fingers must leave portraitOffsets empty", profile.portraitOffsets.isEmpty())
                 for (nodeId in coreNodeIds) {
                     assertTrue(
                         "$genre/$fingers missing absolute position for $nodeId",
@@ -100,6 +106,7 @@ class GamepadGenreFingerProfilesTest {
                 }
 
                 val seed = profile.toPerGameSeed(forPortrait = false)
+                assertFalse("$genre/$fingers auto seed must have userEdited=false", seed.userEdited)
                 val parsed = parseControlOffsetValues(seed.offsets)
                 for (nodeId in coreNodeIds) {
                     val v = parsed[nodeId]
@@ -123,7 +130,7 @@ class GamepadGenreFingerProfilesTest {
                     val activeIds = coreNodeIds + profile.customButtons.map { it.id }
                     for (nodeId in activeIds) {
                         val pos = profile.absolutePositions[nodeId] ?: continue
-                        val (bw, bh) = baseSizesDp[nodeId] ?: (46f to 46f)
+                        val (bw, bh) = baseSizeFor(nodeId, profile)
                         val s = profile.scales[nodeId] ?: 1.0f
                         val beh = profile.behaviors[nodeId]
                         val w = bw * cappedControlMultiplier(s, beh?.widthScale ?: 1.0f)
@@ -142,6 +149,59 @@ class GamepadGenreFingerProfilesTest {
                         )
                     }
 
+                    // 1) Pre-solver check: raw profile coordinates must already stay in-bounds,
+                    //    non-overlapping, and out of central sightline [0.35..0.65] x [0.16..0.58]
+                    val sightLeft = 0.35f * vw
+                    val sightRight = 0.65f * vw
+                    val sightTop = 0.16f * vh
+                    val sightBottom = 0.58f * vh
+
+                    fun verifyRects(
+                        stage: String,
+                        rects: List<Triple<String, Pair<Float, Float>, Pair<Float, Float>>>
+                    ) {
+                        for ((id, lt, wh) in rects) {
+                            if (id == "__system_bar_guard") continue
+                            val left = lt.first
+                            val top = lt.second
+                            val right = left + wh.first
+                            val bottom = top + wh.second
+                            assertTrue("$stage $genre/$fingers $id clipped left on ${vw}x${vh}: $left", left >= 7.0f)
+                            assertTrue("$stage $genre/$fingers $id clipped top on ${vw}x${vh}: $top", top >= 7.0f)
+                            assertTrue("$stage $genre/$fingers $id clipped right on ${vw}x${vh}: $right", right <= vw - 7.0f)
+                            assertTrue("$stage $genre/$fingers $id clipped bottom on ${vw}x${vh}: $bottom", bottom <= vh - 7.0f)
+
+                            val sightOverlapX = minOf(right, sightRight) - maxOf(left, sightLeft)
+                            val sightOverlapY = minOf(bottom, sightBottom) - maxOf(top, sightTop)
+                            assertFalse(
+                                "$stage $genre/$fingers $id intrudes into center sightline on ${vw}x${vh} " +
+                                    "(ox=$sightOverlapX, oy=$sightOverlapY)",
+                                sightOverlapX > 2.0f && sightOverlapY > 2.0f
+                            )
+                        }
+                        for (i in rects.indices) {
+                            for (j in i + 1 until rects.size) {
+                                val (idA, ltA, whA) = rects[i]
+                                val (idB, ltB, whB) = rects[j]
+                                val cxA = ltA.first + whA.first * 0.5f
+                                val cyA = ltA.second + whA.second * 0.5f
+                                val cxB = ltB.first + whB.first * 0.5f
+                                val cyB = ltB.second + whB.second * 0.5f
+                                val overlapX = (whA.first + whB.first) * 0.5f - abs(cxA - cxB)
+                                val overlapY = (whA.second + whB.second) * 0.5f - abs(cyA - cyB)
+                                assertFalse(
+                                    "$stage $genre/$fingers overlap between $idA and $idB on ${vw}x${vh} (ox=$overlapX, oy=$overlapY)",
+                                    overlapX > 2.0f && overlapY > 2.0f
+                                )
+                            }
+                        }
+                    }
+
+                    val preSolverRects = specs.map { sp ->
+                        Triple(sp.id, sp.baseLeftPx to sp.baseTopPx, sp.widthPx to sp.heightPx)
+                    }
+                    verifyRects("pre-solver", preSolverRects)
+
                     val deltas = VirtualGamepadLayoutSolver.resolveLandscapeCollisions(
                         nodes = specs,
                         viewportW = vw,
@@ -150,39 +210,99 @@ class GamepadGenreFingerProfilesTest {
                         marginPx = 8f
                     )
 
-                    // Verify resulting rects stay in-bounds and do not overlap
+                    // 2) Post-solver check: resolved rects remain in-bounds, non-overlapping, and sightline-clear
                     val finalRects = specs.map { sp ->
                         val (dx, dy) = deltas[sp.id] ?: (0f to 0f)
                         val l = sp.baseLeftPx + sp.rawOffsetX + dx
                         val t = sp.baseTopPx + sp.rawOffsetY + dy
                         Triple(sp.id, l to t, sp.widthPx to sp.heightPx)
                     }
-                    for ((id, lt, wh) in finalRects) {
-                        if (id == "__system_bar_guard") continue
-                        assertTrue("$genre/$fingers $id clipped left on ${vw}x${vh}: ${lt.first}", lt.first >= 7.0f)
-                        assertTrue("$genre/$fingers $id clipped top on ${vw}x${vh}: ${lt.second}", lt.second >= 7.0f)
-                        assertTrue("$genre/$fingers $id clipped right on ${vw}x${vh}", lt.first + wh.first <= vw - 7.0f)
-                        assertTrue("$genre/$fingers $id clipped bottom on ${vw}x${vh}", lt.second + wh.second <= vh - 7.0f)
-                    }
-                    for (i in finalRects.indices) {
-                        for (j in i + 1 until finalRects.size) {
-                            val (idA, ltA, whA) = finalRects[i]
-                            val (idB, ltB, whB) = finalRects[j]
-                            val cxA = ltA.first + whA.first * 0.5f
-                            val cyA = ltA.second + whA.second * 0.5f
-                            val cxB = ltB.first + whB.first * 0.5f
-                            val cyB = ltB.second + whB.second * 0.5f
-                            val overlapX = (whA.first + whB.first) * 0.5f - abs(cxA - cxB)
-                            val overlapY = (whA.second + whB.second) * 0.5f - abs(cyA - cyB)
-                            assertFalse(
-                                "$genre/$fingers overlap between $idA and $idB on ${vw}x${vh} (ox=$overlapX, oy=$overlapY)",
-                                overlapX > 2.0f && overlapY > 2.0f
-                            )
-                        }
-                    }
+                    verifyRects("post-solver", finalRects)
                 }
             }
         }
+    }
+
+    @Test
+    fun fightingUsesCustom3AndCustom4WithoutCustom1Or2() {
+        for (fingers in GamepadFingerCount.entries) {
+            val profile = GamepadGenreFingerProfiles.buildProfile(DetectedGameGenre.FIGHTING, fingers)
+            val ids = profile.customButtons.map { it.id }
+            assertEquals("Fighting/$fingers must expose custom_3 and custom_4", listOf("custom_3", "custom_4"), ids)
+            assertFalse("Fighting/$fingers must not use custom_1", ids.contains("custom_1"))
+            assertFalse("Fighting/$fingers must not use custom_2", ids.contains("custom_2"))
+
+            val c3 = profile.customButtons.first { it.id == "custom_3" }
+            val c4 = profile.customButtons.first { it.id == "custom_4" }
+            assertEquals(setOf(2, 0), c3.targetButtons)
+            assertEquals("A+X", c3.resolvedBadge())
+            assertEquals(setOf(3, 1), c4.targetButtons)
+            assertEquals("B+Y", c4.resolvedBadge())
+
+            assertTrue(
+                "Fighting/$fingers D-Pad must be outer-left of Left Stick",
+                profile.absolutePositions["dpad"]!!.first < profile.absolutePositions["left_stick"]!!.first
+            )
+        }
+    }
+
+    @Test
+    fun sportsEnablesRtToggleAcrossAllFingerCounts() {
+        for (fingers in GamepadFingerCount.entries) {
+            val profile = GamepadGenreFingerProfiles.buildProfile(DetectedGameGenre.SPORTS, fingers)
+            assertTrue("Sports/$fingers must include btn_rt in toggleButtons", "btn_rt" in profile.toggleButtons)
+            val resolvedBehaviors = profile.buildBehaviorsMap()
+            assertEquals(
+                "Sports/$fingers btn_rt must use TOGGLE_HOLD",
+                GamepadButtonPressMode.TOGGLE_HOLD,
+                resolvedBehaviors["btn_rt"]?.pressMode
+            )
+        }
+    }
+
+    @Test
+    fun racingAndSimulationUseAnalogVerticalTriggers() {
+        for (fingers in GamepadFingerCount.entries) {
+            val racing = GamepadGenreFingerProfiles.buildProfile(DetectedGameGenre.RACING, fingers)
+            assertEquals(true, racing.analogSwipeTriggers)
+            val rBeh = racing.buildBehaviorsMap()
+            assertEquals(true, rBeh["btn_lt"]?.analogSwipe)
+            assertEquals(true, rBeh["btn_rt"]?.analogSwipe)
+            assertTrue("Racing/$fingers LT must be tall pedal", (rBeh["btn_lt"]?.heightScale ?: 1f) >= 1.42f)
+            assertTrue("Racing/$fingers RT must be tall pedal", (rBeh["btn_rt"]?.heightScale ?: 1f) >= 1.48f)
+
+            val sim = GamepadGenreFingerProfiles.buildProfile(DetectedGameGenre.SIMULATION, fingers)
+            assertEquals(true, sim.analogSwipeTriggers)
+            val sBeh = sim.buildBehaviorsMap()
+            assertEquals(true, sBeh["btn_lt"]?.analogSwipe)
+            assertEquals(true, sBeh["btn_rt"]?.analogSwipe)
+            assertTrue("Simulation/$fingers LT must be narrow vertical bar", (sBeh["btn_lt"]?.widthScale ?: 1f) < 1.0f)
+            assertTrue("Simulation/$fingers LT must be tall vertical bar", (sBeh["btn_lt"]?.heightScale ?: 1f) >= 1.50f)
+            assertTrue("Simulation/$fingers RT must be narrow vertical bar", (sBeh["btn_rt"]?.widthScale ?: 1f) < 1.0f)
+            assertTrue("Simulation/$fingers RT must be tall vertical bar", (sBeh["btn_rt"]?.heightScale ?: 1f) >= 1.50f)
+            assertTrue("Simulation/$fingers LT sits at left edge", sim.absolutePositions["btn_lt"]!!.first <= 0.10f)
+            assertTrue("Simulation/$fingers RT sits at right edge", sim.absolutePositions["btn_rt"]!!.first >= 0.90f)
+        }
+    }
+
+    @Test
+    fun userManualEditsOverrideAutoProfileAndPortraitStaysUntouched() {
+        val autoProfile = GamepadGenreFingerProfiles.buildProfile(DetectedGameGenre.FPS, GamepadFingerCount.FOUR)
+        val landscapeSeed = autoProfile.toPerGameSeed(forPortrait = false)
+        assertFalse("Auto landscape seed must not claim userEdited", landscapeSeed.userEdited)
+
+        // Portrait seed keeps portraitOffsets empty (portrait uses its own handheld lower-half frame)
+        assertTrue(autoProfile.portraitOffsets.isEmpty())
+
+        // A user-edited layout must never be overwritten as an untouched auto-seed
+        val userEditedLayout = landscapeSeed.copy(
+            offsets = "btn_rt:p0.880,0.220",
+            userEdited = true
+        )
+        assertFalse(
+            "User-edited layout must override auto-seed",
+            SmartGamepadLayoutCatalog.isUntouchedV1AutoSeed(userEditedLayout)
+        )
     }
 
     @Test

@@ -1565,8 +1565,16 @@ internal fun CustomVirtualGamepadButton(
     onStateChange: (Boolean) -> Unit
 ) {
     val shape = if (isRound) RoundedCornerShape(percent = 50) else RoundedCornerShape(12.dp)
-    val baseW = if (isRound) 46.dp else 62.dp
-    val baseH = if (isRound) 46.dp else 36.dp
+    val baseW = if (isRound) {
+        com.example.data.SmartGamepadLayoutCatalog.CUSTOM_ROUND_BASE_SIZE_DP.dp
+    } else {
+        com.example.data.SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_WIDTH_DP.dp
+    }
+    val baseH = if (isRound) {
+        com.example.data.SmartGamepadLayoutCatalog.CUSTOM_ROUND_BASE_SIZE_DP.dp
+    } else {
+        com.example.data.SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_HEIGHT_DP.dp
+    }
     val widthDp = cappedControlDimDp(baseW, scale, widthScale)
     val heightDp = cappedControlDimDp(baseH, scale, heightScale)
 

@@ -1064,8 +1064,16 @@ fun VirtualGamepadOverlay(
 
             // Nút phím tắt tùy chỉnh (neo giữa màn hình)
             customButtonsList.forEach { customDef ->
-                val baseW = if (customDef.isRound) 46f else 62f
-                val baseH = if (customDef.isRound) 46f else 36f
+                val baseW = if (customDef.isRound) {
+                    SmartGamepadLayoutCatalog.CUSTOM_ROUND_BASE_SIZE_DP
+                } else {
+                    SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_WIDTH_DP
+                }
+                val baseH = if (customDef.isRound) {
+                    SmartGamepadLayoutCatalog.CUSTOM_ROUND_BASE_SIZE_DP
+                } else {
+                    SmartGamepadLayoutCatalog.CUSTOM_PILL_BASE_HEIGHT_DP
+                }
                 val (w, h) = measuredSizePx(customDef.id, baseW, baseH, effectiveScale)
                 specs.add(
                     LandscapeLayoutNodeSpec(
@@ -1814,7 +1822,7 @@ fun VirtualGamepadOverlay(
                     renderSystemBar(portraitSystemScale)
                 }
 
-                // Hàng phụ: Nút phím tắt thêm (nếu có — ví dụ bố cục 3/5 ngón hoặc nút người dùng tự tạo)
+                // Hàng phụ: Nút phím tắt thêm (nếu có — ví dụ bố cục 2/3/4 ngón hoặc nút người dùng tự tạo)
                 if (customButtonsList.isNotEmpty()) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),

@@ -13,8 +13,8 @@ Builds and updates `docs/gamepad-layouts.json` consumed by Ravno's
 
 Every output profile passes strict safety validation (schemaVersion 2) before being written:
   - Scales clamped to [0.50, 1.80]; opacities clamped to [0.25, 1.00]
-  - Ratio offsets clamped to [-0.42, 0.42] inside screen bounds [0.04, 0.96] with major overlap checks
-  - Essential system buttons (`btn_menu`, `btn_view`, `btn_xbox`) are NEVER hidden
+  - Ratio offsets clamped to [-0.80, 0.80] inside screen bounds [0.04, 0.96] with major overlap checks
+  - Default Xbox buttons are NEVER hidden in auto baselines; system buttons (`btn_menu`, `btn_view`, `btn_xbox`) are strictly protected
   - Only valid Ravno node IDs, max 4 custom buttons, max 25 configured nodes, and total JSON <= 1.5MB
   - Existing valid entries are preserved and v1 genre_auto entries auto-upgrade to v2
 """
@@ -106,7 +106,8 @@ TOGGLE_ELIGIBLE_NODES = {
 }
 
 MAJOR_OVERLAP_CHECK_NODES = {
-    "btn_lt", "btn_rt", "left_stick", "right_stick", "dpad", "abxy", "custom_1", "custom_2",
+    "btn_lt", "btn_rt", "left_stick", "right_stick", "dpad", "abxy",
+    "custom_1", "custom_2", "custom_3", "custom_4",
 }
 
 DEFAULT_NODE_ANCHORS: dict[str, tuple[float, float]] = {
@@ -138,7 +139,21 @@ DEFAULT_NODE_ANCHORS: dict[str, tuple[float, float]] = {
 }
 
 VALID_PRESETS = {"STANDARD", "FPS_PRO", "RACING", "FIGHTING", "SPORTS", "COMPACT"}
-VALID_GENRES = {"FPS", "RACING", "FIGHTING", "SPORTS", "RPG_STRATEGY", "STANDARD"}
+VALID_GENRES = {
+    "FPS",
+    "ACTION_ADVENTURE",
+    "NARRATIVE",
+    "RACING",
+    "FIGHTING",
+    "SPORTS",
+    "RPG",
+    "STRATEGY",
+    "SIMULATION",
+    "PLATFORMER",
+    "SURVIVAL",
+    "HORROR_STEALTH",
+    "STANDARD",
+}
 VALID_SOURCES = {"community_better_xcloud", "ai_github", "genre_auto"}
 VALID_PRESS_MODES = {"NORMAL", "TOGGLE_HOLD", "TURBO"}
 
@@ -182,38 +197,94 @@ TAK_ACTION_TO_NODE_ID = {
     "dpadright": "dpad_right",
 }
 
+NARRATIVE_KEYWORDS = (
+    "tell me why", "life is strange", "as dusk falls", "walking dead", "firewatch",
+    "road 96", "pentiment", "citizen sleeper", "still wakes the deep", "hellblade",
+    "telltale", "wolf among us", "detroit", "heavy rain", "beyond two souls",
+    "what remains", "edith finch", "oxenfree", "coffee talk", "kentucky route",
+    "return to grace", "open roads", "harold halibut", "dordogne", "venba",
+    "a short hike", "unpacking", "gris", "soma",
+)
 RACING_KEYWORDS = (
     "forza", "need for speed", "nfs", "dirt", "f1 ", "f1-", "f1_", "grid",
-    "wreckfest", "burnout", "asphalt", "hot wheels", "motogp", "snowrunner",
-    "mudrunner", "the crew", "rally", "drift", "racing", "motorsport", "nascar",
-    "assetto", "carx",
+    "wreckfest", "burnout", "asphalt", "hot wheels", "motogp", "the crew",
+    "rally", "drift", "racing", "motorsport", "nascar", "gran turismo",
+    "assetto", "carx", "wrc", "art of rally",
 )
 FIGHTING_KEYWORDS = (
     "mortal kombat", "street fighter", "tekken", "injustice", "killer instinct",
     "guilty gear", "fighterz", "soulcalibur", "king of fighters", "brawlhalla",
-    "fighting", "ufc", "wwe", "boxing",
+    "fighting", "boxing", "ufc", "wwe", "gang beasts", "party animals",
+    "multiversus", "sifu",
 )
 SPORTS_KEYWORDS = (
     "fifa", "ea sports fc", "fc 24", "fc 25", "fc 26", "nba 2k", "madden",
     "nhl ", "mlb ", "pga tour", "rocket league", "efootball", "football",
-    "soccer", "tennis", "golf", "descenders", "riders republic", "skate", "steep",
+    "soccer", "tennis", "golf", "descenders", "riders republic", "skate",
+    "steep", "rematch", "topspin",
+)
+HORROR_STEALTH_KEYWORDS = (
+    "resident evil", "dead space", "outlast", "amnesia", "hitman", "splinter cell",
+    "metal gear", "alan wake", "silent hill", "alien isolation", "plague tale",
+    "evil within", "phasmophobia", "dead by daylight", "texas chain saw",
+    "little nightmares", "scorn", "signalis", "bramble", "layers of fear",
+    "aragami", "thief", "dishonored",
+)
+PLATFORMER_KEYWORDS = (
+    "hollow knight", "ori and", "ori ", "celeste", "dead cells", "cuphead",
+    "crash bandicoot", "spyro", "limbo", "inside", "rayman", "sonic",
+    "psychonauts", "super meat boy", "super lucky", "banjo", "shovel knight",
+    "blasphemous", "nine sols", "prince of persia the lost crown", "neon white",
+    "hi-fi rush", "hi fi rush", "it takes two", "split fiction", "unravel",
+    "human fall flat", "fall guys", "minecraft dungeons", "lego ",
+)
+SURVIVAL_KEYWORDS = (
+    "minecraft", "palworld", "ark:", "ark ", "sea of thieves", "grounded",
+    "valheim", "subnautica", "no man's sky", "no mans sky", "state of decay",
+    "dayz", "rust", "7 days", "terraria", "don't starve", "dont starve",
+    "core keeper", "raft", "conan exiles", "stranded deep", "green hell",
+    "the long dark", "medieval dynasty", "astroneer", "deep rock",
+)
+STRATEGY_KEYWORDS = (
+    "age of empires", "age of mythology", "halo wars", "civilization", "stellaris",
+    "frostpunk", "crusader kings", "manor lords", "xcom", "balatro", "slay the spire",
+    "monster train", "football manager", "gears tactics", "wargroove",
+    "into the breach", "wildfrost", "inscryption", "wartales", "total war",
+    "company of heroes", "command & conquer", "dungeon of the endless", "darkest dungeon",
+)
+SIMULATION_KEYWORDS = (
+    "flight simulator", "farming simulator", "cities: skylines", "cities skylines",
+    "powerwash", "house flipper", "two point", "the sims", "snowrunner", "mudrunner",
+    "expeditions", "lawn mowing", "car mechanic", "train sim", "bus simulator",
+    "stardew", "coral island", "my time at", "slime rancher", "goat simulator",
+    "jurassic world evolution", "planet coaster", "planet zoo", "f1 manager",
 )
 FPS_KEYWORDS = (
     "fortnite", "halo", "call of duty", "warzone", "black ops", "modern warfare",
     "battlefield", "doom", "apex", "overwatch", "rainbow six", "sniper",
     "far cry", "gears", "destiny", "titanfall", "wolfenstein", "borderlands",
     "pubg", "crysis", "metro", "stalker", "payday", "insurgency", "hell let loose",
-    "quake", "atomic heart", "deathloop", "prey", "dishonored", "high on life",
-    "robocop", "the finals", "shooter",
+    "valorant", "counter strike", "shooter", "quake", "atomic heart", "deathloop",
+    "prey", "high on life", "robocop", "the finals", "remnant", "back 4 blood",
+    "left 4 dead", "world war z", "zombie army", "ready or not", "star wars battlefront",
 )
-RPG_STRATEGY_KEYWORDS = (
-    "starfield", "skyrim", "oblivion", "persona", "diablo", "octopath",
-    "age of empires", "civilization", "cities: skylines", "stellaris",
-    "football manager", "baldur", "sea of stars", "final fantasy", "metaphor",
-    "expedition 33", "slay the spire", "vampire survivors", "balatro", "stardew",
+RPG_KEYWORDS = (
+    "starfield", "skyrim", "oblivion", "morrowind", "persona", "diablo", "octopath",
+    "baldur", "sea of stars", "final fantasy", "metaphor", "expedition 33",
     "dragon age", "mass effect", "witcher", "fallout", "pillars of eternity",
-    "wasteland", "xcom", "frostpunk", "crusader kings", "manor lords",
-    "chained echoes", "pentiment", "citizen sleeper", "monster train",
+    "wasteland", "chained echoes", "avowed", "outer worlds", "cyberpunk",
+    "elden ring", "dark souls", "lies of p", "lords of the fallen", "monster hunter",
+    "ni no kuni", "tales of", "yakuza like a dragon", "kingdom come", "dragons dogma",
+    "hogwarts legacy", "mount & blade", "fable",
+)
+ACTION_ADVENTURE_KEYWORDS = (
+    "grand theft auto", "gta", "red dead", "assassin", "tomb raider", "batman",
+    "watch dogs", "control", "star wars jedi", "jedi", "indiana jones", "yakuza",
+    "like a dragon", "mafia", "saints row", "just cause", "sleeping dogs", "hades",
+    "devil may cry", "ninja gaiden", "sekiro", "shadow of war", "shadow of mordor",
+    "quantum break", "sunset overdrive", "immortals fenyx", "south of midnight",
+    "atlas fallen", "evil west", "gotham knights", "guardians of the galaxy",
+    "marvel", "vampire survivors",
 )
 
 
@@ -235,248 +306,589 @@ def slugify_hyphen(raw: str | None) -> str:
     return cleaned[:64]
 
 
+def normalize_genre_code(raw: str | None) -> str:
+    code = str(raw or "STANDARD").strip().upper()
+    if code in VALID_GENRES:
+        return code
+    return {
+        "SHOOTER": "FPS",
+        "ACTION": "ACTION_ADVENTURE",
+        "ADVENTURE": "ACTION_ADVENTURE",
+        "OPEN_WORLD": "ACTION_ADVENTURE",
+        "STORY": "NARRATIVE",
+        "INTERACTIVE": "NARRATIVE",
+        "DRIVING": "RACING",
+        "RPG_STRATEGY": "RPG",
+        "ROLE_PLAYING": "RPG",
+        "CARD": "STRATEGY",
+        "TACTICS": "STRATEGY",
+        "SIM": "SIMULATION",
+        "COMPACT": "SIMULATION",
+        "PLATFORM": "PLATFORMER",
+        "2D": "PLATFORMER",
+        "INDIE": "PLATFORMER",
+        "FAMILY": "PLATFORMER",
+        "SANDBOX": "SURVIVAL",
+        "CRAFTING": "SURVIVAL",
+        "HORROR": "HORROR_STEALTH",
+        "STEALTH": "HORROR_STEALTH",
+    }.get(code, "STANDARD")
+
+
 def preset_for_genre(genre: str) -> str:
+    g = normalize_genre_code(genre)
     return {
         "FPS": "FPS_PRO",
         "RACING": "RACING",
         "FIGHTING": "FIGHTING",
         "SPORTS": "SPORTS",
-        "RPG_STRATEGY": "COMPACT",
+        "RPG": "COMPACT",
+        "STRATEGY": "COMPACT",
+        "NARRATIVE": "COMPACT",
+        "SIMULATION": "COMPACT",
+        "ACTION_ADVENTURE": "STANDARD",
+        "PLATFORMER": "STANDARD",
+        "SURVIVAL": "STANDARD",
+        "HORROR_STEALTH": "STANDARD",
         "STANDARD": "STANDARD",
-    }.get(genre, "STANDARD")
+    }.get(g, "STANDARD")
+
+
+def _positions_to_offsets(positions: dict[str, tuple[float, float]]) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for node_id, (tx, ty) in positions.items():
+        anchor = DEFAULT_NODE_ANCHORS.get(node_id)
+        if anchor is None:
+            continue
+        dx = round(tx - anchor[0], 3)
+        dy = round(ty - anchor[1], 3)
+        if abs(dx) >= 0.004 or abs(dy) >= 0.004:
+            out[node_id] = [dx, dy]
+    return out
 
 
 def default_profile_for_genre(genre: str) -> dict[str, Any]:
-    """Returns ergonomic v2 TAK/mobile layout baseline for each genre (mirrors SmartGamepadLayoutCatalog.kt)."""
-    if genre == "FPS":
+    """Returns verified 13-genre v2 layout baseline matching docs/gamepad-research.md & GamepadGenreFingerProfiles.kt."""
+    g = normalize_genre_code(genre)
+    if g == "FPS":
+        # Default 4-finger claw FPS baseline (CODM / PUBG / Apex / Halo)
         return {
-            "offsets": {
-                "btn_lt": [0.01, 0.15],
-                "btn_rt": [-0.01, 0.15],
-                "btn_lb": [0.03, 0.06],
-                "btn_rb": [-0.04, 0.06],
-                "right_stick": [-0.02, -0.05],
-                "dpad": [-0.02, 0.04],
-                "btn_a": [0.03, -0.05],
-                "btn_b": [-0.02, -0.10],
-                "btn_x": [0.06, -0.26],
-                "btn_y": [-0.08, -0.22],
-                "custom_1": [0.22, 0.02],
-            },
-            "portraitOffsets": {
-                "btn_lt": [0.01, 0.10],
-                "btn_rt": [-0.01, 0.10],
-                "right_stick": [-0.03, -0.04],
-                "btn_a": [0.02, -0.03],
-                "btn_b": [-0.02, -0.08],
-                "btn_x": [0.04, -0.16],
-                "btn_y": [-0.06, -0.14],
-                "custom_1": [0.20, 0.06],
-            },
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.12, 0.75),
+                "dpad": (0.28, 0.84),
+                "right_stick": (0.70, 0.77),
+                "btn_b": (0.92, 0.86),
+                "btn_a": (0.92, 0.67),
+                "btn_x": (0.82, 0.52),
+                "btn_y": (0.93, 0.48),
+                "btn_lt": (0.09, 0.16),
+                "btn_lb": (0.23, 0.16),
+                "btn_l3": (0.25, 0.35),
+                "btn_rt": (0.91, 0.16),
+                "btn_rb": (0.77, 0.16),
+                "btn_r3": (0.75, 0.35),
+            }),
             "scales": {
-                "btn_lt": 1.28,
-                "btn_rt": 1.34,
-                "right_stick": 1.18,
-                "left_stick": 1.12,
-                "dpad": 0.78,
-                "btn_a": 1.10,
-                "btn_b": 1.04,
-                "btn_x": 1.00,
-                "btn_y": 0.94,
-                "btn_lb": 0.94,
-                "btn_rb": 0.94,
-                "btn_r3": 1.08,
-                "custom_1": 0.96,
+                "left_stick": 1.02, "right_stick": 1.08, "dpad": 0.74,
+                "btn_lt": 1.04, "btn_rt": 1.06, "btn_lb": 0.94, "btn_rb": 0.94,
+                "btn_l3": 0.90, "btn_r3": 0.92,
+                "btn_a": 1.02, "btn_b": 1.02, "btn_x": 0.94, "btn_y": 0.90,
             },
-            "opacities": {"dpad": 0.62, "btn_view": 0.72, "btn_menu": 0.72},
-            "hiddenButtons": ["btn_l3"],
+            "opacities": {"dpad": 0.55},
             "abxySplit": True,
             "behaviors": {
-                "btn_lt": {"widthScale": 1.18, "heightScale": 1.16},
-                "btn_rt": {"widthScale": 1.20, "heightScale": 1.20},
+                "btn_lt": {"widthScale": 1.22, "heightScale": 1.12},
+                "btn_rt": {"widthScale": 1.26, "heightScale": 1.16},
+                "btn_lb": {"widthScale": 1.08, "heightScale": 0.88},
+                "btn_rb": {"widthScale": 1.08, "heightScale": 0.88},
+                "btn_l3": {"widthScale": 1.04, "heightScale": 0.86},
+                "btn_r3": {"widthScale": 1.06, "heightScale": 0.88},
+                "btn_a": {"widthScale": 1.14, "heightScale": 0.92},
+                "btn_b": {"widthScale": 1.16, "heightScale": 0.92},
+                "btn_x": {"widthScale": 1.04, "heightScale": 0.90},
+                "btn_y": {"widthScale": 0.98, "heightScale": 0.88},
             },
-            "customButtons": [{"isRound": False, "buttons": [6, 7]}],
         }
-    if genre == "RACING":
+    if g == "RACING":
+        # Default 2-finger racing dashboard with tall analog pedals (LT left, RT bottom-right)
         return {
-            "offsets": {
-                "btn_lt": [0.01, 0.34],
-                "btn_lb": [-0.09, 0.00],
-                "dpad": [-0.07, -0.60],
-                "btn_rt": [0.00, 0.69],
-                "btn_rb": [0.09, 0.00],
-                "btn_a": [-0.12, -0.06],
-                "btn_b": [-0.14, -0.14],
-                "btn_x": [0.03, -0.32],
-                "btn_y": [0.04, -0.36],
-                "right_stick": [-0.02, -0.58],
-            },
-            "portraitOffsets": {
-                "btn_lt": [0.01, 0.24],
-                "btn_rt": [0.00, 0.56],
-                "btn_a": [-0.14, -0.04],
-                "btn_b": [-0.16, -0.11],
-                "btn_x": [0.02, -0.22],
-                "btn_y": [0.02, -0.24],
-                "dpad": [-0.06, -0.38],
-                "right_stick": [-0.03, -0.38],
-            },
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.13, 0.73),
+                "dpad": (0.30, 0.84),
+                "right_stick": (0.56, 0.85),
+                "btn_lt": (0.08, 0.39),
+                "btn_lb": (0.20, 0.37),
+                "btn_l3": (0.29, 0.51),
+                "btn_rt": (0.93, 0.72),
+                "btn_rb": (0.92, 0.41),
+                "btn_r3": (0.70, 0.49),
+                "btn_a": (0.79, 0.85),
+                "btn_b": (0.80, 0.64),
+                "btn_x": (0.69, 0.72),
+                "btn_y": (0.80, 0.45),
+            }),
             "scales": {
-                "btn_lt": 1.28,
-                "btn_rt": 1.38,
-                "left_stick": 1.22,
-                "right_stick": 0.66,
-                "btn_a": 1.16,
-                "btn_b": 1.10,
-                "btn_x": 0.98,
-                "btn_y": 0.90,
-                "dpad": 0.72,
-                "btn_lb": 0.84,
-                "btn_rb": 0.84,
+                "left_stick": 1.10, "right_stick": 0.68, "dpad": 0.72,
+                "btn_lt": 1.02, "btn_rt": 1.04, "btn_lb": 0.90, "btn_rb": 0.90,
+                "btn_l3": 0.76, "btn_r3": 0.76,
+                "btn_a": 1.04, "btn_b": 1.00, "btn_x": 0.96, "btn_y": 0.90,
             },
-            "opacities": {
-                "right_stick": 0.55,
-                "dpad": 0.55,
-                "btn_lb": 0.68,
-                "btn_rb": 0.68,
-                "btn_y": 0.78,
-            },
-            "hiddenButtons": ["btn_l3", "btn_r3"],
+            "opacities": {"right_stick": 0.42, "dpad": 0.50, "btn_l3": 0.46, "btn_r3": 0.46},
             "abxySplit": True,
-            "behaviors": {
-                "btn_lt": {"analogSwipe": True, "widthScale": 1.12, "heightScale": 1.38},
-                "btn_rt": {"analogSwipe": True, "widthScale": 1.15, "heightScale": 1.48},
-            },
             "analogSwipeTriggers": True,
+            "behaviors": {
+                "btn_lt": {"analogSwipe": True, "widthScale": 1.04, "heightScale": 1.48},
+                "btn_rt": {"analogSwipe": True, "widthScale": 1.08, "heightScale": 1.54},
+                "btn_lb": {"widthScale": 1.04, "heightScale": 0.84},
+                "btn_rb": {"widthScale": 1.04, "heightScale": 0.84},
+                "btn_l3": {"widthScale": 0.94, "heightScale": 0.80},
+                "btn_r3": {"widthScale": 0.94, "heightScale": 0.80},
+                "btn_a": {"widthScale": 1.22, "heightScale": 0.92},
+                "btn_b": {"widthScale": 1.16, "heightScale": 0.90},
+                "btn_x": {"widthScale": 1.08, "heightScale": 0.88},
+                "btn_y": {"widthScale": 0.98, "heightScale": 0.86},
+            },
         }
-    if genre == "FIGHTING":
+    if g == "FIGHTING":
+        # Default 2-finger arcade 6-button grid + outer-left D-Pad + custom_3 (X+A) & custom_4 (Y+B)
         return {
-            "offsets": {
-                "dpad": [-0.14, -0.04],
-                "left_stick": [0.02, -0.50],
-                "btn_x": [-0.11, -0.14],
-                "btn_y": [-0.07, -0.02],
-                "btn_rb": [0.09, 0.55],
-                "btn_a": [-0.17, -0.06],
-                "btn_b": [-0.13, 0.06],
-                "btn_rt": [0.00, 0.75],
-                "custom_1": [0.37, -0.06],
-            },
-            "portraitOffsets": {
-                "dpad": [-0.12, -0.02],
-                "left_stick": [0.02, -0.34],
-                "btn_x": [-0.12, -0.10],
-                "btn_y": [-0.06, -0.02],
-                "btn_rb": [0.08, 0.44],
-                "btn_a": [-0.16, -0.04],
-                "btn_b": [-0.12, 0.04],
-                "btn_rt": [0.00, 0.62],
-                "custom_1": [0.32, -0.02],
-            },
+            "offsets": _positions_to_offsets({
+                "dpad": (0.12, 0.74),
+                "left_stick": (0.29, 0.83),
+                "right_stick": (0.57, 0.85),
+                "btn_lt": (0.08, 0.40),
+                "btn_lb": (0.20, 0.40),
+                "btn_l3": (0.29, 0.52),
+                "btn_r3": (0.70, 0.32),
+                "btn_x": (0.73, 0.64),
+                "btn_y": (0.83, 0.64),
+                "btn_rb": (0.93, 0.64),
+                "btn_a": (0.73, 0.84),
+                "btn_b": (0.83, 0.84),
+                "btn_rt": (0.93, 0.84),
+                "custom_3": (0.76, 0.45),
+                "custom_4": (0.90, 0.45),
+            }),
             "scales": {
-                "dpad": 1.34,
-                "btn_x": 1.16,
-                "btn_y": 1.16,
-                "btn_a": 1.16,
-                "btn_b": 1.16,
-                "btn_rb": 1.14,
-                "btn_rt": 1.14,
-                "left_stick": 0.68,
-                "btn_lt": 0.86,
-                "btn_lb": 0.86,
-                "custom_1": 1.00,
+                "dpad": 1.16, "left_stick": 0.70, "right_stick": 0.64,
+                "btn_x": 1.02, "btn_y": 1.02, "btn_a": 1.02, "btn_b": 1.02,
+                "btn_rb": 0.96, "btn_rt": 0.96, "btn_lt": 0.90, "btn_lb": 0.90,
+                "btn_l3": 0.74, "btn_r3": 0.74, "custom_3": 0.92, "custom_4": 0.92,
             },
-            "opacities": {"left_stick": 0.52, "btn_lt": 0.68, "btn_lb": 0.68},
-            "hiddenButtons": ["btn_l3", "btn_r3", "right_stick"],
+            "opacities": {"left_stick": 0.45, "right_stick": 0.40, "btn_l3": 0.44, "btn_r3": 0.44},
             "abxySplit": True,
             "behaviors": {
-                "btn_rb": {"widthScale": 0.92, "heightScale": 1.15},
-                "btn_rt": {"widthScale": 0.92, "heightScale": 1.15},
+                "btn_x": {"widthScale": 1.10, "heightScale": 0.94},
+                "btn_y": {"widthScale": 1.10, "heightScale": 0.94},
+                "btn_a": {"widthScale": 1.10, "heightScale": 0.94},
+                "btn_b": {"widthScale": 1.10, "heightScale": 0.94},
+                "btn_rb": {"widthScale": 0.98, "heightScale": 1.02},
+                "btn_rt": {"widthScale": 0.96, "heightScale": 1.00},
+                "btn_lt": {"widthScale": 0.98, "heightScale": 0.86},
+                "btn_lb": {"widthScale": 0.98, "heightScale": 0.86},
+                "btn_l3": {"widthScale": 0.92, "heightScale": 0.78},
+                "btn_r3": {"widthScale": 0.92, "heightScale": 0.78},
+                "custom_3": {"widthScale": 1.04, "heightScale": 0.86},
+                "custom_4": {"widthScale": 1.04, "heightScale": 0.86},
             },
-            "customButtons": [{"isRound": False, "buttons": [2, 3]}],
+            "customButtons": [
+                {"id": "custom_3", "isRound": False, "buttons": [0, 2]},
+                {"id": "custom_4", "isRound": False, "buttons": [1, 3]},
+            ],
         }
-    if genre == "SPORTS":
+    if g == "SPORTS":
+        # Default 2-finger sports fan + RT Sprint TOGGLE_HOLD across all finger counts
         return {
-            "offsets": {
-                "btn_lt": [0.01, 0.20],
-                "btn_lb": [-0.09, 0.00],
-                "dpad": [-0.07, -0.60],
-                "btn_rt": [0.00, 0.69],
-                "btn_rb": [0.09, 0.00],
-                "btn_a": [-0.11, -0.04],
-                "btn_b": [-0.14, -0.14],
-                "btn_x": [0.05, -0.32],
-                "btn_y": [0.04, -0.38],
-                "right_stick": [-0.06, -0.14],
-            },
-            "portraitOffsets": {
-                "btn_lt": [0.01, 0.14],
-                "btn_rt": [0.00, 0.56],
-                "btn_a": [-0.13, -0.03],
-                "btn_b": [-0.15, -0.10],
-                "btn_x": [0.04, -0.20],
-                "btn_y": [0.03, -0.24],
-                "dpad": [-0.06, -0.38],
-                "right_stick": [-0.05, -0.10],
-            },
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.12, 0.74),
+                "dpad": (0.28, 0.84),
+                "right_stick": (0.63, 0.82),
+                "btn_lt": (0.08, 0.40),
+                "btn_lb": (0.21, 0.40),
+                "btn_l3": (0.29, 0.53),
+                "btn_rt": (0.92, 0.41),
+                "btn_rb": (0.79, 0.35),
+                "btn_r3": (0.70, 0.50),
+                "btn_a": (0.87, 0.85),
+                "btn_b": (0.94, 0.64),
+                "btn_x": (0.77, 0.72),
+                "btn_y": (0.82, 0.52),
+            }),
             "scales": {
-                "left_stick": 1.18,
-                "btn_rt": 1.28,
-                "btn_lt": 1.12,
-                "btn_a": 1.16,
-                "btn_b": 1.16,
-                "btn_x": 1.04,
-                "btn_y": 1.00,
-                "btn_rb": 0.94,
-                "btn_lb": 0.94,
-                "dpad": 0.74,
-                "right_stick": 0.82,
+                "left_stick": 1.06, "right_stick": 0.82, "dpad": 0.74,
+                "btn_rt": 1.04, "btn_lt": 0.98, "btn_lb": 0.94, "btn_rb": 0.94,
+                "btn_a": 1.06, "btn_b": 1.04, "btn_x": 0.98, "btn_y": 0.98,
+                "btn_l3": 0.78, "btn_r3": 0.78,
             },
-            "opacities": {"dpad": 0.56, "right_stick": 0.72},
-            "hiddenButtons": ["btn_l3", "btn_r3"],
+            "opacities": {"dpad": 0.52, "btn_l3": 0.48, "btn_r3": 0.48, "right_stick": 0.78},
+            "abxySplit": True,
+            "toggleButtons": ["btn_rt"],
+            "behaviors": {
+                "btn_rt": {"pressMode": "TOGGLE_HOLD", "widthScale": 1.20, "heightScale": 0.92},
+                "btn_lt": {"widthScale": 1.14, "heightScale": 0.92},
+                "btn_lb": {"widthScale": 1.08, "heightScale": 0.88},
+                "btn_rb": {"widthScale": 1.08, "heightScale": 0.88},
+                "btn_l3": {"widthScale": 0.96, "heightScale": 0.80},
+                "btn_r3": {"widthScale": 0.96, "heightScale": 0.80},
+                "btn_a": {"widthScale": 1.20, "heightScale": 0.94},
+                "btn_b": {"widthScale": 1.16, "heightScale": 0.94},
+                "btn_x": {"widthScale": 1.06, "heightScale": 0.92},
+                "btn_y": {"widthScale": 1.04, "heightScale": 0.90},
+            },
+        }
+    if g == "ACTION_ADVENTURE":
+        # Default 3-finger (left index LT/LB claw, right thumb action fan)
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.12, 0.75),
+                "dpad": (0.28, 0.82),
+                "right_stick": (0.68, 0.78),
+                "btn_lt": (0.09, 0.16),
+                "btn_lb": (0.23, 0.16),
+                "btn_l3": (0.26, 0.50),
+                "btn_rt": (0.91, 0.32),
+                "btn_rb": (0.78, 0.31),
+                "btn_r3": (0.70, 0.49),
+                "btn_a": (0.86, 0.86),
+                "btn_b": (0.94, 0.68),
+                "btn_x": (0.81, 0.62),
+                "btn_y": (0.91, 0.48),
+            }),
+            "scales": {
+                "left_stick": 1.04, "right_stick": 1.00, "dpad": 0.84,
+                "btn_lt": 1.00, "btn_rt": 1.04, "btn_lb": 0.98, "btn_rb": 1.02,
+                "btn_l3": 0.86, "btn_r3": 0.90,
+                "btn_a": 1.02, "btn_b": 1.04, "btn_x": 1.00, "btn_y": 0.96,
+            },
+            "opacities": {"dpad": 0.70, "btn_l3": 0.75, "btn_r3": 0.85},
             "abxySplit": True,
             "behaviors": {
-                "btn_rt": {"widthScale": 1.08, "heightScale": 1.32},
-                "btn_lt": {"widthScale": 1.10},
+                "btn_lt": {"widthScale": 1.20, "heightScale": 1.12},
+                "btn_rt": {"widthScale": 1.18, "heightScale": 0.92},
+                "btn_lb": {"widthScale": 1.06, "heightScale": 0.90},
+                "btn_rb": {"widthScale": 1.12, "heightScale": 0.94},
+                "btn_l3": {"widthScale": 1.04, "heightScale": 0.84},
+                "btn_r3": {"widthScale": 1.06, "heightScale": 0.86},
+                "btn_a": {"widthScale": 1.14, "heightScale": 0.94},
+                "btn_b": {"widthScale": 1.18, "heightScale": 0.94},
+                "btn_x": {"widthScale": 1.08, "heightScale": 0.92},
+                "btn_y": {"widthScale": 1.02, "heightScale": 0.90},
             },
         }
-    if genre == "RPG_STRATEGY":
+    if g == "PLATFORMER":
+        # Default 2-finger platformer (X+A thumb-slide pair + lowered RT/RB)
         return {
-            "offsets": {
-                "left_stick": [-0.03, 0.05],
-                "abxy": [0.03, 0.05],
-                "right_stick": [0.03, 0.04],
-                "dpad": [-0.03, 0.04],
-                "btn_view": [-0.03, 0.02],
-                "btn_menu": [0.03, 0.02],
-            },
-            "portraitOffsets": {
-                "left_stick": [-0.02, 0.03],
-                "abxy": [0.02, 0.03],
-                "btn_view": [-0.02, 0.02],
-                "btn_menu": [0.02, 0.02],
-            },
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.11, 0.74),
+                "dpad": (0.28, 0.77),
+                "right_stick": (0.61, 0.84),
+                "btn_lt": (0.08, 0.40),
+                "btn_lb": (0.20, 0.40),
+                "btn_l3": (0.29, 0.52),
+                "btn_rt": (0.92, 0.42),
+                "btn_rb": (0.79, 0.40),
+                "btn_r3": (0.70, 0.52),
+                "btn_x": (0.77, 0.80),
+                "btn_a": (0.89, 0.85),
+                "btn_y": (0.80, 0.58),
+                "btn_b": (0.93, 0.63),
+            }),
             "scales": {
-                "left_stick": 0.86,
-                "right_stick": 0.82,
-                "abxy": 0.88,
-                "dpad": 0.92,
-                "btn_lt": 0.84,
-                "btn_rt": 0.84,
-                "btn_lb": 0.88,
-                "btn_rb": 0.88,
-                "btn_view": 1.04,
-                "btn_menu": 1.04,
+                "left_stick": 0.96, "dpad": 1.06, "right_stick": 0.68,
+                "btn_rt": 1.02, "btn_rb": 0.98, "btn_lt": 0.94, "btn_lb": 0.94,
+                "btn_l3": 0.76, "btn_r3": 0.76,
+                "btn_a": 1.06, "btn_x": 1.04, "btn_b": 0.96, "btn_y": 0.94,
+            },
+            "opacities": {"right_stick": 0.44, "btn_l3": 0.48, "btn_r3": 0.48},
+            "abxySplit": True,
+            "behaviors": {
+                "btn_a": {"widthScale": 1.22, "heightScale": 0.96},
+                "btn_x": {"widthScale": 1.18, "heightScale": 0.94},
+                "btn_b": {"widthScale": 1.06, "heightScale": 0.90},
+                "btn_y": {"widthScale": 1.02, "heightScale": 0.88},
+                "btn_rt": {"widthScale": 1.18, "heightScale": 0.92},
+                "btn_rb": {"widthScale": 1.10, "heightScale": 0.90},
+                "btn_lt": {"widthScale": 1.14, "heightScale": 0.88},
+                "btn_lb": {"widthScale": 1.02, "heightScale": 0.86},
+            },
+        }
+    if g == "RPG":
+        # Default 2-finger RPG (clear D-Pad, wide LB/RB tabs, open skill fan)
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.11, 0.77),
+                "dpad": (0.27, 0.78),
+                "right_stick": (0.67, 0.81),
+                "btn_lt": (0.08, 0.40),
+                "btn_lb": (0.21, 0.40),
+                "btn_l3": (0.29, 0.53),
+                "btn_rt": (0.92, 0.33),
+                "btn_rb": (0.79, 0.33),
+                "btn_r3": (0.70, 0.49),
+                "btn_a": (0.89, 0.86),
+                "btn_x": (0.80, 0.70),
+                "btn_y": (0.84, 0.51),
+                "btn_b": (0.94, 0.65),
+            }),
+            "scales": {
+                "left_stick": 0.96, "right_stick": 0.94, "dpad": 0.96,
+                "btn_lb": 1.00, "btn_rb": 1.00, "btn_lt": 0.98, "btn_rt": 0.98,
+                "btn_l3": 0.84, "btn_r3": 0.84,
+                "btn_a": 1.04, "btn_b": 1.00, "btn_x": 0.98, "btn_y": 0.96,
+            },
+            "opacities": {"dpad": 0.92, "btn_l3": 0.60, "btn_r3": 0.60},
+            "abxySplit": True,
+            "behaviors": {
+                "btn_lt": {"widthScale": 1.14, "heightScale": 0.92},
+                "btn_rt": {"widthScale": 1.14, "heightScale": 0.92},
+                "btn_lb": {"widthScale": 1.16, "heightScale": 0.88},
+                "btn_rb": {"widthScale": 1.16, "heightScale": 0.88},
+                "btn_l3": {"widthScale": 1.02, "heightScale": 0.82},
+                "btn_r3": {"widthScale": 1.02, "heightScale": 0.82},
+                "btn_a": {"widthScale": 1.16, "heightScale": 0.94},
+                "btn_b": {"widthScale": 1.14, "heightScale": 0.92},
+                "btn_x": {"widthScale": 1.08, "heightScale": 0.92},
+                "btn_y": {"widthScale": 1.04, "heightScale": 0.90},
+            },
+        }
+    if g == "NARRATIVE":
+        # Default 2-finger cinematic narrative (clear lower-center subtitle corridor, dimmed secondary controls)
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.09, 0.78),
+                "dpad": (0.24, 0.85),
+                "right_stick": (0.72, 0.84),
+                "btn_lt": (0.08, 0.40),
+                "btn_lb": (0.21, 0.40),
+                "btn_l3": (0.29, 0.53),
+                "btn_rt": (0.92, 0.33),
+                "btn_rb": (0.79, 0.33),
+                "btn_r3": (0.70, 0.49),
+                "btn_y": (0.90, 0.49),
+                "btn_x": (0.84, 0.67),
+                "btn_b": (0.95, 0.67),
+                "btn_a": (0.90, 0.86),
+            }),
+            "scales": {
+                "left_stick": 0.88, "right_stick": 0.80, "dpad": 0.74,
+                "btn_lt": 0.90, "btn_rt": 0.90, "btn_lb": 0.88, "btn_rb": 0.88,
+                "btn_l3": 0.76, "btn_r3": 0.76,
+                "btn_a": 1.02, "btn_b": 0.98, "btn_x": 0.96, "btn_y": 0.96,
             },
             "opacities": {
-                "btn_lt": 0.68,
-                "btn_rt": 0.68,
-                "right_stick": 0.70,
-                "dpad": 0.74,
+                "dpad": 0.45, "btn_l3": 0.40, "btn_r3": 0.40,
+                "btn_lb": 0.58, "btn_rb": 0.58, "btn_lt": 0.68, "btn_rt": 0.68,
+                "left_stick": 0.72, "right_stick": 0.72,
             },
-            "hiddenButtons": ["btn_l3", "btn_r3"],
+            "abxySplit": True,
+            "behaviors": {
+                "btn_lt": {"widthScale": 1.14, "heightScale": 0.82},
+                "btn_rt": {"widthScale": 1.14, "heightScale": 0.82},
+                "btn_lb": {"widthScale": 0.98, "heightScale": 0.80},
+                "btn_rb": {"widthScale": 0.98, "heightScale": 0.80},
+                "btn_l3": {"widthScale": 0.94, "heightScale": 0.76},
+                "btn_r3": {"widthScale": 0.94, "heightScale": 0.76},
+                "btn_a": {"widthScale": 1.18, "heightScale": 0.88},
+                "btn_b": {"widthScale": 1.12, "heightScale": 0.88},
+                "btn_x": {"widthScale": 1.04, "heightScale": 0.88},
+                "btn_y": {"widthScale": 1.02, "heightScale": 0.86},
+            },
         }
-    return {}
+    if g == "STRATEGY":
+        # Default 2-finger strategy/card (tucked outer corners preserving board/hand + wide LB/RB)
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.09, 0.80),
+                "dpad": (0.25, 0.84),
+                "right_stick": (0.71, 0.84),
+                "btn_lt": (0.08, 0.40),
+                "btn_lb": (0.21, 0.40),
+                "btn_l3": (0.29, 0.53),
+                "btn_rt": (0.92, 0.33),
+                "btn_rb": (0.79, 0.33),
+                "btn_r3": (0.70, 0.49),
+                "btn_x": (0.84, 0.68),
+                "btn_y": (0.94, 0.68),
+                "btn_a": (0.84, 0.87),
+                "btn_b": (0.94, 0.87),
+            }),
+            "scales": {
+                "left_stick": 0.88, "right_stick": 0.84, "dpad": 0.90,
+                "btn_lb": 1.02, "btn_rb": 1.02, "btn_lt": 0.92, "btn_rt": 0.92,
+                "btn_l3": 0.80, "btn_r3": 0.80,
+                "btn_a": 1.00, "btn_b": 0.96, "btn_x": 0.94, "btn_y": 0.94,
+            },
+            "opacities": {"btn_l3": 0.48, "btn_r3": 0.48, "btn_lt": 0.62, "btn_rt": 0.62},
+            "abxySplit": True,
+            "behaviors": {
+                "btn_lb": {"widthScale": 1.18, "heightScale": 0.86},
+                "btn_rb": {"widthScale": 1.18, "heightScale": 0.86},
+                "btn_lt": {"widthScale": 1.14, "heightScale": 0.84},
+                "btn_rt": {"widthScale": 1.14, "heightScale": 0.84},
+                "btn_l3": {"widthScale": 0.96, "heightScale": 0.78},
+                "btn_r3": {"widthScale": 0.96, "heightScale": 0.78},
+                "btn_a": {"widthScale": 1.14, "heightScale": 0.88},
+                "btn_b": {"widthScale": 1.12, "heightScale": 0.88},
+                "btn_x": {"widthScale": 1.04, "heightScale": 0.86},
+                "btn_y": {"widthScale": 1.04, "heightScale": 0.86},
+            },
+        }
+    if g == "SIMULATION":
+        # Default 2-finger simulation: narrow vertical edge bars LT/RT (0.86x1.58) with analogSwipe
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.13, 0.79),
+                "dpad": (0.28, 0.83),
+                "right_stick": (0.69, 0.81),
+                "btn_lt": (0.06, 0.43),
+                "btn_lb": (0.19, 0.40),
+                "btn_l3": (0.29, 0.52),
+                "btn_rt": (0.94, 0.39),
+                "btn_rb": (0.81, 0.38),
+                "btn_r3": (0.71, 0.51),
+                "btn_x": (0.83, 0.66),
+                "btn_y": (0.93, 0.66),
+                "btn_a": (0.83, 0.86),
+                "btn_b": (0.93, 0.86),
+            }),
+            "scales": {
+                "left_stick": 0.92, "right_stick": 0.92, "dpad": 0.88,
+                "btn_lt": 0.98, "btn_rt": 0.98, "btn_lb": 0.98, "btn_rb": 0.98,
+                "btn_l3": 0.90, "btn_r3": 0.90,
+                "btn_a": 0.96, "btn_b": 0.96, "btn_x": 0.94, "btn_y": 0.94,
+            },
+            "opacities": {
+                "dpad": 0.76, "btn_lt": 0.82, "btn_rt": 0.82,
+                "btn_lb": 0.82, "btn_rb": 0.82, "btn_l3": 0.76, "btn_r3": 0.76,
+            },
+            "abxySplit": True,
+            "analogSwipeTriggers": True,
+            "behaviors": {
+                "btn_lt": {"analogSwipe": True, "widthScale": 0.86, "heightScale": 1.58},
+                "btn_rt": {"analogSwipe": True, "widthScale": 0.86, "heightScale": 1.58},
+                "btn_lb": {"widthScale": 1.14, "heightScale": 0.86},
+                "btn_rb": {"widthScale": 1.14, "heightScale": 0.86},
+                "btn_l3": {"widthScale": 1.06, "heightScale": 0.84},
+                "btn_r3": {"widthScale": 1.06, "heightScale": 0.84},
+                "btn_a": {"widthScale": 1.10, "heightScale": 0.90},
+                "btn_b": {"widthScale": 1.08, "heightScale": 0.90},
+                "btn_x": {"widthScale": 1.04, "heightScale": 0.88},
+                "btn_y": {"widthScale": 1.04, "heightScale": 0.88},
+            },
+        }
+    if g == "SURVIVAL":
+        # Default 3-finger survival/crafting (wide hotbar LB/RB + separated B/X/Y)
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.11, 0.76),
+                "dpad": (0.27, 0.83),
+                "right_stick": (0.68, 0.78),
+                "btn_lt": (0.09, 0.16),
+                "btn_lb": (0.23, 0.16),
+                "btn_l3": (0.26, 0.50),
+                "btn_rt": (0.91, 0.32),
+                "btn_rb": (0.78, 0.31),
+                "btn_r3": (0.70, 0.49),
+                "btn_a": (0.91, 0.85),
+                "btn_b": (0.82, 0.64),
+                "btn_x": (0.93, 0.64),
+                "btn_y": (0.88, 0.46),
+            }),
+            "scales": {
+                "left_stick": 1.02, "right_stick": 1.02, "dpad": 0.84,
+                "btn_lb": 1.02, "btn_rb": 1.02, "btn_lt": 1.02, "btn_rt": 1.04,
+                "btn_l3": 0.84, "btn_r3": 0.84,
+                "btn_a": 1.02, "btn_b": 0.96, "btn_x": 1.02, "btn_y": 0.96,
+            },
+            "opacities": {"dpad": 0.68, "btn_l3": 0.64, "btn_r3": 0.64},
+            "abxySplit": True,
+            "behaviors": {
+                "btn_lb": {"widthScale": 1.18, "heightScale": 0.90},
+                "btn_rb": {"widthScale": 1.18, "heightScale": 0.90},
+                "btn_lt": {"widthScale": 1.20, "heightScale": 1.12},
+                "btn_rt": {"widthScale": 1.18, "heightScale": 0.92},
+                "btn_a": {"widthScale": 1.16, "heightScale": 0.94},
+                "btn_x": {"widthScale": 1.14, "heightScale": 0.92},
+                "btn_b": {"widthScale": 1.06, "heightScale": 0.90},
+                "btn_y": {"widthScale": 1.06, "heightScale": 0.90},
+            },
+        }
+    if g == "HORROR_STEALTH":
+        # Default 3-finger horror/stealth (dimmed HUD for dark scenes + crisp LT/RT/B/A)
+        return {
+            "offsets": _positions_to_offsets({
+                "left_stick": (0.11, 0.76),
+                "dpad": (0.27, 0.84),
+                "right_stick": (0.69, 0.78),
+                "btn_lt": (0.09, 0.16),
+                "btn_lb": (0.23, 0.16),
+                "btn_l3": (0.26, 0.50),
+                "btn_rt": (0.91, 0.32),
+                "btn_rb": (0.78, 0.31),
+                "btn_r3": (0.70, 0.49),
+                "btn_a": (0.88, 0.86),
+                "btn_b": (0.94, 0.67),
+                "btn_x": (0.82, 0.55),
+                "btn_y": (0.93, 0.48),
+            }),
+            "scales": {
+                "left_stick": 1.00, "right_stick": 1.04, "dpad": 0.82,
+                "btn_lt": 1.04, "btn_rt": 1.06, "btn_lb": 0.94, "btn_rb": 0.94,
+                "btn_l3": 0.84, "btn_r3": 0.86,
+                "btn_a": 0.98, "btn_b": 1.02, "btn_x": 0.96, "btn_y": 0.92,
+            },
+            "opacities": {
+                "dpad": 0.55, "btn_l3": 0.55, "btn_r3": 0.55,
+                "btn_lb": 0.68, "btn_rb": 0.68, "btn_view": 0.58, "btn_menu": 0.58,
+            },
+            "abxySplit": True,
+            "behaviors": {
+                "btn_lt": {"widthScale": 1.20, "heightScale": 1.12},
+                "btn_rt": {"widthScale": 1.22, "heightScale": 0.92},
+                "btn_lb": {"widthScale": 1.06, "heightScale": 0.88},
+                "btn_rb": {"widthScale": 1.06, "heightScale": 0.88},
+                "btn_a": {"widthScale": 1.12, "heightScale": 0.92},
+                "btn_b": {"widthScale": 1.18, "heightScale": 0.92},
+                "btn_x": {"widthScale": 1.08, "heightScale": 0.90},
+                "btn_y": {"widthScale": 0.98, "heightScale": 0.88},
+            },
+        }
+    # STANDARD (default 2-finger balanced Xbox diamond)
+    return {
+        "offsets": _positions_to_offsets({
+            "left_stick": (0.11, 0.76),
+            "dpad": (0.27, 0.82),
+            "right_stick": (0.68, 0.80),
+            "btn_lt": (0.08, 0.40),
+            "btn_lb": (0.21, 0.40),
+            "btn_l3": (0.29, 0.53),
+            "btn_rt": (0.92, 0.33),
+            "btn_rb": (0.79, 0.33),
+            "btn_r3": (0.70, 0.49),
+            "btn_y": (0.89, 0.56),
+            "btn_x": (0.82, 0.71),
+            "btn_b": (0.95, 0.71),
+            "btn_a": (0.89, 0.86),
+        }),
+        "scales": {
+            "left_stick": 1.00, "right_stick": 0.96, "dpad": 0.92,
+            "btn_lt": 1.00, "btn_rt": 1.00, "btn_lb": 0.96, "btn_rb": 0.96,
+            "btn_l3": 0.86, "btn_r3": 0.86,
+        },
+        "abxySplit": True,
+        "behaviors": {
+            "btn_lt": {"widthScale": 1.14, "heightScale": 0.92},
+            "btn_rt": {"widthScale": 1.14, "heightScale": 0.92},
+            "btn_lb": {"widthScale": 1.04, "heightScale": 0.90},
+            "btn_rb": {"widthScale": 1.04, "heightScale": 0.90},
+            "btn_l3": {"widthScale": 1.02, "heightScale": 0.84},
+            "btn_r3": {"widthScale": 1.02, "heightScale": 0.84},
+            "btn_a": {"widthScale": 1.10, "heightScale": 0.96},
+            "btn_b": {"widthScale": 1.08, "heightScale": 0.96},
+            "btn_x": {"widthScale": 1.04, "heightScale": 0.96},
+            "btn_y": {"widthScale": 1.04, "heightScale": 0.96},
+        },
+    }
 
 
 def default_scales_for_genre(genre: str) -> dict[str, float]:
@@ -485,24 +897,42 @@ def default_scales_for_genre(genre: str) -> dict[str, float]:
 
 def detect_genre(title: str, categories: list[str] | None = None, sigl_genres: set[str] | None = None) -> str:
     combined = f"{title} {' '.join(categories or [])}".lower()
+    if any(kw in combined for kw in NARRATIVE_KEYWORDS):
+        return "NARRATIVE"
     if any(kw in combined for kw in RACING_KEYWORDS):
         return "RACING"
     if any(kw in combined for kw in FIGHTING_KEYWORDS):
         return "FIGHTING"
     if any(kw in combined for kw in SPORTS_KEYWORDS):
         return "SPORTS"
+    if any(kw in combined for kw in HORROR_STEALTH_KEYWORDS):
+        return "HORROR_STEALTH"
+    if any(kw in combined for kw in PLATFORMER_KEYWORDS):
+        return "PLATFORMER"
+    if any(kw in combined for kw in SURVIVAL_KEYWORDS):
+        return "SURVIVAL"
+    if any(kw in combined for kw in STRATEGY_KEYWORDS):
+        return "STRATEGY"
+    if any(kw in combined for kw in SIMULATION_KEYWORDS):
+        return "SIMULATION"
     if any(kw in combined for kw in FPS_KEYWORDS):
         return "FPS"
-    if any(kw in combined for kw in RPG_STRATEGY_KEYWORDS):
-        return "RPG_STRATEGY"
+    if any(kw in combined for kw in RPG_KEYWORDS):
+        return "RPG"
+    if any(kw in combined for kw in ACTION_ADVENTURE_KEYWORDS):
+        return "ACTION_ADVENTURE"
 
     sg = sigl_genres or set()
     if "FIGHTING" in sg:
         return "FIGHTING"
     if "SHOOTER" in sg:
         return "FPS"
-    if "STRATEGY" in sg or "RPG" in sg or "SIMULATION" in sg:
-        return "RPG_STRATEGY"
+    if "STRATEGY" in sg:
+        return "STRATEGY"
+    if "SIMULATION" in sg:
+        return "SIMULATION"
+    if "RPG" in sg:
+        return "RPG"
     return "STANDARD"
 
 
@@ -635,15 +1065,7 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
     if source not in VALID_SOURCES:
         source = "genre_auto"
 
-    genre = str(raw.get("genre") or "STANDARD").strip().upper()
-    if genre == "SHOOTER":
-        genre = "FPS"
-    elif genre in {"DRIVING"}:
-        genre = "RACING"
-    elif genre in {"RPG", "STRATEGY", "SIMULATION", "COMPACT"}:
-        genre = "RPG_STRATEGY"
-    if genre not in VALID_GENRES:
-        genre = "STANDARD"
+    genre = normalize_genre_code(raw.get("genre"))
 
     base_preset = str(raw.get("basePreset") or "").strip().upper()
     if base_preset not in VALID_PRESETS:
@@ -653,6 +1075,7 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
     dpad_split = bool(raw.get("dpadSplit", False))
 
     custom_buttons: list[dict[str, Any]] = []
+    used_custom_ids: set[str] = set()
     inline_custom_offsets: dict[str, tuple[float, float]] = {}
     inline_custom_scales: dict[str, float] = {}
     raw_custom = raw.get("customButtons")
@@ -674,11 +1097,22 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
             if combo_key in seen_combos:
                 continue
             seen_combos.add(combo_key)
-            custom_id = f"custom_{len(custom_buttons) + 1}"
-            custom_buttons.append({
+            requested_id = str(entry.get("id") or "").strip()
+            if requested_id in CUSTOM_NODE_IDS and requested_id not in used_custom_ids:
+                custom_id = requested_id
+            else:
+                custom_id = next(
+                    (f"custom_{idx}" for idx in range(1, MAX_CUSTOM_BUTTONS + 1) if f"custom_{idx}" not in used_custom_ids),
+                    f"custom_{len(custom_buttons) + 1}",
+                )
+            used_custom_ids.add(custom_id)
+            btn_obj: dict[str, Any] = {
                 "isRound": bool(entry.get("isRound", True)),
                 "buttons": clean_btns,
-            })
+            }
+            if requested_id in CUSTOM_NODE_IDS:
+                btn_obj["id"] = custom_id
+            custom_buttons.append(btn_obj)
             inline_off = _parse_offset_pair(entry.get("offset"))
             if inline_off is not None:
                 inline_custom_offsets[custom_id] = inline_off
@@ -690,7 +1124,7 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
                 except (TypeError, ValueError):
                     pass
 
-    active_custom_ids = {f"custom_{idx + 1}" for idx in range(len(custom_buttons))}
+    active_custom_ids = set(used_custom_ids)
 
     scales: dict[str, float] = {}
     for cid, sc in inline_custom_scales.items():
@@ -770,7 +1204,7 @@ def sanitize_profile(raw: dict[str, Any]) -> dict[str, Any] | None:
     author = str(raw.get("author") or "").strip()[:48]
     analog_swipe = raw.get("analogSwipeTriggers")
     if not isinstance(analog_swipe, bool):
-        analog_swipe = True if base_preset == "RACING" else None
+        analog_swipe = True if genre in {"RACING", "SIMULATION"} else None
 
     result: dict[str, Any] = {
         "title": title,
@@ -1028,17 +1462,8 @@ def parse_better_xcloud_tak_layout(
     base_preset = preset_for_genre(genre)
     genre_base = default_profile_for_genre(genre)
 
-    # Only hide optional controls when a community TAK layout clearly omits them
+    # Never hide default Xbox buttons in auto/community layouts (unused controls are dimmed/compact instead)
     hidden: list[str] = []
-    if len(controls) >= 5:
-        if not has_right_stick and "rightthumb" not in present_actions and genre in {"FIGHTING", "RPG_STRATEGY"}:
-            hidden.append("right_stick")
-        if "leftthumb" not in present_actions and len(hidden) < 4:
-            hidden.append("btn_l3")
-        if "rightthumb" not in present_actions and len(hidden) < 4:
-            hidden.append("btn_r3")
-        if not has_dpad and genre == "RACING" and len(hidden) < 4:
-            hidden.append("dpad")
 
     keys = [normalize_key(filename_stem), slugify_hyphen(filename_stem)]
     if title:
@@ -1057,7 +1482,7 @@ def parse_better_xcloud_tak_layout(
         "scales": dict(genre_base.get("scales", {})),
         "hiddenButtons": hidden,
         "toggleButtons": toggle_nodes[:4],
-        "analogSwipeTriggers": True if (has_analog_pull or base_preset == "RACING") else None,
+        "analogSwipeTriggers": True if (has_analog_pull or genre in {"RACING", "SIMULATION"}) else None,
         "customButtons": combo_buttons[:MAX_CUSTOM_BUTTONS],
     }, genre)
     return sanitize_profile(merged_tak)
@@ -1134,20 +1559,19 @@ def _build_ai_prompt(batch: list[dict[str, Any]]) -> str:
         "For each game in the JSON array below, return a JSON object with a single key \"games\" containing "
         "an array of layout profiles (one per input game, matching productId).\n\n"
         "Strict rules:\n"
-        "- genre MUST be one of: FPS, RACING, FIGHTING, SPORTS, RPG_STRATEGY, STANDARD\n"
+        "- genre MUST be one of: FPS, ACTION_ADVENTURE, NARRATIVE, RACING, FIGHTING, SPORTS, RPG, STRATEGY, SIMULATION, PLATFORMER, SURVIVAL, HORROR_STEALTH, STANDARD\n"
         "- basePreset MUST be one of: STANDARD, FPS_PRO, RACING, FIGHTING, SPORTS, COMPACT\n"
-        "- offsets: object mapping node IDs to [dx, dy] screen-ratio deltas in [-0.35, 0.35] so controls sit ergonomically "
+        "- offsets: object mapping node IDs to [dx, dy] screen-ratio deltas in [-0.75, 0.75] so controls sit ergonomically "
         "(e.g. pull LT/RT down toward thumbs for FPS/Racing, shift right_stick inward for aiming).\n"
         "- scales: object mapping keys from [btn_lt, btn_lb, btn_l3, btn_r3, btn_rb, btn_rt, "
-        "left_stick, right_stick, dpad, abxy, btn_a, btn_b, btn_x, btn_y, custom_1] to numbers between 0.50 and 1.80.\n"
+        "left_stick, right_stick, dpad, abxy, btn_a, btn_b, btn_x, btn_y, custom_1, custom_2, custom_3, custom_4] to numbers between 0.50 and 1.80.\n"
         "- opacities: optional object mapping secondary nodes to opacity in [0.40, 0.90].\n"
         "- behaviors: optional object mapping nodeId -> {\"pressMode\": \"NORMAL\"|\"TOGGLE_HOLD\"|\"TURBO\", "
-        "\"analogSwipe\": bool, \"widthScale\": 0.7..1.5, \"heightScale\": 0.7..1.5}.\n"
-        "- abxySplit: optional boolean (true for fighting games needing arcade 4-button spread).\n"
-        "- hiddenButtons: optional array (max 3) of truly unused buttons ONLY from [btn_l3, btn_r3, dpad, right_stick]. "
-        "NEVER hide btn_menu, btn_view, btn_xbox, left_stick, or abxy.\n"
+        "\"analogSwipe\": bool, \"widthScale\": 0.7..1.5, \"heightScale\": 0.7..1.6}.\n"
+        "- abxySplit: true (split A/B/X/Y for ergonomic thumb placement).\n"
+        "- hiddenButtons: MUST be empty [] (NEVER hide any default Xbox button; lower opacity/scale instead).\n"
         "- customButtons: optional array (max 2) of helpful 2-button combo shortcuts using Xbox button indices "
-        "(0=A, 1=B, 2=X, 3=Y, 4=LB, 5=RB, 6=LT, 7=RT, 10=L3, 11=R3), format {\"isRound\": false, \"buttons\": [4, 5]}.\n"
+        "(0=A, 1=B, 2=X, 3=Y, 4=LB, 5=RB, 6=LT, 7=RT, 10=L3, 11=R3), format {\"id\": \"custom_3\", \"isRound\": false, \"buttons\": [0, 2]}.\n"
         "- Output STRICT valid JSON only, no markdown fences.\n\n"
         f"Input games:\n{json.dumps(compact_games, ensure_ascii=False)}"
     )
@@ -1350,12 +1774,20 @@ def source_priority(source: str) -> int:
 
 
 def run_self_test() -> None:
-    # 1. Verify key normalization matches Kotlin normalizeGameLayoutKey
+    # 1. Verify key normalization and genre alias normalization
     assert normalize_key("Forza Horizon 5!") == "forza_horizon_5"
     assert normalize_key("Xbox Cloud Game") == ""
+    assert len(VALID_GENRES) == 13
+    assert normalize_genre_code("RPG_STRATEGY") == "RPG"
+    assert detect_genre("Hollow Knight") == "PLATFORMER"
+    assert detect_genre("Microsoft Flight Simulator") == "SIMULATION"
+    assert detect_genre("Tell Me Why") == "NARRATIVE"
+    assert detect_genre("Resident Evil 2") == "HORROR_STEALTH"
+    assert detect_genre("Minecraft") == "SURVIVAL"
+    assert detect_genre("Age of Empires IV") == "STRATEGY"
 
-    # 2. Verify all non-STANDARD v2 genre baselines are genuinely distinct (offsets + scales + extra)
-    for g in ("FPS", "RACING", "FIGHTING", "SPORTS", "RPG_STRATEGY"):
+    # 2. Verify all 13 v2 genre baselines have complete offsets, scales, abxySplit, zero hidden buttons, no portraitOffsets
+    for g in sorted(VALID_GENRES):
         prof = sanitize_profile({
             "title": f"Sample {g}",
             "source": "genre_auto",
@@ -1364,26 +1796,32 @@ def run_self_test() -> None:
             **default_profile_for_genre(g),
         })
         assert prof is not None, f"Failed sanitizing {g}"
+        assert prof.get("genre") == g, f"Genre mismatch for {g}: {prof.get('genre')}"
         assert prof.get("offsets"), f"{g} missing offsets"
         assert prof.get("scales"), f"{g} missing scales"
-        has_extra = bool(
-            prof.get("hiddenButtons")
-            or prof.get("behaviors")
-            or prof.get("abxySplit")
-            or prof.get("customButtons")
-        )
-        assert has_extra, f"{g} missing hidden/behaviors/split/custom differentiation"
+        assert prof.get("abxySplit") is True, f"{g} must split ABXY"
+        assert not prof.get("hiddenButtons"), f"{g} must not hide any default Xbox button"
+        assert not prof.get("portraitOffsets"), f"{g} must leave portraitOffsets empty"
         if g == "RACING":
-            assert "right_stick" not in prof.get("hiddenButtons", []), "Racing must keep shrunk right_stick"
             assert prof["scales"]["right_stick"] < 0.80
             assert prof.get("analogSwipeTriggers") is True
+            assert prof["behaviors"]["btn_rt"]["heightScale"] >= 1.48
+        if g == "SIMULATION":
+            assert prof.get("analogSwipeTriggers") is True
+            assert prof["behaviors"]["btn_lt"]["widthScale"] < 1.0
+            assert prof["behaviors"]["btn_lt"]["heightScale"] >= 1.50
+            assert prof["behaviors"]["btn_rt"]["heightScale"] >= 1.50
         if g == "FIGHTING":
-            assert prof.get("abxySplit") is True
-            assert len(prof.get("customButtons", [])) == 1
-        if g == "FPS":
-            assert len(prof.get("customButtons", [])) == 1
+            cbs = prof.get("customButtons", [])
+            assert [c.get("id") for c in cbs] == ["custom_3", "custom_4"], f"Unexpected Fighting customButtons: {cbs}"
+            assert cbs[0]["buttons"] == [0, 2]
+            assert cbs[1]["buttons"] == [1, 3]
+            assert "custom_3" in prof["offsets"] and "custom_4" in prof["offsets"]
+        if g == "SPORTS":
+            assert "btn_rt" in prof.get("toggleButtons", [])
+            assert prof["behaviors"]["btn_rt"]["pressMode"] == "TOGGLE_HOLD"
 
-    # 3. Verify TAK conversion (combo buttons + toggle + v2 offsets + essential protection)
+    # 3. Verify TAK conversion (combo buttons + toggle + v2 offsets + no hidden buttons)
     sample_tak = {
         "name": "Forza Horizon 5",
         "author": "community_user",
@@ -1412,8 +1850,7 @@ def run_self_test() -> None:
     assert parsed.get("offsets"), "TAK profile should inherit v2 offsets"
     assert "btn_lb" in parsed.get("toggleButtons", [])
     assert parsed.get("customButtons") == [{"isRound": True, "buttons": [4, 5]}]
-    for essential in SYSTEM_PROTECTED_NODES:
-        assert essential not in parsed.get("hiddenButtons", [])
+    assert not parsed.get("hiddenButtons"), "TAK profile must not hide default Xbox buttons"
 
     # 4. Verify strict v2 sanitizer clamps scales (0.50..1.80), opacities, drops essential hides,
     #    prevents colliding major offsets, and caps customButtons at 4
@@ -1454,7 +1891,7 @@ def run_self_test() -> None:
     assert clean["behaviors"]["btn_rt"] == {"pressMode": "TURBO", "turboHz": 20, "widthScale": 1.8}
     assert len(clean["customButtons"]) == 4
 
-    print("Self-test PASSED: schema v2 genre profiles, TAK parser, overlap & strict sanitizer verified.")
+    print("Self-test PASSED: 13 schema v2 genre profiles, TAK parser, overlap & strict sanitizer verified.")
 
 
 def write_summary(summary_path: str | None, stats: dict[str, Any]) -> None:

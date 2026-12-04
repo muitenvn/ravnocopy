@@ -106,7 +106,7 @@ jobs:
                   assert 0.25 <= float(v) <= 1.00, f"Opacity out of range: {k}={v}"
               for k, pair in g.get("offsets", {}).items():
                   assert isinstance(pair, list) and len(pair) == 2, f"Bad offset: {k}={pair}"
-                  assert -0.45 <= float(pair[0]) <= 0.45 and -0.45 <= float(pair[1]) <= 0.45, f"Offset out of range: {k}={pair}"
+                  assert -0.80 <= float(pair[0]) <= 0.80 and -0.80 <= float(pair[1]) <= 0.80, f"Offset out of range: {k}={pair}"
               assert len(g.get("customButtons", [])) <= 4, "Too many customButtons"
           print(f"Validated docs/gamepad-layouts.json (schema v2) cleanly: {len(games)} profiles.")
           '
