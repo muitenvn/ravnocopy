@@ -459,4 +459,118 @@ class GamepadGenreFingerProfilesTest {
         val inserted = XboxBridge.clampSdpVideoBitrateKbps(sdpWithoutBandwidth, 4000)
         assertTrue("Missing bandwidth line must insert b=AS:4000", inserted.contains("c=IN IP4 0.0.0.0\r\nb=AS:4000\r\n"))
     }
+
+    @Test
+    fun genreSizeTiersStayCollisionFreeAcrossAll39ProfilesAndViewports() {
+        val viewports = listOf(
+            860f to 390f, // 20:9 phone landscape
+            720f to 405f  // 16:9 phone landscape
+        )
+        assertEquals(3, GamepadGenreSizeTier.entries.size)
+        assertEquals(0.87f, GamepadGenreSizeTier.SMALL.scaleMultiplier, 0.001f)
+        assertEquals(1.00f, GamepadGenreSizeTier.MEDIUM.scaleMultiplier, 0.001f)
+        assertEquals(1.13f, GamepadGenreSizeTier.LARGE.scaleMultiplier, 0.001f)
+
+        for (tier in GamepadGenreSizeTier.entries) {
+            val baseScale = tier.scaleMultiplier
+            for (genre in DetectedGameGenre.entries) {
+                for (fingers in GamepadFingerCount.entries) {
+                    val profile = GamepadGenreFingerProfiles.buildProfile(genre, fingers)
+                    for ((vw, vh) in viewports) {
+                        val specs = mutableListOf<LandscapeLayoutNodeSpec>()
+                        specs.add(
+                            LandscapeLayoutNodeSpec(
+                                id = "__system_bar_guard",
+                                baseLeftPx = (vw - 232f) * 0.5f,
+                                baseTopPx = 10f,
+                                widthPx = 232f,
+                                heightPx = 34f,
+                                rawOffsetX = 0f,
+                                rawOffsetY = 0f,
+                                mobility = 0f
+                            )
+                        )
+                        val activeIds = coreNodeIds + profile.customButtons.map { it.id }
+                        for (nodeId in activeIds) {
+                            val pos = profile.absolutePositions[nodeId] ?: continue
+                            val (bw, bh) = baseSizeFor(nodeId, profile)
+                            val s = (profile.scales[nodeId] ?: 1.0f) * baseScale
+                            val beh = profile.behaviors[nodeId]
+                            val w = bw * cappedControlMultiplier(s, beh?.widthScale ?: 1.0f)
+                            val h = bh * cappedControlMultiplier(s, beh?.heightScale ?: 1.0f)
+                            specs.add(
+                                LandscapeLayoutNodeSpec(
+                                    id = nodeId,
+                                    baseLeftPx = pos.first * vw - w * 0.5f,
+                                    baseTopPx = pos.second * vh - h * 0.5f,
+                                    widthPx = w,
+                                    heightPx = h,
+                                    rawOffsetX = 0f,
+                                    rawOffsetY = 0f,
+                                    mobility = if (nodeId.endsWith("_stick")) 0.35f else 0.9f
+                                )
+                            )
+                        }
+                        val deltas = VirtualGamepadLayoutSolver.resolveLandscapeCollisions(
+                            nodes = specs,
+                            viewportW = vw,
+                            viewportH = vh,
+                            minGapPx = 6f,
+                            marginPx = 8f
+                        )
+                        val resolved = specs.map { sp ->
+                            val (dx, dy) = deltas[sp.id] ?: (0f to 0f)
+                            Triple(sp.id, (sp.baseLeftPx + dx) to (sp.baseTopPx + dy), sp.widthPx to sp.heightPx)
+                        }
+                        for (i in resolved.indices) {
+                            for (j in i + 1 until resolved.size) {
+                                val (idA, ltA, whA) = resolved[i]
+                                val (idB, ltB, whB) = resolved[j]
+                                val cxA = ltA.first + whA.first * 0.5f
+                                val cyA = ltA.second + whA.second * 0.5f
+                                val cxB = ltB.first + whB.first * 0.5f
+                                val cyB = ltB.second + whB.second * 0.5f
+                                val ox = (whA.first + whB.first) * 0.5f - abs(cxA - cxB)
+                                val oy = (whA.second + whB.second) * 0.5f - abs(cyA - cyB)
+                                assertFalse(
+                                    "Tier $tier $genre/$fingers overlap $idA vs $idB on ${vw}x${vh} (ox=$ox, oy=$oy)",
+                                    ox > 2.5f && oy > 2.5f
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun perGameLayoutModeAndSizeTierStayIsolatedBetweenGames() {
+        val cfg = AppConfig(
+            gamepadLayoutMode = GamepadLayoutMode.PER_GAME,
+            gamepadGenreSizeTier = GamepadGenreSizeTier.MEDIUM,
+            gamepadPerGameLayoutModesJson = """{"fortnite":"GLOBAL","forza_horizon_5":"AUTO_BY_GAME"}""",
+            gamepadPerGameSizeTiersJson = """{"forza_horizon_5":"LARGE","street_fighter_6":"SMALL"}"""
+        )
+
+        // Switching Forza to AUTO_BY_GAME must never hijack Fortnite away from GLOBAL
+        assertEquals(GamepadLayoutMode.GLOBAL, SettingsRepository.getEffectiveGamepadLayoutMode("Fortnite", cfg))
+        assertEquals(GamepadLayoutMode.AUTO_BY_GAME, SettingsRepository.getEffectiveGamepadLayoutMode("Forza Horizon 5", cfg))
+        assertEquals(GamepadLayoutMode.PER_GAME, SettingsRepository.getEffectiveGamepadLayoutMode("Halo Infinite", cfg))
+
+        // Per-game Small/Medium/Large tiers stay strictly isolated per game with MEDIUM default
+        assertEquals(GamepadGenreSizeTier.LARGE, SettingsRepository.getEffectiveGamepadGenreSizeTier("Forza Horizon 5", cfg))
+        assertEquals(GamepadGenreSizeTier.SMALL, SettingsRepository.getEffectiveGamepadGenreSizeTier("Street Fighter 6", cfg))
+        assertEquals(GamepadGenreSizeTier.MEDIUM, SettingsRepository.getEffectiveGamepadGenreSizeTier("Halo Infinite", cfg))
+
+        // Round-trip serialization preserves existing games when updating another game
+        val updatedModes = SettingsRepository.parseFlatStringMapJson(cfg.gamepadPerGameLayoutModesJson)
+        updatedModes[SettingsRepository.normalizeGameLayoutKey("Halo Infinite")] = GamepadLayoutMode.AUTO_BY_GAME.name
+        val roundTrippedCfg = cfg.copy(
+            gamepadPerGameLayoutModesJson = SettingsRepository.serializeFlatStringMapJson(updatedModes)
+        )
+        assertEquals(GamepadLayoutMode.GLOBAL, SettingsRepository.getEffectiveGamepadLayoutMode("Fortnite", roundTrippedCfg))
+        assertEquals(GamepadLayoutMode.AUTO_BY_GAME, SettingsRepository.getEffectiveGamepadLayoutMode("Halo Infinite", roundTrippedCfg))
+    }
 }
+

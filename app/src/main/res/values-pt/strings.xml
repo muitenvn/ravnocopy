@@ -386,6 +386,10 @@
     <string name="gamepad_genre_auto_option">Auto (%1$s)</string>
     <string name="gamepad_genre_manual_badge">Gênero manual: %1$s</string>
     <string name="gamepad_scale_auto_fit_note">Ajustado automaticamente para evitar sobreposição</string>
+    <string name="gamepad_button_size_title">Tamanho dos botões</string>
+    <string name="gamepad_size_tier_small">Pequeno</string>
+    <string name="gamepad_size_tier_medium">Médio</string>
+    <string name="gamepad_size_tier_large">Grande</string>
     <string name="gamepad_current_game_fallback">Jogo atual</string>
     <string name="gamepad_preset_standard">Xbox</string>
     <string name="gamepad_preset_fps">FPS</string>

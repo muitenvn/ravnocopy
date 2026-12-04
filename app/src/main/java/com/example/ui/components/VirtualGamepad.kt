@@ -137,13 +137,27 @@ fun VirtualGamepadOverlay(
                 ?.let { SmartGamepadLayoutCatalog.parseGenreCode(it) }
         } else null
     }
-    val baseGenreForFingers = remember(
+    val effectiveLayoutMode = remember(
+        normGameKey,
         config.gamepadLayoutMode,
+        config.gamepadPerGameLayoutModesJson
+    ) {
+        SettingsRepository.getEffectiveGamepadLayoutMode(normGameKey, config)
+    }
+    val effectiveGenreSizeTier = remember(
+        normGameKey,
+        config.gamepadGenreSizeTier,
+        config.gamepadPerGameSizeTiersJson
+    ) {
+        SettingsRepository.getEffectiveGamepadGenreSizeTier(normGameKey, config)
+    }
+    val baseGenreForFingers = remember(
+        effectiveLayoutMode,
         config.gamepadLayoutPreset,
         manualGenreOverride,
         autoDetectedGenre
     ) {
-        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
+        if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
             manualGenreOverride ?: autoDetectedGenre
         } else {
             SmartGamepadLayoutCatalog.buildProfileForPreset(config.gamepadLayoutPreset).genre
@@ -164,7 +178,7 @@ fun VirtualGamepadOverlay(
         ?: SmartGamepadLayoutCatalog.defaultFingerCountFor(baseGenreForFingers)
 
     val activeAutoProfile = remember(
-        config.gamepadLayoutMode,
+        effectiveLayoutMode,
         normGameKey,
         gameKey,
         gameDisplayName,
@@ -173,7 +187,7 @@ fun VirtualGamepadOverlay(
         effectiveFingerCount,
         smartCatalogVersion
     ) {
-        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+        if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
             (manualGenreOverride != null || normGameKey.isNotEmpty() || !gameDisplayName.isNullOrBlank() || !gameUrl.isNullOrBlank())
         ) {
             SmartGamepadLayoutCatalog.resolveAutoProfile(
@@ -190,7 +204,7 @@ fun VirtualGamepadOverlay(
 
     val effectiveGenre = manualGenreOverride ?: activeAutoProfile?.genre ?: baseGenreForFingers
 
-    val effectivePreset = if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && activeAutoProfile != null) {
+    val effectivePreset = if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && activeAutoProfile != null) {
         activeAutoProfile.basePreset
     } else {
         config.gamepadLayoutPreset
@@ -205,15 +219,19 @@ fun VirtualGamepadOverlay(
         GamepadLayoutPreset.SPORTS -> 1.02f
         GamepadLayoutPreset.COMPACT -> 0.88f
     }
-    val requestedScale = (config.gamepadScale * presetScaleMultiplier).coerceIn(0.70f, 1.45f)
+    val requestedScale = if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
+        effectiveGenreSizeTier.scaleMultiplier
+    } else {
+        (config.gamepadScale * presetScaleMultiplier).coerceIn(0.70f, 1.45f)
+    }
 
-    val rawPerGameLayout = remember(normGameKey, config.gamepadLayoutMode, config.perGameLayoutsJson) {
-        if (config.gamepadLayoutMode != GamepadLayoutMode.GLOBAL && normGameKey.isNotEmpty()) {
+    val rawPerGameLayout = remember(normGameKey, effectiveLayoutMode, config.perGameLayoutsJson) {
+        if (effectiveLayoutMode != GamepadLayoutMode.GLOBAL && normGameKey.isNotEmpty()) {
             SettingsRepository.getPerGameLayout(normGameKey, config)
         } else null
     }
-    val isUntouchedLegacyAutoSeed = remember(config.gamepadLayoutMode, rawPerGameLayout) {
-        config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+    val isUntouchedLegacyAutoSeed = remember(effectiveLayoutMode, rawPerGameLayout) {
+        effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
             rawPerGameLayout != null &&
             SmartGamepadLayoutCatalog.isUntouchedV1AutoSeed(rawPerGameLayout)
     }
@@ -224,17 +242,17 @@ fun VirtualGamepadOverlay(
     }
 
     val perGameLayout = if (isUntouchedLegacyAutoSeed) null else rawPerGameLayout
-    val usingPortraitAutoSeed = config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+    val usingPortraitAutoSeed = effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
         perGameLayout == null &&
         isPortraitViewport &&
         activeAutoProfile?.portraitOffsets?.isNotEmpty() == true
-    val autoSeed = remember(activeAutoProfile, perGameLayout, config.gamepadLayoutMode, usingPortraitAutoSeed) {
-        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout == null) {
+    val autoSeed = remember(activeAutoProfile, perGameLayout, effectiveLayoutMode, usingPortraitAutoSeed) {
+        if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout == null) {
             activeAutoProfile?.toPerGameSeed(forPortrait = usingPortraitAutoSeed)
         } else null
     }
     val legacyPresetSeed = remember(
-        config.gamepadLayoutMode,
+        effectiveLayoutMode,
         config.gamepadLayoutPreset,
         config.gamepadCustomOffsets,
         config.gamepadButtonScales,
@@ -274,7 +292,7 @@ fun VirtualGamepadOverlay(
     val abxySplitMode = activeLayer?.abxySplit ?: config.gamepadAbxySplitMode
     val dpadSplitMode = activeLayer?.dpadSplit ?: config.gamepadDpadSplitMode
 
-    val customOffsets = remember(effectiveOffsetsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val customOffsets = remember(effectiveOffsetsRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, ControlOffsetValue>().apply {
             val parsed = parseControlOffsetValues(effectiveOffsetsRaw)
             putAll(parsed)
@@ -302,37 +320,37 @@ fun VirtualGamepadOverlay(
         }
     }
 
-    val customButtonScales = remember(effectiveScalesRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val customButtonScales = remember(effectiveScalesRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, Float>().apply {
             putAll(parseButtonScales(effectiveScalesRaw))
         }
     }
 
-    val customButtonOpacities = remember(effectiveOpacitiesRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val customButtonOpacities = remember(effectiveOpacitiesRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, Float>().apply {
             putAll(parseButtonOpacities(effectiveOpacitiesRaw))
         }
     }
 
-    val customButtonHaptics = remember(effectiveHapticsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val customButtonHaptics = remember(effectiveHapticsRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, GamepadHapticLevel>().apply {
             putAll(parseButtonHaptics(effectiveHapticsRaw))
         }
     }
 
-    val customButtonBehaviors = remember(effectiveBehaviorsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val customButtonBehaviors = remember(effectiveBehaviorsRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         mutableStateMapOf<String, GamepadButtonBehavior>().apply {
             putAll(parseButtonBehaviors(effectiveBehaviorsRaw))
         }
     }
 
-    val customButtonsList = remember(effectiveCustomButtonsRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val customButtonsList = remember(effectiveCustomButtonsRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         mutableStateListOf<CustomGamepadButtonDef>().apply {
             addAll(parseCustomButtons(effectiveCustomButtonsRaw))
         }
     }
 
-    val hiddenButtons = remember(effectiveHiddenRaw, normGameKey, config.gamepadLayoutMode, smartCatalogVersion) {
+    val hiddenButtons = remember(effectiveHiddenRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
         parseHiddenButtons(effectiveHiddenRaw)
     }
 
@@ -479,7 +497,7 @@ fun VirtualGamepadOverlay(
     }
 
     // Bảo toàn đối xứng nhấn/nhả khi xoay màn hình, đổi thể loại, đổi số ngón hoặc đổi chế độ bố cục
-    LaunchedEffect(isPortraitViewport, effectiveGenre, effectiveFingerCount, config.gamepadLayoutMode) {
+    LaunchedEffect(isPortraitViewport, effectiveGenre, effectiveFingerCount, effectiveLayoutMode) {
         releaseAllVirtualInputs()
     }
 
@@ -509,7 +527,7 @@ fun VirtualGamepadOverlay(
 
     fun ensureAutoSeedBeforeEdit() {
         val seed = autoSeed
-        if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
+        if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME &&
             perGameLayout == null &&
             seed != null &&
             normGameKey.isNotEmpty()
@@ -2334,6 +2352,8 @@ fun VirtualGamepadOverlay(
                         gameDisplayName = gameDisplayName,
                         activeAutoProfile = activeAutoProfile,
                         effectivePreset = effectivePreset,
+                        effectiveLayoutMode = effectiveLayoutMode,
+                        effectiveGenreSizeTier = effectiveGenreSizeTier,
                         effectiveGenre = effectiveGenre,
                         autoDetectedGenre = autoDetectedGenre,
                         isManualGenreOverride = manualGenreOverride != null,
@@ -2348,6 +2368,15 @@ fun VirtualGamepadOverlay(
                         customButtonDef = activeCustomDef,
                         abxySplitMode = abxySplitMode,
                         dpadSplitMode = dpadSplitMode,
+                        onSelectLayoutMode = { chosenMode ->
+                            vibrate()
+                            releaseAllVirtualInputs()
+                            SettingsRepository.setPerGameLayoutMode(normGameKey.ifEmpty { null }, chosenMode)
+                        },
+                        onSelectGenreSizeTier = { chosenTier ->
+                            vibrate()
+                            SettingsRepository.setPerGameGenreSizeTier(normGameKey.ifEmpty { null }, chosenTier)
+                        },
                         onSelectPreset = { preset ->
                             vibrate()
                             releaseAllVirtualInputs()
@@ -2363,7 +2392,7 @@ fun VirtualGamepadOverlay(
                             releaseAllVirtualInputs()
                             if (normGameKey.isNotEmpty()) {
                                 SettingsRepository.setPerGameGenreOverride(normGameKey, chosenGenre?.name)
-                                if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout != null) {
+                                if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout != null) {
                                     SettingsRepository.useGlobalLayoutForGame(normGameKey)
                                 }
                             }
@@ -2379,7 +2408,7 @@ fun VirtualGamepadOverlay(
                                     SettingsRepository.setPerGameFingerCount(normGameKey, null)
                                 }
                             }
-                            when (config.gamepadLayoutMode) {
+                            when (effectiveLayoutMode) {
                                 GamepadLayoutMode.AUTO_BY_GAME -> {
                                     if (normGameKey.isNotEmpty() && perGameLayout != null) {
                                         SettingsRepository.useGlobalLayoutForGame(normGameKey)

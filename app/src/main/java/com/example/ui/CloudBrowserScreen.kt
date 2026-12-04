@@ -3291,10 +3291,12 @@ fun CloudBrowserScreen(
             gameProfile.gameId,
             config.gamepadLayoutPreset,
             config.gamepadLayoutMode,
+            config.gamepadPerGameLayoutModesJson,
             smartLayoutVersion,
             isRemotePadConnected
         ) {
-            val resolvedPreset = if (config.gamepadLayoutMode == com.example.data.GamepadLayoutMode.AUTO_BY_GAME) {
+            val effectiveActiveLayoutMode = SettingsRepository.getEffectiveGamepadLayoutMode(activeGameKey, config)
+            val resolvedPreset = if (effectiveActiveLayoutMode == com.example.data.GamepadLayoutMode.AUTO_BY_GAME) {
                 com.example.data.SmartGamepadLayoutCatalog.resolveAutoProfile(
                     gameKey = activeGameKey,
                     gameDisplayName = activeGameDisplayName,
@@ -3305,7 +3307,7 @@ fun CloudBrowserScreen(
             }
             val keyLower = (activeGameKey ?: gameProfile.gameId).lowercase()
             val presetId = when {
-                config.gamepadLayoutMode == com.example.data.GamepadLayoutMode.AUTO_BY_GAME -> when (resolvedPreset) {
+                effectiveActiveLayoutMode == com.example.data.GamepadLayoutMode.AUTO_BY_GAME -> when (resolvedPreset) {
                     com.example.data.GamepadLayoutPreset.FPS_PRO -> "fps"
                     com.example.data.GamepadLayoutPreset.RACING -> "racing"
                     com.example.data.GamepadLayoutPreset.FIGHTING -> "action"
@@ -3375,6 +3377,7 @@ fun CloudBrowserScreen(
         if (!isLoadingOverlayVisible) {
         IsolatedFloatingHud(
             isGameActive = streamUiState.isGameActive,
+            activeGameKey = activeGameKey,
             virtualControllerEnabled = effectiveShowVirtualController,
             physicalControllerConnected = gamepadStatus.hasPhysicalController,
             controllerName = gamepadStatus.controllerName,
@@ -4154,6 +4157,7 @@ private fun IsolatedInGameNoticeLayer(
 @Composable
 private fun IsolatedFloatingHud(
     isGameActive: Boolean,
+    activeGameKey: String? = null,
     virtualControllerEnabled: Boolean,
     physicalControllerConnected: Boolean,
     controllerName: String,
@@ -4274,6 +4278,7 @@ private fun IsolatedFloatingHud(
         FloatingHud(
             vpnState = vpnState,
             isGameActive = isGameActive,
+            activeGameKey = activeGameKey,
             virtualControllerEnabled = virtualControllerEnabled,
             physicalControllerConnected = physicalControllerConnected,
             controllerName = controllerName,

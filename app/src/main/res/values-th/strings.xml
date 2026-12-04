@@ -386,6 +386,10 @@
     <string name="gamepad_genre_auto_option">อัตโนมัติ (%1$s)</string>
     <string name="gamepad_genre_manual_badge">แนวเกมที่เลือก: %1$s</string>
     <string name="gamepad_scale_auto_fit_note">ปรับขนาดอัตโนมัติเพื่อไม่ให้ปุ่มซ้อนทับกัน</string>
+    <string name="gamepad_button_size_title">ขนาดปุ่ม</string>
+    <string name="gamepad_size_tier_small">เล็ก</string>
+    <string name="gamepad_size_tier_medium">กลาง</string>
+    <string name="gamepad_size_tier_large">ใหญ่</string>
     <string name="gamepad_current_game_fallback">เกมปัจจุบัน</string>
     <string name="gamepad_preset_standard">Xbox</string>
     <string name="gamepad_preset_fps">ยิงปืน</string>

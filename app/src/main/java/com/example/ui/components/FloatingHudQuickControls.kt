@@ -18,13 +18,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.cloudplay.XboxBridge
 import com.example.data.AppConfig
 import com.example.data.GameOptimizationProfile
+import com.example.data.GamepadGenreSizeTier
+import com.example.data.GamepadLayoutMode
 import com.example.data.GyroControlMode
 import com.example.data.SettingsRepository
 import com.example.data.XboxWebUiMode
@@ -37,6 +41,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun HudControlsTabContent(
     config: AppConfig,
+    activeGameKey: String? = null,
     virtualControllerEnabled: Boolean,
     translationActive: Boolean,
     translatedCount: Int,
@@ -69,16 +74,38 @@ internal fun HudControlsTabContent(
             tagPrefix = "hud_ctrl_gamepad_seg"
         )
 
-        HudSliderRow(
-            label = config.tr("Cỡ nút", "Button size"),
-            valueText = "${(config.gamepadScale * 100).roundToInt()}%",
-            value = config.gamepadScale,
-            valueRange = 0.75f..1.35f,
-            onValueChange = {
-                onInteraction()
-                SettingsRepository.updateGamepadScale(it)
-            }
-        )
+        val effectiveLayoutMode = SettingsRepository.getEffectiveGamepadLayoutMode(activeGameKey, config)
+        val effectiveGenreSizeTier = SettingsRepository.getEffectiveGamepadGenreSizeTier(activeGameKey, config)
+        if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
+            val sizeTiers = GamepadGenreSizeTier.entries
+            HudSectionLabel(stringResource(R.string.gamepad_button_size_title))
+            HudSegmentedControl(
+                options = listOf(
+                    stringResource(R.string.gamepad_size_tier_small),
+                    stringResource(R.string.gamepad_size_tier_medium),
+                    stringResource(R.string.gamepad_size_tier_large)
+                ),
+                selectedIndex = sizeTiers.indexOf(effectiveGenreSizeTier).coerceAtLeast(0),
+                onSelect = { idx ->
+                    onInteraction()
+                    sizeTiers.getOrNull(idx)?.let {
+                        SettingsRepository.setPerGameGenreSizeTier(activeGameKey, it)
+                    }
+                },
+                tagPrefix = "hud_ctrl_genre_size_tier"
+            )
+        } else {
+            HudSliderRow(
+                label = stringResource(R.string.gamepad_button_size_title),
+                valueText = "${(config.gamepadScale * 100).roundToInt()}%",
+                value = config.gamepadScale,
+                valueRange = 0.75f..1.35f,
+                onValueChange = {
+                    onInteraction()
+                    SettingsRepository.updateGamepadScale(it)
+                }
+            )
+        }
 
         HudSliderRow(
             label = config.tr("Độ mờ", "Opacity"),

@@ -386,6 +386,10 @@
     <string name="gamepad_genre_auto_option">自動 (%1$s)</string>
     <string name="gamepad_genre_manual_badge">手動ジャンル: %1$s</string>
     <string name="gamepad_scale_auto_fit_note">重なり防止のため画面に合わせて自動調整中</string>
+    <string name="gamepad_button_size_title">ボタンサイズ</string>
+    <string name="gamepad_size_tier_small">小</string>
+    <string name="gamepad_size_tier_medium">中</string>
+    <string name="gamepad_size_tier_large">大</string>
     <string name="gamepad_current_game_fallback">現在のゲーム</string>
     <string name="gamepad_preset_standard">Xbox</string>
     <string name="gamepad_preset_fps">FPS</string>

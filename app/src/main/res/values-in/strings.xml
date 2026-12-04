@@ -386,6 +386,10 @@
     <string name="gamepad_genre_auto_option">Otomatis (%1$s)</string>
     <string name="gamepad_genre_manual_badge">Genre pilihan: %1$s</string>
     <string name="gamepad_scale_auto_fit_note">Disesuaikan otomatis agar tombol tidak saling tumpang tindih</string>
+    <string name="gamepad_button_size_title">Ukuran tombol</string>
+    <string name="gamepad_size_tier_small">Kecil</string>
+    <string name="gamepad_size_tier_medium">Sedang</string>
+    <string name="gamepad_size_tier_large">Besar</string>
     <string name="gamepad_current_game_fallback">Game saat ini</string>
     <string name="gamepad_preset_standard">Xbox</string>
     <string name="gamepad_preset_fps">FPS</string>

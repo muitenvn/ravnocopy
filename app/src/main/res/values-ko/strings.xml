@@ -386,6 +386,10 @@
     <string name="gamepad_genre_auto_option">자동 (%1$s)</string>
     <string name="gamepad_genre_manual_badge">직접 선택: %1$s</string>
     <string name="gamepad_scale_auto_fit_note">버튼 겹침 방지를 위해 화면 크기에 맞춰 자동 조정됨</string>
+    <string name="gamepad_button_size_title">버튼 크기</string>
+    <string name="gamepad_size_tier_small">작게</string>
+    <string name="gamepad_size_tier_medium">보통</string>
+    <string name="gamepad_size_tier_large">크게</string>
     <string name="gamepad_current_game_fallback">현재 게임</string>
     <string name="gamepad_preset_standard">Xbox</string>
     <string name="gamepad_preset_fps">FPS</string>

@@ -115,6 +115,7 @@ private enum class HudExpandedTab {
 fun FloatingHud(
     vpnState: VpnConnectionState,
     isGameActive: Boolean,
+    activeGameKey: String? = null,
     virtualControllerEnabled: Boolean,
     physicalControllerConnected: Boolean,
     controllerName: String,
@@ -772,6 +773,7 @@ fun FloatingHud(
 
                                         HudExpandedTab.CONTROLS -> HudControlsTabContent(
                                             config = config,
+                                            activeGameKey = activeGameKey,
                                             virtualControllerEnabled = virtualControllerEnabled,
                                             translationActive = translationActive,
                                             translatedCount = translatedCount,

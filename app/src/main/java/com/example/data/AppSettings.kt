@@ -396,6 +396,20 @@ enum class GamepadFingerCount(val fingers: Int) {
     }
 }
 
+enum class GamepadGenreSizeTier(val scaleMultiplier: Float) {
+    // Theo chuẩn công thái học cảm ứng di động (ABXY 46dp):
+    // SMALL ~40dp (ngưỡng tối thiểu ~7.5mm tránh bấm trượt), MEDIUM ~46-52dp (chuẩn 48dp / 9-10mm),
+    // LARGE ~52-59dp (~10.5-12mm bề rộng ngón cái) kết hợp safeScaleCap chống chồng nút.
+    SMALL(0.87f),
+    MEDIUM(1.00f),
+    LARGE(1.13f);
+
+    companion object {
+        fun fromNameOrDefault(raw: String?): GamepadGenreSizeTier =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: MEDIUM
+    }
+}
+
 enum class GamepadLayoutPreset(
     val titleVi: String,
     val titleEn: String,
@@ -813,6 +827,7 @@ data class AppConfig(
     val showVirtualController: Boolean = false,
     val autoHideVirtualOnPhysicalController: Boolean = true,
     val gamepadScale: Float = 1.0f, // 0.75f .. 1.35f
+    val gamepadGenreSizeTier: GamepadGenreSizeTier = GamepadGenreSizeTier.MEDIUM,
     val gamepadOpacity: Float = 0.70f, // 0.25f .. 0.95f
     val leftStickInnerDeadzone: Float = 0.08f, // 0.00f .. 0.30f
     val leftStickOuterDeadzone: Float = 0.95f, // 0.70f .. 1.00f
@@ -846,6 +861,8 @@ data class AppConfig(
     val gamepadGenreFingerCountsJson: String = "{}",
     val gamepadPerGameFingerCountsJson: String = "{}",
     val gamepadPerGameGenresJson: String = "{}",
+    val gamepadPerGameLayoutModesJson: String = "{}",
+    val gamepadPerGameSizeTiersJson: String = "{}",
     val physicalGamepadButtonMap: String = "",
     val physicalCustomKeyMap: String = "",
     val controllerShortcutsEnabled: Boolean = true,
@@ -1063,6 +1080,9 @@ object SettingsRepository {
             showVirtualController = sp.getBoolean("show_virtual_controller", false),
             autoHideVirtualOnPhysicalController = sp.getBoolean("auto_hide_virtual_on_phys", true),
             gamepadScale = sp.getFloat("gamepad_scale", 1.0f).coerceIn(0.75f, 1.35f),
+            gamepadGenreSizeTier = GamepadGenreSizeTier.fromNameOrDefault(
+                sp.getString("gamepad_genre_size_tier", GamepadGenreSizeTier.MEDIUM.name)
+            ),
             gamepadOpacity = sp.getFloat("gamepad_opacity", 0.70f).coerceIn(0.25f, 0.95f),
             leftStickInnerDeadzone = sp.getFloat("left_stick_inner_deadzone", sp.getFloat("gamepad_deadzone", 0.08f)).coerceIn(0.00f, 0.30f),
             leftStickOuterDeadzone = sp.getFloat("left_stick_outer_deadzone", 0.95f).coerceIn(0.70f, 1.00f),
@@ -1128,6 +1148,8 @@ object SettingsRepository {
             gamepadGenreFingerCountsJson = sp.getString("gamepad_genre_finger_counts_json", "{}") ?: "{}",
             gamepadPerGameFingerCountsJson = sp.getString("gamepad_per_game_finger_counts_json", "{}") ?: "{}",
             gamepadPerGameGenresJson = sp.getString("gamepad_per_game_genres_json", "{}") ?: "{}",
+            gamepadPerGameLayoutModesJson = sp.getString("gamepad_per_game_layout_modes_json", "{}") ?: "{}",
+            gamepadPerGameSizeTiersJson = sp.getString("gamepad_per_game_size_tiers_json", "{}") ?: "{}",
             physicalGamepadButtonMap = sp.getString("physical_gamepad_button_map", "") ?: "",
             physicalCustomKeyMap = sp.getString("physical_custom_key_map", "") ?: "",
             controllerShortcutsEnabled = sp.getBoolean("controller_shortcuts_enabled", true),
@@ -1257,6 +1279,7 @@ object SettingsRepository {
             putBoolean("show_virtual_controller", c.showVirtualController)
             putBoolean("auto_hide_virtual_on_phys", c.autoHideVirtualOnPhysicalController)
             putFloat("gamepad_scale", c.gamepadScale)
+            putString("gamepad_genre_size_tier", c.gamepadGenreSizeTier.name)
             putFloat("gamepad_opacity", c.gamepadOpacity)
             putFloat("left_stick_inner_deadzone", c.leftStickInnerDeadzone)
             putFloat("left_stick_outer_deadzone", c.leftStickOuterDeadzone)
@@ -1290,6 +1313,8 @@ object SettingsRepository {
             putString("gamepad_genre_finger_counts_json", c.gamepadGenreFingerCountsJson)
             putString("gamepad_per_game_finger_counts_json", c.gamepadPerGameFingerCountsJson)
             putString("gamepad_per_game_genres_json", c.gamepadPerGameGenresJson)
+            putString("gamepad_per_game_layout_modes_json", c.gamepadPerGameLayoutModesJson)
+            putString("gamepad_per_game_size_tiers_json", c.gamepadPerGameSizeTiersJson)
             putString("physical_gamepad_button_map", c.physicalGamepadButtonMap)
             putString("physical_custom_key_map", c.physicalCustomKeyMap)
             putBoolean("controller_shortcuts_enabled", c.controllerShortcutsEnabled)
@@ -1772,6 +1797,14 @@ object SettingsRepository {
         logSettingChange("virtualPadScale", "${(old * 100).toInt()}%", "${(next * 100).toInt()}%", throttleMs = 400L)
     }
 
+    fun updateGamepadGenreSizeTier(tier: GamepadGenreSizeTier) {
+        val old = _config.value.gamepadGenreSizeTier
+        if (old == tier) return
+        _config.update { it.copy(gamepadGenreSizeTier = tier) }
+        persist(_config.value)
+        logSettingChange("virtualPadGenreSizeTier", old.name, tier.name)
+    }
+
     fun updateGamepadOpacity(opacity: Float) {
         val old = _config.value.gamepadOpacity
         val next = opacity.coerceIn(0.25f, 0.95f)
@@ -1900,7 +1933,8 @@ object SettingsRepository {
         )
         val seed = resolvedProfile.toPerGameSeed(forPortrait = forPortrait)
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && normKey.isNotEmpty()) {
+        val effectiveMode = getEffectiveGamepadLayoutMode(normKey)
+        if (effectiveMode == GamepadLayoutMode.AUTO_BY_GAME && normKey.isNotEmpty()) {
             _config.update { it.copy(gamepadLayoutPreset = preset) }
             setPerGameGenreOverride(normKey, resolvedProfile.genre.name)
             // Khi người dùng chủ động chọn mẫu bố cục mới, gỡ bản lưu cũ của game để bố cục mới hiện ngay lập tức
@@ -1910,7 +1944,7 @@ object SettingsRepository {
             logSettingChange("virtualPadPreset($normKey)", old.name, preset.name)
             return
         }
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (effectiveMode != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             _config.update { it.copy(gamepadLayoutPreset = preset) }
             savePerGameLayout(normKey, seed.copy(userEdited = preset != GamepadLayoutPreset.STANDARD))
             logSettingChange("virtualPadPreset($normKey)", old.name, preset.name)
@@ -1976,7 +2010,7 @@ object SettingsRepository {
 
     fun updateGamepadCustomOffsets(offsets: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(offsets = offsets, userEdited = true))
             logSettingChange("padOffsets($normKey)", current.offsets.length, offsets.length, throttleMs = 600L)
@@ -1990,7 +2024,7 @@ object SettingsRepository {
 
     fun updateGamepadButtonScales(scales: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(scales = scales, userEdited = true))
             logSettingChange("padScales($normKey)", current.scales, scales, throttleMs = 500L)
@@ -2004,7 +2038,7 @@ object SettingsRepository {
 
     fun updateGamepadButtonOpacities(opacities: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(opacities = opacities, userEdited = true))
             logSettingChange("padOpacities($normKey)", current.opacities, opacities, throttleMs = 500L)
@@ -2018,7 +2052,7 @@ object SettingsRepository {
 
     fun updateGamepadButtonHaptics(haptics: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(haptics = haptics, userEdited = true))
             logSettingChange("padHaptics($normKey)", current.haptics, haptics)
@@ -2032,7 +2066,7 @@ object SettingsRepository {
 
     fun updateGamepadButtonBehaviors(behaviors: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(behaviors = behaviors, userEdited = true))
             logSettingChange("padBehaviors($normKey)", current.behaviors, behaviors, throttleMs = 500L)
@@ -2046,7 +2080,7 @@ object SettingsRepository {
 
     fun updateGamepadCustomButtons(customButtons: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(customButtons = customButtons, userEdited = true))
             logSettingChange("padCustomBtns($normKey)", current.customButtons, customButtons)
@@ -2060,7 +2094,7 @@ object SettingsRepository {
 
     fun updateGamepadHiddenButtons(hidden: String, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(hiddenButtons = hidden, userEdited = true))
             logSettingChange("padHiddenBtns($normKey)", current.hiddenButtons.ifBlank { "none" }, hidden.ifBlank { "none" })
@@ -2074,7 +2108,7 @@ object SettingsRepository {
 
     fun updateGamepadAbxySplitMode(split: Boolean, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(abxySplit = split, userEdited = true))
             logSettingChange("abxySplit($normKey)", current.abxySplit, split)
@@ -2088,7 +2122,7 @@ object SettingsRepository {
 
     fun updateGamepadDpadSplitMode(split: Boolean, gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (getEffectiveGamepadLayoutMode(normKey) != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             val current = getPerGameLayout(normKey) ?: currentPerGameSeed()
             savePerGameLayout(normKey, current.copy(dpadSplit = split, userEdited = true))
             logSettingChange("dpadSplit($normKey)", current.dpadSplit, split)
@@ -2102,12 +2136,13 @@ object SettingsRepository {
 
     fun resetGamepadCustomOffsets(gameKey: String? = null) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (_config.value.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && normKey.isNotEmpty()) {
+        val effectiveMode = getEffectiveGamepadLayoutMode(normKey)
+        if (effectiveMode == GamepadLayoutMode.AUTO_BY_GAME && normKey.isNotEmpty()) {
             useGlobalLayoutForGame(normKey)
             AppLogger.info("UI", "Reset virtual gamepad layout to auto profile (game=$normKey)")
             return
         }
-        if (_config.value.usePerGameGamepadLayout && normKey.isNotEmpty()) {
+        if (effectiveMode != GamepadLayoutMode.GLOBAL && normKey.isNotEmpty()) {
             savePerGameLayout(normKey, PerGameGamepadLayout())
             AppLogger.info("UI", "Reset virtual gamepad layout (game=$normKey)")
             return
@@ -2148,9 +2183,120 @@ object SettingsRepository {
 
     fun seedPerGameLayoutIfMissing(gameKey: String?, seed: PerGameGamepadLayout) {
         val normKey = normalizeGameLayoutKey(gameKey)
-        if (normKey.isEmpty() || _config.value.gamepadLayoutMode == GamepadLayoutMode.GLOBAL) return
+        if (normKey.isEmpty() || getEffectiveGamepadLayoutMode(normKey) == GamepadLayoutMode.GLOBAL) return
         if (getPerGameLayout(normKey) == null) {
             savePerGameLayout(normKey, seed)
+        }
+    }
+
+    internal fun parseFlatStringMapJson(rawJson: String): MutableMap<String, String> {
+        val out = LinkedHashMap<String, String>()
+        if (rawJson.isBlank()) return out
+        return try {
+            val reader = com.squareup.moshi.JsonReader.of(okio.Buffer().writeUtf8(rawJson))
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val k = reader.nextName()
+                if (reader.peek() == com.squareup.moshi.JsonReader.Token.STRING) {
+                    out[k] = reader.nextString()
+                } else {
+                    reader.skipValue()
+                }
+            }
+            reader.endObject()
+            out
+        } catch (_: Exception) {
+            out
+        }
+    }
+
+    internal fun serializeFlatStringMapJson(map: Map<String, String>): String {
+        val buffer = okio.Buffer()
+        val writer = com.squareup.moshi.JsonWriter.of(buffer)
+        writer.beginObject()
+        for ((k, v) in map) {
+            writer.name(k).value(v)
+        }
+        writer.endObject()
+        writer.flush()
+        return buffer.readUtf8()
+    }
+
+    fun getPerGameLayoutMode(
+        gameKey: String?,
+        cfg: AppConfig = _config.value
+    ): GamepadLayoutMode? {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty() || cfg.gamepadPerGameLayoutModesJson.isBlank()) return null
+        return try {
+            val raw = parseFlatStringMapJson(cfg.gamepadPerGameLayoutModesJson)[normKey]?.trim().orEmpty()
+            if (raw.isEmpty()) null else GamepadLayoutMode.valueOf(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getEffectiveGamepadLayoutMode(
+        gameKey: String?,
+        cfg: AppConfig = _config.value
+    ): GamepadLayoutMode {
+        return getPerGameLayoutMode(gameKey, cfg) ?: cfg.gamepadLayoutMode
+    }
+
+    fun setPerGameLayoutMode(gameKey: String?, mode: GamepadLayoutMode) {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty()) {
+            updateGamepadLayoutMode(mode)
+            return
+        }
+        try {
+            val map = parseFlatStringMapJson(_config.value.gamepadPerGameLayoutModesJson)
+            map[normKey] = mode.name
+            val nextJson = serializeFlatStringMapJson(map)
+            _config.update { it.copy(gamepadPerGameLayoutModesJson = nextJson) }
+            persist(_config.value)
+            AppLogger.info("UI", "Gamepad per-game layout mode ($normKey) -> ${mode.name}")
+        } catch (e: Exception) {
+            AppLogger.error("UI", "Save per-game layout mode err ($normKey): ${AppLogger.shortThrowable(e)}")
+        }
+    }
+
+    fun getPerGameGenreSizeTier(
+        gameKey: String?,
+        cfg: AppConfig = _config.value
+    ): GamepadGenreSizeTier? {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty() || cfg.gamepadPerGameSizeTiersJson.isBlank()) return null
+        return try {
+            val raw = parseFlatStringMapJson(cfg.gamepadPerGameSizeTiersJson)[normKey]?.trim().orEmpty()
+            if (raw.isEmpty()) null else GamepadGenreSizeTier.fromNameOrDefault(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun getEffectiveGamepadGenreSizeTier(
+        gameKey: String?,
+        cfg: AppConfig = _config.value
+    ): GamepadGenreSizeTier {
+        return getPerGameGenreSizeTier(gameKey, cfg) ?: cfg.gamepadGenreSizeTier
+    }
+
+    fun setPerGameGenreSizeTier(gameKey: String?, tier: GamepadGenreSizeTier) {
+        val normKey = normalizeGameLayoutKey(gameKey)
+        if (normKey.isEmpty()) {
+            updateGamepadGenreSizeTier(tier)
+            return
+        }
+        try {
+            val map = parseFlatStringMapJson(_config.value.gamepadPerGameSizeTiersJson)
+            map[normKey] = tier.name
+            val nextJson = serializeFlatStringMapJson(map)
+            _config.update { it.copy(gamepadPerGameSizeTiersJson = nextJson) }
+            persist(_config.value)
+            AppLogger.info("UI", "Gamepad per-game size tier ($normKey) -> ${tier.name}")
+        } catch (e: Exception) {
+            AppLogger.error("UI", "Save per-game size tier err ($normKey): ${AppLogger.shortThrowable(e)}")
         }
     }
 
@@ -2233,9 +2379,15 @@ object SettingsRepository {
     }
 
     fun resetAllPerGameLayouts() {
-        _config.update { it.copy(perGameLayoutsJson = "{}") }
+        _config.update {
+            it.copy(
+                perGameLayoutsJson = "{}",
+                gamepadPerGameLayoutModesJson = "{}",
+                gamepadPerGameSizeTiersJson = "{}"
+            )
+        }
         persist(_config.value)
-        AppLogger.info("UI", "Cleared all per-game gamepad layouts")
+        AppLogger.info("UI", "Cleared all per-game gamepad layouts, modes, and size tiers")
     }
 
     fun getFingerCountForGenre(

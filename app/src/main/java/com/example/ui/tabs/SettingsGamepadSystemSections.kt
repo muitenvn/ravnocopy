@@ -651,14 +651,79 @@ internal fun SettingsGamepadTouchSection(
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                LabeledSlider(
-                    label = if (isEn) "Button Size" else "Kích thước nút",
-                    valueText = "${(config.gamepadScale * 100).toInt()}%",
-                    value = config.gamepadScale,
-                    onValueChange = { SettingsRepository.updateGamepadScale(it) },
-                    valueRange = 0.75f..1.35f,
-                    accentColor = XboxNeonGreen
-                )
+                if (config.gamepadLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
+                    val sizeSmallLabel = stringResource(R.string.gamepad_size_tier_small)
+                    val sizeMediumLabel = stringResource(R.string.gamepad_size_tier_medium)
+                    val sizeLargeLabel = stringResource(R.string.gamepad_size_tier_large)
+                    val tierItems = listOf(
+                        com.example.data.GamepadGenreSizeTier.SMALL to sizeSmallLabel,
+                        com.example.data.GamepadGenreSizeTier.MEDIUM to sizeMediumLabel,
+                        com.example.data.GamepadGenreSizeTier.LARGE to sizeLargeLabel
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gamepad_button_size_title),
+                            color = TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            tierItems.forEach { (tier, label) ->
+                                val isSelected = config.gamepadGenreSizeTier == tier
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (isSelected) 1.4.dp else 1.dp,
+                                            color = if (isSelected) DirectCyan else XboxCardBorder,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .gamepadClickable(cornerRadius = 10.dp) {
+                                            SettingsRepository.updateGamepadGenreSizeTier(tier)
+                                        }
+                                        .semantics { contentDescription = label }
+                                        .testTag("settings_gamepad_genre_size_${tier.name.lowercase()}"),
+                                    color = if (isSelected) Color(0xFF16352A) else XboxSurfaceVariant
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (isSelected) DirectCyan else TextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LabeledSlider(
+                        label = stringResource(R.string.gamepad_button_size_title),
+                        valueText = "${(config.gamepadScale * 100).toInt()}%",
+                        value = config.gamepadScale,
+                        onValueChange = { SettingsRepository.updateGamepadScale(it) },
+                        valueRange = 0.75f..1.35f,
+                        accentColor = XboxNeonGreen
+                    )
+                }
                 LabeledSlider(
                     label = if (isEn) "Opacity" else "Độ đậm mờ",
                     valueText = "${(config.gamepadOpacity * 100).toInt()}%",

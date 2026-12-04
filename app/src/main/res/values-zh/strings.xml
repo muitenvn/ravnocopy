@@ -386,6 +386,10 @@
     <string name="gamepad_genre_auto_option">自动 (%1$s)</string>
     <string name="gamepad_genre_manual_badge">手动类型：%1$s</string>
     <string name="gamepad_scale_auto_fit_note">已自动适配屏幕以防按键重叠</string>
+    <string name="gamepad_button_size_title">按键大小</string>
+    <string name="gamepad_size_tier_small">小</string>
+    <string name="gamepad_size_tier_medium">中</string>
+    <string name="gamepad_size_tier_large">大</string>
     <string name="gamepad_current_game_fallback">当前游戏</string>
     <string name="gamepad_preset_standard">Xbox</string>
     <string name="gamepad_preset_fps">射击</string>

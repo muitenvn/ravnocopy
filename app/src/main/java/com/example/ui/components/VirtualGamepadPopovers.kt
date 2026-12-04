@@ -102,6 +102,8 @@ internal fun GamepadNodePopover(
     activeAutoProfile: ResolvedAutoGamepadProfile? = null,
     effectivePreset: GamepadLayoutPreset = config.gamepadLayoutPreset,
     effectiveGenre: DetectedGameGenre = DetectedGameGenre.STANDARD,
+    effectiveLayoutMode: GamepadLayoutMode = config.gamepadLayoutMode,
+    effectiveGenreSizeTier: com.example.data.GamepadGenreSizeTier = config.gamepadGenreSizeTier,
     autoDetectedGenre: DetectedGameGenre = DetectedGameGenre.STANDARD,
     isManualGenreOverride: Boolean = false,
     effectiveFingerCount: GamepadFingerCount = GamepadFingerCount.TWO,
@@ -115,6 +117,8 @@ internal fun GamepadNodePopover(
     customButtonDef: CustomGamepadButtonDef?,
     abxySplitMode: Boolean,
     dpadSplitMode: Boolean,
+    onSelectLayoutMode: (GamepadLayoutMode) -> Unit = { SettingsRepository.updateGamepadLayoutMode(it) },
+    onSelectGenreSizeTier: (com.example.data.GamepadGenreSizeTier) -> Unit = { SettingsRepository.updateGamepadGenreSizeTier(it) },
     onSelectPreset: (GamepadLayoutPreset) -> Unit = { SettingsRepository.updateGamepadLayoutPreset(it) },
     onSelectGenreOverride: (DetectedGameGenre?) -> Unit = {},
     onSelectFingerCount: (GamepadFingerCount, Boolean) -> Unit = { _, _ -> },
@@ -258,6 +262,8 @@ internal fun GamepadNodePopover(
                 if (nodeId == "all") {
                     GlobalPopoverBody(
                         config = config,
+                        effectiveLayoutMode = effectiveLayoutMode,
+                        effectiveGenreSizeTier = effectiveGenreSizeTier,
                         isEnUi = isEnUi,
                         isEditPositionMode = isEditPositionMode,
                         hasActiveGameKey = hasActiveGameKey,
@@ -271,6 +277,8 @@ internal fun GamepadNodePopover(
                         isPerGameFingerOverride = isPerGameFingerOverride,
                         isScaleAutoClamped = isScaleAutoClamped,
                         showMoreOptions = showMoreOptions,
+                        onSelectLayoutMode = onSelectLayoutMode,
+                        onSelectGenreSizeTier = onSelectGenreSizeTier,
                         onSelectPreset = onSelectPreset,
                         onSelectGenreOverride = onSelectGenreOverride,
                         onSelectFingerCount = onSelectFingerCount,
@@ -386,6 +394,8 @@ internal fun GamepadNodePopover(
 @Composable
 private fun GlobalPopoverBody(
     config: AppConfig,
+    effectiveLayoutMode: GamepadLayoutMode,
+    effectiveGenreSizeTier: com.example.data.GamepadGenreSizeTier,
     isEnUi: Boolean,
     isEditPositionMode: Boolean,
     hasActiveGameKey: Boolean,
@@ -399,6 +409,8 @@ private fun GlobalPopoverBody(
     isPerGameFingerOverride: Boolean,
     isScaleAutoClamped: Boolean,
     showMoreOptions: Boolean,
+    onSelectLayoutMode: (GamepadLayoutMode) -> Unit,
+    onSelectGenreSizeTier: (com.example.data.GamepadGenreSizeTier) -> Unit,
     onSelectPreset: (GamepadLayoutPreset) -> Unit,
     onSelectGenreOverride: (DetectedGameGenre?) -> Unit,
     onSelectFingerCount: (GamepadFingerCount, Boolean) -> Unit,
@@ -419,7 +431,7 @@ private fun GlobalPopoverBody(
             stringResource(R.string.gamepad_layout_mode_auto),
             stringResource(R.string.gamepad_layout_mode_per_game)
         ),
-        selectedIndex = when (config.gamepadLayoutMode) {
+        selectedIndex = when (effectiveLayoutMode) {
             GamepadLayoutMode.GLOBAL -> 0
             GamepadLayoutMode.AUTO_BY_GAME -> 1
             GamepadLayoutMode.PER_GAME -> 2
@@ -430,7 +442,7 @@ private fun GlobalPopoverBody(
                 1 -> GamepadLayoutMode.AUTO_BY_GAME
                 else -> GamepadLayoutMode.PER_GAME
             }
-            SettingsRepository.updateGamepadLayoutMode(mode)
+            onSelectLayoutMode(mode)
         },
         bgColor = PopupColors.Surface2,
         minButtonHeight = 32.dp,
@@ -439,7 +451,7 @@ private fun GlobalPopoverBody(
 
     val genreName = localizedGenreShortLabel(effectiveGenre)
 
-    when (config.gamepadLayoutMode) {
+    when (effectiveLayoutMode) {
         GamepadLayoutMode.AUTO_BY_GAME -> {
             if (hasActiveGameKey || activeAutoProfile != null) {
                 val badgeText = when {
@@ -705,14 +717,34 @@ private fun GlobalPopoverBody(
         )
     }
 
-    HudSliderRow(
-        label = stringResource(R.string.vpad_pop_size),
-        valueText = "${(config.gamepadScale * 100).roundToInt()}%",
-        value = config.gamepadScale,
-        valueRange = 0.75f..1.35f,
-        onValueChange = { SettingsRepository.updateGamepadScale(it) },
-        bgColor = PopupColors.Surface2
-    )
+    if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME) {
+        val sizeTiers = com.example.data.GamepadGenreSizeTier.entries
+        HudSectionLabel(text = stringResource(R.string.gamepad_button_size_title))
+        HudSegmentedControl(
+            options = listOf(
+                stringResource(R.string.gamepad_size_tier_small),
+                stringResource(R.string.gamepad_size_tier_medium),
+                stringResource(R.string.gamepad_size_tier_large)
+            ),
+            selectedIndex = sizeTiers.indexOf(effectiveGenreSizeTier).coerceAtLeast(0),
+            onSelect = { idx ->
+                sizeTiers.getOrNull(idx)?.let { onSelectGenreSizeTier(it) }
+            },
+            bgColor = PopupColors.Surface2,
+            minButtonHeight = 32.dp,
+            fontSize = 10.5.sp,
+            tagPrefix = "tuner_genre_size_tier"
+        )
+    } else {
+        HudSliderRow(
+            label = stringResource(R.string.vpad_pop_size),
+            valueText = "${(config.gamepadScale * 100).roundToInt()}%",
+            value = config.gamepadScale,
+            valueRange = 0.75f..1.35f,
+            onValueChange = { SettingsRepository.updateGamepadScale(it) },
+            bgColor = PopupColors.Surface2
+        )
+    }
     if (isScaleAutoClamped) {
         Text(
             text = stringResource(R.string.gamepad_scale_auto_fit_note),
