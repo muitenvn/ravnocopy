@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -292,32 +294,37 @@ fun VirtualGamepadOverlay(
     val abxySplitMode = activeLayer?.abxySplit ?: config.gamepadAbxySplitMode
     val dpadSplitMode = activeLayer?.dpadSplit ?: config.gamepadDpadSplitMode
 
-    val customOffsets = remember(effectiveOffsetsRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
-        mutableStateMapOf<String, ControlOffsetValue>().apply {
-            val parsed = parseControlOffsetValues(effectiveOffsetsRaw)
-            putAll(parsed)
-            parsed["left_shoulder"]?.let { v ->
-                if (v.x != 0f || v.y != 0f) {
-                    if (!containsKey("btn_lt")) put("btn_lt", v)
-                    if (!containsKey("btn_lb")) put("btn_lb", v)
-                    if (!containsKey("btn_l3")) put("btn_l3", v)
-                }
-            }
-            parsed["right_shoulder"]?.let { v ->
-                if (v.x != 0f || v.y != 0f) {
-                    if (!containsKey("btn_r3")) put("btn_r3", v)
-                    if (!containsKey("btn_rb")) put("btn_rb", v)
-                    if (!containsKey("btn_rt")) put("btn_rt", v)
-                }
-            }
-            parsed["center_bar"]?.let { v ->
-                if (v.x != 0f || v.y != 0f) {
-                    if (!containsKey("btn_view")) put("btn_view", v)
-                    if (!containsKey("btn_xbox")) put("btn_xbox", v)
-                    if (!containsKey("btn_menu")) put("btn_menu", v)
-                }
+    // Giữ MỘT instance customOffsets ổn định suốt vòng đời overlay để cử chỉ kéo nút ở lần thứ 2+ không bị bám vào map cũ
+    val customOffsets = remember { mutableStateMapOf<String, ControlOffsetValue>() }
+    var activeDraggingNodeId by remember { mutableStateOf<String?>(null) }
+    val lastSyncedOffsetsKeyHolder = remember { arrayOfNulls<String>(1) }
+    val currentOffsetsSyncKey = "$normGameKey|$effectiveLayoutMode|$smartCatalogVersion|$effectiveOffsetsRaw"
+    if (activeDraggingNodeId == null && lastSyncedOffsetsKeyHolder[0] != currentOffsetsSyncKey) {
+        val parsed = parseControlOffsetValues(effectiveOffsetsRaw)
+        customOffsets.clear()
+        customOffsets.putAll(parsed)
+        parsed["left_shoulder"]?.let { v ->
+            if (v.x != 0f || v.y != 0f) {
+                if (!customOffsets.containsKey("btn_lt")) customOffsets["btn_lt"] = v
+                if (!customOffsets.containsKey("btn_lb")) customOffsets["btn_lb"] = v
+                if (!customOffsets.containsKey("btn_l3")) customOffsets["btn_l3"] = v
             }
         }
+        parsed["right_shoulder"]?.let { v ->
+            if (v.x != 0f || v.y != 0f) {
+                if (!customOffsets.containsKey("btn_r3")) customOffsets["btn_r3"] = v
+                if (!customOffsets.containsKey("btn_rb")) customOffsets["btn_rb"] = v
+                if (!customOffsets.containsKey("btn_rt")) customOffsets["btn_rt"] = v
+            }
+        }
+        parsed["center_bar"]?.let { v ->
+            if (v.x != 0f || v.y != 0f) {
+                if (!customOffsets.containsKey("btn_view")) customOffsets["btn_view"] = v
+                if (!customOffsets.containsKey("btn_xbox")) customOffsets["btn_xbox"] = v
+                if (!customOffsets.containsKey("btn_menu")) customOffsets["btn_menu"] = v
+            }
+        }
+        lastSyncedOffsetsKeyHolder[0] = currentOffsetsSyncKey
     }
 
     val customButtonScales = remember(effectiveScalesRaw, normGameKey, effectiveLayoutMode, smartCatalogVersion) {
@@ -463,6 +470,11 @@ fun VirtualGamepadOverlay(
             val widthCap = (viewportWidthDp.value - 28f) / maxOf(row3UnscaledW, row4UnscaledW, 250f)
             val heightCap = (lowerDeckMaxHDp - headerReserve) / deckUnscaledH.coerceAtLeast(220f)
             minOf(widthCap, heightCap).coerceIn(0.56f, 1.14f)
+        } else if (effectiveLayoutMode == GamepadLayoutMode.AUTO_BY_GAME && perGameLayout == null) {
+            // Bố cục Theo thể loại màn ngang dùng tọa độ độc lập + bộ tách va chạm thực tế -> cho phép mức Lớn (130%) bung đủ cỡ
+            val autoWidthCap = viewportWidthDp.value / 560f
+            val autoHeightCap = viewportHeightDp.value / 270f
+            minOf(autoWidthCap, autoHeightCap).coerceIn(0.76f, 1.40f)
         } else {
             val leftGroupW = lStickUnscaled + dpadUnscaledW + 14f
             val rightGroupW = rStickUnscaled + abxyUnscaledW + 14f
@@ -538,7 +550,9 @@ fun VirtualGamepadOverlay(
 
     fun saveCustomOffsets() {
         ensureAutoSeedBeforeEdit()
-        SettingsRepository.updateGamepadCustomOffsets(serializeControlOffsetValues(customOffsets), normGameKey)
+        val serialized = serializeControlOffsetValues(customOffsets)
+        lastSyncedOffsetsKeyHolder[0] = "$normGameKey|$effectiveLayoutMode|$smartCatalogVersion|$serialized"
+        SettingsRepository.updateGamepadCustomOffsets(serialized, normGameKey)
     }
 
     fun saveButtonScales() {
@@ -822,6 +836,7 @@ fun VirtualGamepadOverlay(
     }
 
     fun Modifier.trackNodeBounds(key: String): Modifier = this.onGloballyPositioned { coords ->
+        if (activeDraggingNodeId != null) return@onGloballyPositioned
         if (!isEditPositionMode && activePopoverNodeId == null && key != "left_stick" && key != "all") {
             return@onGloballyPositioned
         }
@@ -859,7 +874,7 @@ fun VirtualGamepadOverlay(
             val vw = rootSizePx.width.toFloat()
             val vh = rootSizePx.height.toFloat()
             fun dpPx(v: Float): Float = with(density) { v.dp.toPx() }
-            val shoulderBase = minOf(effectiveScale.coerceIn(0.88f, 1.08f), landscapeTopBarScale.coerceAtLeast(0.86f))
+            val shoulderBase = minOf(effectiveScale.coerceIn(0.78f, 1.32f), (landscapeTopBarScale * 1.26f).coerceIn(0.90f, 1.32f))
             val systemBase = minOf(1.0f, landscapeTopBarScale)
 
             fun measuredSizePx(nodeId: String, baseW: Float, baseH: Float, baseScale: Float): Pair<Float, Float> {
@@ -1218,11 +1233,30 @@ fun VirtualGamepadOverlay(
         }
     }
 
+    val latestIsPositionLockedState = rememberUpdatedState(isPositionLocked)
+    val latestApplyNodeOffsetDeltaState = rememberUpdatedState { k: String, dx: Float, dy: Float ->
+        applyNodeOffsetDeltaPx(k, dx, dy)
+    }
+    val latestSaveCustomOffsetsState = rememberUpdatedState { saveCustomOffsets() }
+    val latestOnEditNodeTapState = rememberUpdatedState { k: String ->
+        vibrate(k)
+        selectedButtonId = k
+    }
+    val latestOnEditNodeDoubleTapState = rememberUpdatedState { k: String ->
+        vibrate(k)
+        selectedButtonId = k
+        activePopoverNodeId = k
+        showAddButtonModal = false
+    }
+
     fun Modifier.draggableGamepadNode(key: String): Modifier {
-        val offsetPair = resolveNodeOffsetPx(key)
         val isSelected = isEditPositionMode && (selectedButtonId == key || activePopoverNodeId == key)
+        // Đọc offset trong pha layout (.offset { ... }) để kéo nút KHÔNG kích hoạt recompose cả overlay ở mỗi khung hình
         val base = this
-            .offset { IntOffset(offsetPair.first.roundToInt(), offsetPair.second.roundToInt()) }
+            .offset {
+                val offsetPair = resolveNodeOffsetPx(key)
+                IntOffset(offsetPair.first.roundToInt(), offsetPair.second.roundToInt())
+            }
             .trackNodeBounds(key)
 
         return if (!isEditPositionMode) {
@@ -1249,39 +1283,60 @@ fun VirtualGamepadOverlay(
                 }
             }
 
-            editOutlineModifier
-                .pointerInput(key, isEditPositionMode) {
-                    detectTapGestures(
-                        onTap = {
-                            vibrate(key)
-                            selectedButtonId = key
-                        },
-                        onDoubleTap = {
-                            vibrate(key)
-                            selectedButtonId = key
-                            activePopoverNodeId = key
-                            showAddButtonModal = false
-                        }
-                    )
-                }
-                .then(
-                    if (isPositionLocked) {
-                        Modifier
-                    } else {
-                        Modifier.pointerInput(key, isEditPositionMode, isPositionLocked) {
-                            detectDragGestures(
-                                onDragStart = { selectedButtonId = key },
-                                onDragEnd = { saveCustomOffsets() },
-                                onDragCancel = { saveCustomOffsets() },
-                                onDrag = { change, dragAmount ->
+            // Gộp chạm/chạm đúp và kéo vào MỘT pointerInput duy nhất + rememberUpdatedState để kéo lần 1, 2, N đều mượt đều
+            editOutlineModifier.pointerInput(key, isEditPositionMode) {
+                var lastTapUpMs = 0L
+                val dragSlopPx = (viewConfiguration.touchSlop * 0.65f).coerceAtLeast(4f)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragged = false
+                    var pendingDrag = Offset.Zero
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (dragged) {
                                     change.consume()
-                                    selectedButtonId = key
-                                    applyNodeOffsetDeltaPx(key, dragAmount.x, dragAmount.y)
                                 }
-                            )
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (!dragged) {
+                                pendingDrag += delta
+                                if (!latestIsPositionLockedState.value && pendingDrag.getDistance() >= dragSlopPx) {
+                                    dragged = true
+                                    activeDraggingNodeId = key
+                                    selectedButtonId = key
+                                    change.consume()
+                                    latestApplyNodeOffsetDeltaState.value(key, pendingDrag.x, pendingDrag.y)
+                                }
+                            } else if (delta != Offset.Zero) {
+                                change.consume()
+                                latestApplyNodeOffsetDeltaState.value(key, delta.x, delta.y)
+                            }
+                        }
+                    } finally {
+                        if (dragged) {
+                            if (activeDraggingNodeId == key) {
+                                activeDraggingNodeId = null
+                            }
+                            latestSaveCustomOffsetsState.value()
+                            lastTapUpMs = 0L
                         }
                     }
-                )
+                    if (!dragged) {
+                        val nowMs = SystemClock.uptimeMillis()
+                        if (nowMs - lastTapUpMs <= viewConfiguration.doubleTapTimeoutMillis) {
+                            lastTapUpMs = 0L
+                            latestOnEditNodeDoubleTapState.value(key)
+                        } else {
+                            lastTapUpMs = nowMs
+                            latestOnEditNodeTapState.value(key)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1935,7 +1990,7 @@ fun VirtualGamepadOverlay(
             }
         } else {
             // Bố cục màn hình ngang: tối ưu theo ma trận 13 thể loại × 2/3/4 ngón
-            val landscapeShoulderBase = minOf(effectiveScale.coerceIn(0.88f, 1.08f), landscapeTopBarScale.coerceAtLeast(0.86f))
+            val landscapeShoulderBase = minOf(effectiveScale.coerceIn(0.78f, 1.32f), (landscapeTopBarScale * 1.26f).coerceIn(0.90f, 1.32f))
             val landscapeSystemBase = minOf(1.0f, landscapeTopBarScale)
 
             // Top Shoulder Triggers & L3/R3 Individual Draggable Buttons

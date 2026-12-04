@@ -397,12 +397,11 @@ enum class GamepadFingerCount(val fingers: Int) {
 }
 
 enum class GamepadGenreSizeTier(val scaleMultiplier: Float) {
-    // Theo chuẩn công thái học cảm ứng di động (ABXY 46dp):
-    // SMALL ~40dp (ngưỡng tối thiểu ~7.5mm tránh bấm trượt), MEDIUM ~46-52dp (chuẩn 48dp / 9-10mm),
-    // LARGE ~52-59dp (~10.5-12mm bề rộng ngón cái) kết hợp safeScaleCap chống chồng nút.
-    SMALL(0.87f),
-    MEDIUM(1.00f),
-    LARGE(1.13f);
+    // 3 mức cỡ nút rõ rệt cho chế độ Theo thể loại (kết hợp bộ tách va chạm thực tế):
+    // SMALL (86%) ~40dp gọn màn hình, MEDIUM (108%) ~50dp chuẩn dễ bấm, LARGE (130%) ~60dp to rõ dễ thao tác.
+    SMALL(0.86f),
+    MEDIUM(1.08f),
+    LARGE(1.30f);
 
     companion object {
         fun fromNameOrDefault(raw: String?): GamepadGenreSizeTier =

@@ -464,19 +464,21 @@ class GamepadGenreFingerProfilesTest {
     fun genreSizeTiersStayCollisionFreeAcrossAll39ProfilesAndViewports() {
         val viewports = listOf(
             860f to 390f, // 20:9 phone landscape
+            800f to 360f, // compact 20:9 phone landscape
             720f to 405f  // 16:9 phone landscape
         )
         assertEquals(3, GamepadGenreSizeTier.entries.size)
-        assertEquals(0.87f, GamepadGenreSizeTier.SMALL.scaleMultiplier, 0.001f)
-        assertEquals(1.00f, GamepadGenreSizeTier.MEDIUM.scaleMultiplier, 0.001f)
-        assertEquals(1.13f, GamepadGenreSizeTier.LARGE.scaleMultiplier, 0.001f)
+        assertEquals(0.86f, GamepadGenreSizeTier.SMALL.scaleMultiplier, 0.001f)
+        assertEquals(1.08f, GamepadGenreSizeTier.MEDIUM.scaleMultiplier, 0.001f)
+        assertEquals(1.30f, GamepadGenreSizeTier.LARGE.scaleMultiplier, 0.001f)
 
         for (tier in GamepadGenreSizeTier.entries) {
-            val baseScale = tier.scaleMultiplier
             for (genre in DetectedGameGenre.entries) {
                 for (fingers in GamepadFingerCount.entries) {
                     val profile = GamepadGenreFingerProfiles.buildProfile(genre, fingers)
                     for ((vw, vh) in viewports) {
+                        val safeCap = minOf(vw / 560f, vh / 270f).coerceIn(0.76f, 1.40f)
+                        val baseScale = minOf(tier.scaleMultiplier, safeCap)
                         val specs = mutableListOf<LandscapeLayoutNodeSpec>()
                         specs.add(
                             LandscapeLayoutNodeSpec(
