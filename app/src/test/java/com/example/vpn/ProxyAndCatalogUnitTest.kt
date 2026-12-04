@@ -370,5 +370,120 @@ class ProxyAndCatalogUnitTest {
         assertEquals("japaneast.cloudapp.azure.com", parsed.bypassServers.first().azureEndpoint)
         assertEquals(ServerKind.BYPASS, parsed.bypassServers.first().kind)
     }
+
+    @Test
+    fun catalogAntiRollbackGuard_rejectsOlderUpdatedAtAndEmptyList() {
+        // Older incoming catalog (regression to 2026-11-28) must be rejected when local is newer (2026-12-04)
+        assertTrue(
+            RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                existingUpdatedAtIso = "2026-12-04T05:00:00Z",
+                incomingUpdatedAtIso = "2026-11-28T15:08:18Z",
+                existingCount = 24,
+                incomingCount = 24
+            )
+        )
+        // Empty incoming list must never overwrite an existing non-empty list, even with newer timestamp
+        assertTrue(
+            RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                existingUpdatedAtIso = "2026-12-04T05:00:00Z",
+                incomingUpdatedAtIso = "2026-12-05T05:00:00Z",
+                existingCount = 24,
+                incomingCount = 0
+            )
+        )
+        // Newer non-empty incoming catalog must be accepted
+        assertFalse(
+            RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                existingUpdatedAtIso = "2026-12-04T05:00:00Z",
+                incomingUpdatedAtIso = "2026-12-04T07:00:00Z",
+                existingCount = 24,
+                incomingCount = 20
+            )
+        )
+        // Equal timestamp non-empty catalog must be accepted
+        assertFalse(
+            RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                existingUpdatedAtIso = "2026-12-04T05:00:00Z",
+                incomingUpdatedAtIso = "2026-12-04T05:00:00Z",
+                existingCount = 24,
+                incomingCount = 24
+            )
+        )
+        // First-time load when existing list is empty accepts valid incoming catalog
+        assertFalse(
+            RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                existingUpdatedAtIso = null,
+                incomingUpdatedAtIso = "2026-12-04T05:00:00Z",
+                existingCount = 0,
+                incomingCount = 24
+            )
+        )
+    }
+
+    @Test
+    fun selectNewestCandidate_picksNewestAndIdentifiesLaggingMirrors() {
+        fun dummyCatalog(label: String, updatedAt: String) = RemoteServerCatalogData(
+            schemaVersion = 1,
+            updatedAt = updatedAt,
+            bypassServers = emptyList(),
+            proxyServers = emptyList(),
+            proxySources = emptyList(),
+            sourceLabel = label
+        )
+
+        val stale = RemoteServerCatalog.FetchedSourceCandidate(
+            priorityIndex = 0,
+            rawJson = "{}",
+            catalog = dummyCatalog("sever-ravno Raw", "2026-11-28T15:08:18Z"),
+            updatedAtMs = RemoteServerCatalog.parseUpdatedAtEpochMs("2026-11-28T15:08:18Z")
+        )
+        val freshA = RemoteServerCatalog.FetchedSourceCandidate(
+            priorityIndex = 1,
+            rawJson = "{}",
+            catalog = dummyCatalog("sever-ravno Pages", "2026-12-04T05:00:00Z"),
+            updatedAtMs = RemoteServerCatalog.parseUpdatedAtEpochMs("2026-12-04T05:00:00Z")
+        )
+        val freshB = RemoteServerCatalog.FetchedSourceCandidate(
+            priorityIndex = 2,
+            rawJson = "{}",
+            catalog = dummyCatalog("GitHub Pages", "2026-12-04T05:00:00Z"),
+            updatedAtMs = RemoteServerCatalog.parseUpdatedAtEpochMs("2026-12-04T05:00:00Z")
+        )
+
+        val (best, lagging) = RemoteServerCatalog.selectNewestCandidate(listOf(stale, freshA, freshB))
+        assertEquals("sever-ravno Pages", best.catalog.sourceLabel)
+        assertEquals(1, lagging.size)
+        assertEquals("sever-ravno Raw", lagging.first().catalog.sourceLabel)
+    }
+
+    @Test
+    fun isCatalogOutdatedWarning_usesThreeDayThreshold() {
+        val nowMs = RemoteServerCatalog.parseUpdatedAtEpochMs("2026-12-04T12:00:00Z")
+        // 2 days old -> no warning
+        assertFalse(
+            RemoteServerCatalog.isCatalogOutdatedWarning(
+                updatedAtIso = "2026-12-02T12:00:00Z",
+                fallbackSyncMs = 0L,
+                nowMs = nowMs
+            )
+        )
+        // Exactly 3 days old -> not strictly older than 3 days
+        assertFalse(
+            RemoteServerCatalog.isCatalogOutdatedWarning(
+                updatedAtIso = "2026-12-01T12:00:00Z",
+                fallbackSyncMs = 0L,
+                nowMs = nowMs
+            )
+        )
+        // 3 days + 1 minute -> gentle warning enabled
+        assertTrue(
+            RemoteServerCatalog.isCatalogOutdatedWarning(
+                updatedAtIso = "2026-12-01T11:59:00Z",
+                fallbackSyncMs = 0L,
+                nowMs = nowMs
+            )
+        )
+    }
 }
+
 

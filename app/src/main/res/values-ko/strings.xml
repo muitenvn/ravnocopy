@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">방금 전</string>
     <string name="server_catalog_age_minutes">%1$d분 전</string>
     <string name="server_catalog_age_hours">%1$d시간 전</string>
+    <string name="server_catalog_age_days">%1$d일 전</string>
+    <string name="server_catalog_updated_meta">업데이트: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">기기 저장소</string>
+    <string name="server_catalog_outdated_hint">목록이 3일 이상 오래되었습니다 — 업데이트를 눌러 새로고침하세요.</string>
     <string name="server_catalog_diff_summary">최근 동기화: +%1$d개 신규 · %2$d개 변경 · %3$d개 제거</string>
     <string name="server_catalog_diff_unchanged">최근 동기화: 변경 없음 (이미 최신)</string>
     <string name="confirm_switch_tv_title">TV 모드로 전환할까요?</string>

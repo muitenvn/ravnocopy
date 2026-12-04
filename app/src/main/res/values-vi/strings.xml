@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">vừa xong</string>
     <string name="server_catalog_age_minutes">%1$d phút trước</string>
     <string name="server_catalog_age_hours">%1$d giờ trước</string>
+    <string name="server_catalog_age_days">%1$d ngày trước</string>
+    <string name="server_catalog_updated_meta">Cập nhật: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">Bộ nhớ máy</string>
+    <string name="server_catalog_outdated_hint">Danh sách đã cũ hơn 3 ngày — bấm Cập nhật để làm mới.</string>
     <string name="server_catalog_diff_summary">Lần quét vừa rồi: +%1$d mới · %2$d thay đổi · %3$d đã gỡ</string>
     <string name="server_catalog_diff_unchanged">Lần quét vừa rồi: không có thay đổi (đã là bản mới nhất)</string>
     <string name="confirm_switch_tv_title">Chuyển sang Giao diện TV?</string>

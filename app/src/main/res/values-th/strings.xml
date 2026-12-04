@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">เมื่อสักครู่</string>
     <string name="server_catalog_age_minutes">%1$d นาทีที่แล้ว</string>
     <string name="server_catalog_age_hours">%1$d ชม. ที่แล้ว</string>
+    <string name="server_catalog_age_days">%1$d วันที่แล้ว</string>
+    <string name="server_catalog_updated_meta">อัปเดต: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">หน่วยความจำเครื่อง</string>
+    <string name="server_catalog_outdated_hint">รายการเก่ากว่า 3 วัน — แตะอัปเดตเพื่อรีเฟรช</string>
     <string name="server_catalog_diff_summary">ซิงค์ล่าสุด: +%1$d ใหม่ · %2$d เปลี่ยนแปลง · %3$d ถูกลบ</string>
     <string name="server_catalog_diff_unchanged">ซิงค์ล่าสุด: ไม่มีการเปลี่ยนแปลง (เป็นรายการล่าสุดแล้ว)</string>
     <string name="confirm_switch_tv_title">สลับเป็นโหมดทีวีไหม?</string>

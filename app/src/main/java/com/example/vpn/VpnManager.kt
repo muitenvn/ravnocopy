@@ -508,17 +508,17 @@ object VpnManager {
                         val rawJson = finalRes.rawJson
                         val catalog = finalRes.catalog
                         val prevState = _state.value
-                        val currentUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(prevState.remoteCatalogUpdatedAt)
-                        val fetchedUpdatedMs = RemoteServerCatalog.parseUpdatedAtEpochMs(catalog.updatedAt)
-                        val shouldKeepExistingNewer = currentUpdatedMs > 0L &&
-                            fetchedUpdatedMs > 0L &&
-                            fetchedUpdatedMs < currentUpdatedMs &&
-                            prevState.remoteBypassServers.isNotEmpty()
+                        val shouldKeepExisting = RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                            existingUpdatedAtIso = prevState.remoteCatalogUpdatedAt,
+                            incomingUpdatedAtIso = catalog.updatedAt,
+                            existingCount = prevState.remoteBypassServers.size,
+                            incomingCount = catalog.bypassServers.size
+                        )
 
                         val syncedAtNow = System.currentTimeMillis()
                         val computedDiff: ServerCatalogSyncDiff
 
-                        if (shouldKeepExistingNewer) {
+                        if (shouldKeepExisting) {
                             val totalBypass = prevState.remoteBypassServers.size.takeIf { it > 0 } ?: getBypassServers().size
                             computedDiff = ServerCatalogSyncDiff(
                                 totalCount = totalBypass,
@@ -528,14 +528,22 @@ object VpnManager {
                                 syncedAtMs = syncedAtNow,
                                 sourceLabel = prevState.remoteCatalogSourceLabel.orEmpty()
                             )
+                            val nextSyncAttemptMs = if (
+                                RemoteServerCatalog.parseUpdatedAtEpochMs(prevState.remoteCatalogUpdatedAt) > 0L
+                            ) {
+                                syncedAtNow
+                            } else {
+                                prevState.lastRemoteCatalogSyncMs
+                            }
                             _state.value = prevState.copy(
-                                lastRemoteCatalogSyncMs = syncedAtNow,
+                                lastRemoteCatalogSyncMs = nextSyncAttemptMs,
                                 lastCatalogSyncDiff = computedDiff,
                                 isSyncingRemoteCatalog = false
                             )
-                            com.example.data.AppLogger.info(
-                                "VPN_CATALOG",
-                                "Kept newer local catalog (${prevState.remoteCatalogUpdatedAt}) over older remote (${catalog.updatedAt})"
+                            val rollbackReason = if (catalog.bypassServers.isEmpty()) "empty_list" else "older_updatedAt"
+                            com.example.data.AppLogger.warn(
+                                RemoteServerCatalog.LOG_TAG_SERVER_CATALOG,
+                                "Rollback detected ($rollbackReason) from ${catalog.sourceLabel}: remote updatedAt=${catalog.updatedAt.ifBlank { "none" }} (${catalog.bypassServers.size}) vs local updatedAt=${prevState.remoteCatalogUpdatedAt.orEmpty().ifBlank { "none" }} (${prevState.remoteBypassServers.size}); keeping local catalog"
                             )
                         } else {
                             val prevList = prevState.remoteBypassServers.ifEmpty { getBypassServers() }
@@ -579,6 +587,7 @@ object VpnManager {
                                 remoteBypassServers = catalog.bypassServers,
                                 remoteProxySeeds = catalog.proxyServers,
                                 remoteCatalogSourceLabel = catalog.sourceLabel,
+                                remoteCatalogOrigin = CatalogDataOrigin.GITHUB,
                                 remoteCatalogUpdatedAt = catalog.updatedAt.takeIf { it.isNotBlank() } ?: prevState.remoteCatalogUpdatedAt,
                                 lastRemoteCatalogSyncMs = syncedAtNow,
                                 lastCatalogSyncDiff = computedDiff,
@@ -699,14 +708,30 @@ object VpnManager {
                     val fetched = RemoteServerCatalog.fetchFromGitHub(timeoutMs = 2800)
                     if (fetched != null) {
                         val (rawJson, catalog) = fetched
-                        cachedRemoteProxySources = catalog.proxySources.ifEmpty { RemoteServerCatalog.DEFAULT_PROXY_SOURCES }
-                        (context ?: appContext)?.let { RemoteServerCatalog.saveCachedCatalog(it, rawJson, catalog.sourceLabel) }
-                        _state.value = _state.value.copy(
-                            remoteBypassServers = catalog.bypassServers,
-                            remoteProxySeeds = catalog.proxyServers,
-                            remoteCatalogSourceLabel = catalog.sourceLabel,
-                            lastRemoteCatalogSyncMs = System.currentTimeMillis()
+                        val prevState = _state.value
+                        val keepExisting = RemoteServerCatalog.shouldKeepExistingOverIncoming(
+                            existingUpdatedAtIso = prevState.remoteCatalogUpdatedAt,
+                            incomingUpdatedAtIso = catalog.updatedAt,
+                            existingCount = prevState.remoteBypassServers.size,
+                            incomingCount = catalog.bypassServers.size
                         )
+                        if (keepExisting) {
+                            com.example.data.AppLogger.warn(
+                                RemoteServerCatalog.LOG_TAG_SERVER_CATALOG,
+                                "Quick sync skipped rollback from ${catalog.sourceLabel} (updatedAt=${catalog.updatedAt.ifBlank { "none" }})"
+                            )
+                        } else {
+                            cachedRemoteProxySources = catalog.proxySources.ifEmpty { RemoteServerCatalog.DEFAULT_PROXY_SOURCES }
+                            (context ?: appContext)?.let { RemoteServerCatalog.saveCachedCatalog(it, rawJson, catalog.sourceLabel) }
+                            _state.value = prevState.copy(
+                                remoteBypassServers = catalog.bypassServers,
+                                remoteProxySeeds = catalog.proxyServers,
+                                remoteCatalogSourceLabel = catalog.sourceLabel,
+                                remoteCatalogOrigin = CatalogDataOrigin.GITHUB,
+                                remoteCatalogUpdatedAt = catalog.updatedAt.takeIf { it.isNotBlank() } ?: prevState.remoteCatalogUpdatedAt,
+                                lastRemoteCatalogSyncMs = System.currentTimeMillis()
+                            )
+                        }
                     }
                 }
 
@@ -3096,12 +3121,18 @@ object VpnManager {
             val savedManual = sp.getBoolean(PREF_USER_MANUALLY_SELECTED, false)
             val savedAutoTs = sp.getLong(PREF_LAST_AUTO_SELECT_TS, 0L)
 
+            val loadedOrigin = if (cachedCatalogPair != null && cachedRemoteBypass.isNotEmpty()) {
+                CatalogDataOrigin.LOCAL_CACHE
+            } else {
+                CatalogDataOrigin.BUILT_IN
+            }
             _state.value = _state.value.copy(
                 customServers = customList,
                 liveVerifiedServers = liveList,
                 remoteBypassServers = cachedRemoteBypass,
                 remoteProxySeeds = cachedRemoteProxySeeds,
                 remoteCatalogSourceLabel = cachedCatalogPair?.first?.sourceLabel,
+                remoteCatalogOrigin = loadedOrigin,
                 remoteCatalogUpdatedAt = cachedCatalogPair?.first?.updatedAt?.takeIf { it.isNotBlank() },
                 lastRemoteCatalogSyncMs = cachedCatalogPair?.second ?: 0L,
                 userManuallySelectedServer = savedManual,

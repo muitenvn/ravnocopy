@@ -206,36 +206,36 @@ internal fun TvServersScreen(
         runCatching { targetReq?.requestFocus() }
     }
 
-    // Dữ liệu thời điểm cập nhật danh sách (S1)
-    val tvFormattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-        RemoteServerCatalog.formatUpdatedAtForDisplay(
-            vpnState.remoteCatalogUpdatedAt,
-            vpnState.lastRemoteCatalogSyncMs
-        )
-    }
+    // Dữ liệu độ mới & nguồn danh sách máy chủ (S1/S2)
     val tvCatalogAgeMinutes = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
         RemoteServerCatalog.getCatalogAgeMinutes(
             vpnState.remoteCatalogUpdatedAt,
             vpnState.lastRemoteCatalogSyncMs
         )
     }
-    val tvIsStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-        RemoteServerCatalog.isCatalogStale(
+    val tvIsOutdatedCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+        RemoteServerCatalog.isCatalogOutdatedWarning(
             vpnState.remoteCatalogUpdatedAt,
             vpnState.lastRemoteCatalogSyncMs
         )
     }
-    val tvAgeText = when {
-        tvCatalogAgeMinutes < 0L -> null
+    val tvRelativeTimeText = when {
+        tvCatalogAgeMinutes < 0L -> stringResource(R.string.server_catalog_default_list)
         tvCatalogAgeMinutes < 1L -> stringResource(R.string.server_catalog_age_just_now)
         tvCatalogAgeMinutes < 60L -> stringResource(R.string.server_catalog_age_minutes, tvCatalogAgeMinutes.toInt())
-        else -> stringResource(R.string.server_catalog_age_hours, (tvCatalogAgeMinutes / 60L).toInt())
+        tvCatalogAgeMinutes < 24L * 60L -> stringResource(R.string.server_catalog_age_hours, (tvCatalogAgeMinutes / 60L).toInt())
+        else -> stringResource(R.string.server_catalog_age_days, (tvCatalogAgeMinutes / (24L * 60L)).toInt())
     }
-    val tvDisplayStamp = when {
-        tvFormattedUpdatedAt == null -> stringResource(R.string.server_catalog_default_list)
-        tvAgeText != null -> "$tvFormattedUpdatedAt • $tvAgeText"
-        else -> tvFormattedUpdatedAt
+    val tvCatalogSourceText = when (vpnState.remoteCatalogOrigin) {
+        com.example.vpn.CatalogDataOrigin.GITHUB -> stringResource(R.string.server_catalog_source_github)
+        com.example.vpn.CatalogDataOrigin.LOCAL_CACHE,
+        com.example.vpn.CatalogDataOrigin.BUILT_IN -> stringResource(R.string.server_catalog_source_local)
     }
+    val tvCatalogMetaLine = stringResource(
+        R.string.server_catalog_updated_meta,
+        tvRelativeTimeText,
+        tvCatalogSourceText
+    )
 
     val categories = buildList {
         add("ALL" to stringResource(R.string.tv_srv_all_count, allServers.size))
@@ -383,8 +383,8 @@ internal fun TvServersScreen(
                 isEn = isEn,
                 isTestingAll = isTestingAll,
                 isSyncingCatalog = vpnState.isSyncingRemoteCatalog,
-                displayStamp = tvDisplayStamp,
-                isStaleCatalog = tvIsStaleCatalog,
+                displayMetaLine = tvCatalogMetaLine,
+                isOutdatedCatalog = tvIsOutdatedCatalog,
                 syncDiff = vpnState.lastCatalogSyncDiff,
                 scale = scale,
                 primaryActionFocusRequester = detailPrimaryFocusRequester,
@@ -602,8 +602,8 @@ private fun TvServerDetailPane(
     isEn: Boolean,
     isTestingAll: Boolean,
     isSyncingCatalog: Boolean,
-    displayStamp: String,
-    isStaleCatalog: Boolean,
+    displayMetaLine: String,
+    isOutdatedCatalog: Boolean,
     syncDiff: com.example.vpn.ServerCatalogSyncDiff?,
     scale: Float,
     primaryActionFocusRequester: FocusRequester,
@@ -889,7 +889,7 @@ private fun TvServerDetailPane(
 
         Spacer(modifier = Modifier.height((2.dp * scale).coerceAtLeast(1.dp)))
 
-        // Thời điểm cập nhật danh sách (dữ liệu S1)
+        // Độ mới & nguồn danh sách máy chủ (S1/S2)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -897,8 +897,8 @@ private fun TvServerDetailPane(
             verticalArrangement = Arrangement.spacedBy((3.dp * scale).coerceAtLeast(2.dp))
         ) {
             Text(
-                text = stringResource(R.string.server_catalog_last_updated, displayStamp),
-                color = if (isStaleCatalog) TvWarn else TvMuted,
+                text = displayMetaLine,
+                color = if (isOutdatedCatalog) TvWarn else TvMuted,
                 fontFamily = SpaceGroteskFontFamily,
                 fontSize = (12f * scale).coerceAtLeast(10.5f).sp,
                 fontWeight = FontWeight.Medium,
@@ -926,9 +926,9 @@ private fun TvServerDetailPane(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (isStaleCatalog) {
+            if (isOutdatedCatalog) {
                 Text(
-                    text = stringResource(R.string.server_catalog_stale_hint),
+                    text = stringResource(R.string.server_catalog_outdated_hint),
                     color = TvWarn,
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = (11.5f * scale).coerceAtLeast(10f).sp,

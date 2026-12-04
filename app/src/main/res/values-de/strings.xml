@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">gerade eben</string>
     <string name="server_catalog_age_minutes">vor %1$d Min.</string>
     <string name="server_catalog_age_hours">vor %1$d Std.</string>
+    <string name="server_catalog_age_days">vor %1$d Tg.</string>
+    <string name="server_catalog_updated_meta">Aktualisiert: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">Gerätespeicher</string>
+    <string name="server_catalog_outdated_hint">Liste ist über 3 Tage alt — zum Aktualisieren tippen.</string>
     <string name="server_catalog_diff_summary">Letzter Abgleich: +%1$d neu · %2$d geändert · %3$d entfernt</string>
     <string name="server_catalog_diff_unchanged">Letzter Abgleich: keine Änderungen (bereits aktuell)</string>
     <string name="confirm_switch_tv_title">Zum TV-Modus wechseln?</string>

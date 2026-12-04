@@ -1154,34 +1154,29 @@ fun ServersScreen(
         }
 
         item(key = "servers_catalog_updated_meta") {
-            val formattedUpdatedAt = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-                com.example.vpn.RemoteServerCatalog.formatUpdatedAtForDisplay(
-                    vpnState.remoteCatalogUpdatedAt,
-                    vpnState.lastRemoteCatalogSyncMs
-                )
-            }
             val catalogAgeMinutes = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
                 com.example.vpn.RemoteServerCatalog.getCatalogAgeMinutes(
                     vpnState.remoteCatalogUpdatedAt,
                     vpnState.lastRemoteCatalogSyncMs
                 )
             }
-            val isStaleCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
-                com.example.vpn.RemoteServerCatalog.isCatalogStale(
+            val isOutdatedCatalog = remember(vpnState.remoteCatalogUpdatedAt, vpnState.lastRemoteCatalogSyncMs) {
+                com.example.vpn.RemoteServerCatalog.isCatalogOutdatedWarning(
                     vpnState.remoteCatalogUpdatedAt,
                     vpnState.lastRemoteCatalogSyncMs
                 )
             }
-            val ageText = when {
-                catalogAgeMinutes < 0L -> null
+            val relativeTimeText = when {
+                catalogAgeMinutes < 0L -> stringResource(R.string.server_catalog_default_list)
                 catalogAgeMinutes < 1L -> stringResource(R.string.server_catalog_age_just_now)
                 catalogAgeMinutes < 60L -> stringResource(R.string.server_catalog_age_minutes, catalogAgeMinutes.toInt())
-                else -> stringResource(R.string.server_catalog_age_hours, (catalogAgeMinutes / 60L).toInt())
+                catalogAgeMinutes < 24L * 60L -> stringResource(R.string.server_catalog_age_hours, (catalogAgeMinutes / 60L).toInt())
+                else -> stringResource(R.string.server_catalog_age_days, (catalogAgeMinutes / (24L * 60L)).toInt())
             }
-            val displayStamp = when {
-                formattedUpdatedAt == null -> stringResource(R.string.server_catalog_default_list)
-                ageText != null -> "$formattedUpdatedAt • $ageText"
-                else -> formattedUpdatedAt
+            val sourceText = when (vpnState.remoteCatalogOrigin) {
+                com.example.vpn.CatalogDataOrigin.GITHUB -> stringResource(R.string.server_catalog_source_github)
+                com.example.vpn.CatalogDataOrigin.LOCAL_CACHE,
+                com.example.vpn.CatalogDataOrigin.BUILT_IN -> stringResource(R.string.server_catalog_source_local)
             }
             val syncDiff = vpnState.lastCatalogSyncDiff
             Column(
@@ -1192,8 +1187,8 @@ fun ServersScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.server_catalog_last_updated, displayStamp),
-                    color = if (isStaleCatalog) Color(0xFFE3B341) else TextSecondary,
+                    text = stringResource(R.string.server_catalog_updated_meta, relativeTimeText, sourceText),
+                    color = if (isOutdatedCatalog) Color(0xFFE3B341) else TextSecondary,
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -1221,9 +1216,9 @@ fun ServersScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (isStaleCatalog) {
+                if (isOutdatedCatalog) {
                     Text(
-                        text = stringResource(R.string.server_catalog_stale_hint),
+                        text = stringResource(R.string.server_catalog_outdated_hint),
                         color = Color(0xFFE3B341),
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.sp,

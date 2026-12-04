@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">только что</string>
     <string name="server_catalog_age_minutes">%1$d мин назад</string>
     <string name="server_catalog_age_hours">%1$d ч назад</string>
+    <string name="server_catalog_age_days">%1$d дн назад</string>
+    <string name="server_catalog_updated_meta">Обновлено: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">Память устройства</string>
+    <string name="server_catalog_outdated_hint">Список старше 3 дней — нажмите Обновить.</string>
     <string name="server_catalog_diff_summary">Последнее обновление: +%1$d новых · %2$d изменено · %3$d удалено</string>
     <string name="server_catalog_diff_unchanged">Последнее обновление: без изменений (уже актуально)</string>
     <string name="confirm_switch_tv_title">Перейти в режим ТВ?</string>

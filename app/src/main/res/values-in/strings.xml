@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">baru saja</string>
     <string name="server_catalog_age_minutes">%1$d mnt lalu</string>
     <string name="server_catalog_age_hours">%1$d jam lalu</string>
+    <string name="server_catalog_age_days">%1$d hari lalu</string>
+    <string name="server_catalog_updated_meta">Diperbarui: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">Cache perangkat</string>
+    <string name="server_catalog_outdated_hint">Daftar lebih dari 3 hari — ketuk Perbarui untuk menyegarkan.</string>
     <string name="server_catalog_diff_summary">Sinkronisasi terakhir: +%1$d baru · %2$d berubah · %3$d dihapus</string>
     <string name="server_catalog_diff_unchanged">Sinkronisasi terakhir: tidak ada perubahan (sudah terbaru)</string>
     <string name="confirm_switch_tv_title">Pindah ke Mode TV?</string>

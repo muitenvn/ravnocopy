@@ -33,6 +33,12 @@ data class RemoteServerCatalogData(
     val sourceLabel: String
 )
 
+enum class CatalogDataOrigin {
+    GITHUB,
+    LOCAL_CACHE,
+    BUILT_IN
+}
+
 enum class CatalogFetchFailureReason {
     NO_NETWORK,
     UNREACHABLE_OR_TIMEOUT,
@@ -67,8 +73,10 @@ object RemoteServerCatalog {
     private const val KEY_REMOTE_CATALOG_SOURCE = "remote_server_catalog_source_v1"
     private const val KEY_REMOTE_CATALOG_SYNCED_AT = "remote_server_catalog_synced_at_v1"
 
+    const val LOG_TAG_SERVER_CATALOG = "SERVER-CATALOG"
     const val AUTO_SYNC_CATALOG_INTERVAL_MS = 2L * 60L * 60L * 1000L // 2 giờ
-    const val STALE_CATALOG_AGE_MS = 4L * 60L * 60L * 1000L // 4 giờ
+    const val STALE_CATALOG_AGE_MS = 4L * 60L * 60L * 1000L // 4 giờ (làm mới nền)
+    const val OUTDATED_WARNING_AGE_MS = 3L * 24L * 60L * 60L * 1000L // 3 ngày (nhắc nhẹ UI)
     const val STALE_RETRY_COOLDOWN_MS = 15L * 60L * 1000L // 15 phút khi dữ liệu đang cũ >4h
 
     fun parseUpdatedAtEpochMs(rawIso: String?): Long {
@@ -109,6 +117,28 @@ object RemoteServerCatalog {
     ): Boolean {
         val effectiveMs = resolveEffectiveUpdatedAtMs(updatedAtIso, fallbackSyncMs)
         return effectiveMs > 0L && (nowMs - effectiveMs) > STALE_CATALOG_AGE_MS
+    }
+
+    fun isCatalogOutdatedWarning(
+        updatedAtIso: String?,
+        fallbackSyncMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val effectiveMs = resolveEffectiveUpdatedAtMs(updatedAtIso, fallbackSyncMs)
+        return effectiveMs > 0L && (nowMs - effectiveMs) > OUTDATED_WARNING_AGE_MS
+    }
+
+    fun shouldKeepExistingOverIncoming(
+        existingUpdatedAtIso: String?,
+        incomingUpdatedAtIso: String?,
+        existingCount: Int,
+        incomingCount: Int
+    ): Boolean {
+        if (existingCount <= 0) return false
+        if (incomingCount <= 0) return true
+        val existingMs = parseUpdatedAtEpochMs(existingUpdatedAtIso)
+        val incomingMs = parseUpdatedAtEpochMs(incomingUpdatedAtIso)
+        return existingMs > 0L && incomingMs > 0L && incomingMs < existingMs
     }
 
     fun getCatalogAgeMinutes(
@@ -174,12 +204,28 @@ object RemoteServerCatalog {
         )
     )
 
-    private data class FetchedSourceCandidate(
+    internal data class FetchedSourceCandidate(
         val priorityIndex: Int,
         val rawJson: String,
         val catalog: RemoteServerCatalogData,
         val updatedAtMs: Long
     )
+
+    internal fun selectNewestCandidate(
+        candidates: List<FetchedSourceCandidate>
+    ): Pair<FetchedSourceCandidate, List<FetchedSourceCandidate>> {
+        val best = candidates.minWithOrNull(
+            compareByDescending<FetchedSourceCandidate> { it.updatedAtMs }
+                .thenBy { it.priorityIndex }
+        ) ?: candidates.first()
+        val lagging = candidates.filter { cand ->
+            cand !== best &&
+                best.updatedAtMs > 0L &&
+                cand.updatedAtMs > 0L &&
+                cand.updatedAtMs < best.updatedAtMs
+        }
+        return best to lagging
+    }
 
     suspend fun fetchFromGitHub(
         timeoutMs: Int = 4500,
@@ -212,7 +258,13 @@ object RemoteServerCatalog {
                             val raw = downloadText(finalUrl, timeoutMs) ?: return@async null
                             anyDownloaded.set(true)
                             val parsed = parseCatalogJson(raw, sourceLabel = label) ?: return@async null
-                            if (parsed.bypassServers.isNotEmpty() || parsed.proxyServers.isNotEmpty() || parsed.proxySources.isNotEmpty()) {
+                            if (parsed.bypassServers.isEmpty()) {
+                                com.example.data.AppLogger.warn(
+                                    LOG_TAG_SERVER_CATALOG,
+                                    "Mirror '$label' returned empty bypassServers (updatedAt=${parsed.updatedAt.ifBlank { "none" }}); ignoring"
+                                )
+                            }
+                            if (parsed.bypassServers.isNotEmpty() || parsed.proxyServers.isNotEmpty()) {
                                 FetchedSourceCandidate(
                                     priorityIndex = idx,
                                     rawJson = raw,
@@ -239,10 +291,13 @@ object RemoteServerCatalog {
             }
 
             // Chọn nguồn MỚI NHẤT theo updatedAt; nếu bằng nhau giữ đúng thứ tự ưu tiên ban đầu
-            val best = candidates.minWithOrNull(
-                compareByDescending<FetchedSourceCandidate> { it.updatedAtMs }
-                    .thenBy { it.priorityIndex }
-            ) ?: candidates.first()
+            val (best, lagging) = selectNewestCandidate(candidates)
+            for (staleMirror in lagging) {
+                com.example.data.AppLogger.warn(
+                    LOG_TAG_SERVER_CATALOG,
+                    "Lagging mirror detected: ${staleMirror.catalog.sourceLabel} (updatedAt=${staleMirror.catalog.updatedAt.ifBlank { "none" }}) < ${best.catalog.sourceLabel} (updatedAt=${best.catalog.updatedAt.ifBlank { "none" }})"
+                )
+            }
 
             com.example.data.AppLogger.info(
                 "VPN_CATALOG",
@@ -516,6 +571,28 @@ object RemoteServerCatalog {
 
     fun saveCachedCatalog(context: Context, rawJson: String, sourceLabel: String) {
         try {
+            val incoming = parseCatalogJson(rawJson, sourceLabel = sourceLabel)
+            if (incoming == null || incoming.bypassServers.isEmpty()) {
+                com.example.data.AppLogger.warn(
+                    LOG_TAG_SERVER_CATALOG,
+                    "Blocked saving invalid/empty catalog cache from '$sourceLabel'"
+                )
+                return
+            }
+            val existing = loadCachedCatalog(context)?.first
+            if (existing != null && shouldKeepExistingOverIncoming(
+                    existingUpdatedAtIso = existing.updatedAt,
+                    incomingUpdatedAtIso = incoming.updatedAt,
+                    existingCount = existing.bypassServers.size,
+                    incomingCount = incoming.bypassServers.size
+                )
+            ) {
+                com.example.data.AppLogger.warn(
+                    LOG_TAG_SERVER_CATALOG,
+                    "Blocked cache rollback from '$sourceLabel': incoming updatedAt=${incoming.updatedAt.ifBlank { "none" }} (${incoming.bypassServers.size}) < cached updatedAt=${existing.updatedAt.ifBlank { "none" }} (${existing.bypassServers.size})"
+                )
+                return
+            }
             val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             sp.edit()
                 .putString(KEY_REMOTE_CATALOG_JSON, rawJson)

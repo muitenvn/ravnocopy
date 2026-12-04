@@ -241,6 +241,56 @@ def http_get_text(url: str, timeout: float = 10.0, max_bytes: int = 4 * 1024 * 1
         return None
 
 
+def parse_iso_utc(raw: Optional[str]) -> Optional[dt.datetime]:
+    text = (raw or "").strip()
+    if not text:
+        return None
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = dt.datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def read_existing_updated_at(path: str) -> Optional[str]:
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        val = data.get("updatedAt")
+        return str(val).strip() if isinstance(val, str) and val.strip() else None
+    except Exception:
+        return None
+
+
+def evaluate_catalog_write_guard(
+    existing_updated_at: Optional[str],
+    new_updated_at: str,
+    new_server_count: int,
+    min_servers: int,
+) -> Tuple[bool, str]:
+    """Blocks overwriting catalog with an empty/under-threshold list or an older updatedAt."""
+    if new_server_count <= 0:
+        return False, "No verified servers found (0); keeping existing catalog unchanged."
+    if new_server_count < min_servers:
+        return (
+            False,
+            f"Verified count ({new_server_count}) < safety minimum ({min_servers}); keeping existing catalog unchanged.",
+        )
+    existing_dt = parse_iso_utc(existing_updated_at)
+    new_dt = parse_iso_utc(new_updated_at)
+    if existing_dt is not None and new_dt is not None and new_dt < existing_dt:
+        return (
+            False,
+            f"New updatedAt ({new_updated_at}) is older than existing ({existing_updated_at}); refusing rollback.",
+        )
+    return True, ""
+
+
 def parse_existing_catalog(path: str) -> List[Candidate]:
     if not path or not os.path.isfile(path):
         return []
@@ -1092,20 +1142,30 @@ def run_hunt(
         "wavesCompleted": waves_completed,
     }
 
+    existing_updated_at = read_existing_updated_at(output_path)
+    can_write, guard_reason = evaluate_catalog_write_guard(
+        existing_updated_at=existing_updated_at,
+        new_updated_at=now_iso,
+        new_server_count=len(final_nodes),
+        min_servers=min_servers,
+    )
     saved = False
     skip_reason = ""
-    if len(final_nodes) < min_servers:
-        skip_reason = f"Verified count ({len(final_nodes)}) < safety minimum ({min_servers}); keeping existing {output_path} unchanged."
+    if not can_write:
+        skip_reason = f"{guard_reason} ({output_path})"
         print(f"[SAFEGUARD] {skip_reason}", flush=True)
     elif dry_run:
         skip_reason = "Dry-run mode enabled; skipped writing file."
         print(f"[DRY-RUN] Would write {len(final_nodes)} verified Bypass servers to {output_path}", flush=True)
     else:
         payload = build_catalog_payload(final_nodes, now_iso, hunt_stats=hunt_stats)
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-        with open(output_path, "w", encoding="utf-8") as f:
+        out_dir = os.path.dirname(os.path.abspath(output_path))
+        os.makedirs(out_dir, exist_ok=True)
+        tmp_path = f"{output_path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
             f.write("\n")
+        os.replace(tmp_path, output_path)
         saved = True
         print(
             f"[SAVED] Wrote {len(final_nodes)} verified Bypass servers to {output_path} "
@@ -1244,7 +1304,17 @@ def run_self_test() -> int:
     for req_key in ("id", "name", "flag", "ip", "port", "azureEndpoint", "description", "countryCode"):
         assert req_key in first_srv and first_srv[req_key], f"Missing {req_key}"
 
-    print("SELF-TEST PASSED: all safety filters, parsers, /24 diversity, dynamic ceiling, and schema checks OK.")
+    # 6. Anti-rollback & empty-list write guard (S2)
+    ok_empty, _ = evaluate_catalog_write_guard("2026-12-01T00:00:00Z", "2026-12-04T00:00:00Z", 0, 0)
+    assert ok_empty is False, "Empty server list must NEVER overwrite catalog"
+    ok_below, _ = evaluate_catalog_write_guard("2026-12-01T00:00:00Z", "2026-12-04T00:00:00Z", 10, 15)
+    assert ok_below is False, "Under-minimum count must not overwrite catalog"
+    ok_rollback, _ = evaluate_catalog_write_guard("2026-12-04T10:00:00Z", "2026-11-28T15:08:18Z", 30, 15)
+    assert ok_rollback is False, "Older updatedAt must NEVER overwrite newer catalog"
+    ok_forward, _ = evaluate_catalog_write_guard("2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", 30, 15)
+    assert ok_forward is True, "Newer updatedAt with enough servers must be allowed"
+
+    print("SELF-TEST PASSED: all safety filters, parsers, /24 diversity, anti-rollback guard, and schema checks OK.")
     return 0
 
 

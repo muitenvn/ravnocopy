@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">just now</string>
     <string name="server_catalog_age_minutes">%1$dm ago</string>
     <string name="server_catalog_age_hours">%1$dh ago</string>
+    <string name="server_catalog_age_days">%1$dd ago</string>
+    <string name="server_catalog_updated_meta">Updated: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">Device cache</string>
+    <string name="server_catalog_outdated_hint">List is over 3 days old — tap Update to refresh.</string>
     <string name="server_catalog_diff_summary">Last sync: +%1$d new · %2$d changed · %3$d removed</string>
     <string name="server_catalog_diff_unchanged">Last sync: no changes (already up to date)</string>
     <string name="confirm_switch_tv_title">Switch to TV Mode?</string>

@@ -579,6 +579,11 @@
     <string name="server_catalog_age_just_now">ahora mismo</string>
     <string name="server_catalog_age_minutes">hace %1$d min</string>
     <string name="server_catalog_age_hours">hace %1$d h</string>
+    <string name="server_catalog_age_days">hace %1$d d</string>
+    <string name="server_catalog_updated_meta">Actualizado: %1$s • %2$s</string>
+    <string name="server_catalog_source_github">GitHub</string>
+    <string name="server_catalog_source_local">Memoria local</string>
+    <string name="server_catalog_outdated_hint">Lista con más de 3 días — pulsa Actualizar para renovar.</string>
     <string name="server_catalog_diff_summary">Última sincronización: +%1$d nuevos · %2$d cambiados · %3$d quitados</string>
     <string name="server_catalog_diff_unchanged">Última sincronización: sin cambios (ya actualizado)</string>
     <string name="confirm_switch_tv_title">¿Cambiar a modo TV?</string>
