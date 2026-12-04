@@ -347,6 +347,10 @@
     <string name="notice_classic_bounce_sub">Đã dừng tự thử lại</string>
     <string name="notice_btn_retry">Thử lại</string>
     <string name="notice_btn_use_new_ui">Dùng giao diện mới</string>
+    <string name="notice_btn_exit_preview">Thoát preview</string>
+    <string name="notice_classic_exit_preview_sub">Bấm 1 lần để về giao diện cổ điển.</string>
+    <string name="notice_classic_retrying_sub">Đang thử lại giao diện cũ (%1$d/2) sau %2$d giây…</string>
+    <string name="notice_classic_exhausted_sub">Đã thử lại 2 lần vẫn bị đẩy. Hãy đăng xuất, đăng nhập lại hoặc chờ vài phút.</string>
     <string name="gamepad_layout_mode_title">Chế độ bố cục tay cầm</string>
     <string name="gamepad_layout_mode_global">Dùng chung</string>
     <string name="gamepad_layout_mode_auto">Theo thể loại</string>

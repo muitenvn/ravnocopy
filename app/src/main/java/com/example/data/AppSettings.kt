@@ -1388,6 +1388,7 @@ object SettingsRepository {
         uiMode: XboxWebUiMode = _config.value.xboxWebUiMode
     ): String {
         if (!url.contains("xbox.com", ignoreCase = true)) return url
+        if (url.contains("/migration/clear", ignoreCase = true)) return url
 
         val effectiveUiMode = uiMode
 

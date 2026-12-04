@@ -347,6 +347,10 @@
     <string name="notice_classic_bounce_sub">หยุดลองใหม่อัตโนมัติแล้ว</string>
     <string name="notice_btn_retry">ลองอีกครั้ง</string>
     <string name="notice_btn_use_new_ui">ใช้หน้าใหม่</string>
+    <string name="notice_btn_exit_preview">ออกจากพรีวิว</string>
+    <string name="notice_classic_exit_preview_sub">แตะครั้งเดียวเพื่อกลับไปหน้าคลาสสิก</string>
+    <string name="notice_classic_retrying_sub">กำลังลองใหม่ (%1$d/2) ใน %2$d วิ…</string>
+    <string name="notice_classic_exhausted_sub">ลองใหม่ 2 ครั้งแล้วยังถูกเปลี่ยนหน้า ลองออกจากระบบแล้วเข้าใหม่หรือรอสักครู่</string>
     <string name="gamepad_layout_mode_title">โหมดการจัดวางปุ่ม</string>
     <string name="gamepad_layout_mode_global">ใช้ร่วมกัน</string>
     <string name="gamepad_layout_mode_auto">ตามแนวเกม</string>

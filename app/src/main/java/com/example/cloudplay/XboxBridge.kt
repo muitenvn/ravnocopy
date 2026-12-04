@@ -546,9 +546,10 @@ class XboxBridge(
                     window.__cpExitPreviewNavToClassic = false;
                     window.__cpLastManualExitEmitAt = 0;
 
+                    window.__cpExitPreviewNetBuffer = window.__cpExitPreviewNetBuffer || [];
                     window.__cpEmitExitPreviewNet = function(rawUrl, statusCode) {
                         try {
-                            if ((window.__cpExitPreviewNetLogCount || 0) >= 25) return;
+                            if ((window.__cpExitPreviewNetLogCount || 0) >= 20) return;
                             const u = new URL(String(rawUrl || ''), location.href);
                             const p = (u.pathname || '/').toLowerCase();
                             if (p.endsWith('.png') || p.endsWith('.jpg') || p.endsWith('.jpeg') || p.endsWith('.webp') ||
@@ -559,20 +560,22 @@ class XboxBridge(
                             }
                             window.__cpExitPreviewNetLogCount = (window.__cpExitPreviewNetLogCount || 0) + 1;
                             let safeHostPath = (u.host || '') + (u.pathname || '/');
-                            try {
-                                const qKeys = [];
-                                u.searchParams.forEach(function(_v, k) {
-                                    const cleanK = String(k || '').replace(/[^a-zA-Z0-9_.-]/g, '');
-                                    if (cleanK && qKeys.indexOf(cleanK) === -1 && qKeys.length < 10) qKeys.push(cleanK);
-                                });
-                                if (qKeys.length > 0) {
-                                    qKeys.sort();
-                                    safeHostPath += '?qkeys=' + qKeys.join(',');
-                                }
-                            } catch (qErr) {}
                             const st = (statusCode === undefined || statusCode === null) ? 'ERR' : String(statusCode);
-                            notify('onRegionUnlockSignal', 'EXIT_PREVIEW_NET|' + safeHostPath + '|' + st);
+                            // Chi luu bo dem trong RAM, chi doc va ghi log WEB-A3-NET sau onPageFinished
+                            if (Array.isArray(window.__cpExitPreviewNetBuffer) && window.__cpExitPreviewNetBuffer.length < 20) {
+                                window.__cpExitPreviewNetBuffer.push(safeHostPath + '=' + st);
+                            }
                         } catch (e) {}
+                    };
+                    window.__cpDrainExitPreviewNetBuffer = function() {
+                        try {
+                            const arr = Array.isArray(window.__cpExitPreviewNetBuffer) ? window.__cpExitPreviewNetBuffer.slice(0, 20) : [];
+                            window.__cpExitPreviewNetBuffer = [];
+                            window.__cpExitPreviewNetLogCount = 0;
+                            return arr;
+                        } catch (e) {
+                            return [];
+                        }
                     };
 
                     window.__cpEmitExitPreviewCkMeta = function(phaseTag) {
@@ -2490,167 +2493,20 @@ class XboxBridge(
                     }
 
                     function armExitPreviewModalWatcher() {
-                        if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) return;
-                        if (window.__cpExitPreviewStage !== 'IDLE') return;
-                        window.__cpExitPreviewStage = 'MODAL_OPENING';
-                        window.__cpExitPreviewArmedAt = Date.now();
-                        window.__cpExitPreviewInFlightFetches = 0;
-                        window.__cpExitPreviewCompletedFetches = 0;
-                        window.__cpExitPreviewLastFetchDoneAt = Date.now();
-                        window.__cpExitPreviewNetLogCount = 0;
-                        window.__cpExitPreviewNavToClassic = false;
-                        window.__cpExitPreviewObserveUntil = Date.now() + 15000;
-                        if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('BEFORE');
-                        notify('onRegionUnlockSignal', 'EXIT_PREVIEW_ARMED|' + getBestExitPreviewGamePayload());
-                        ensureExitPreviewWatcher();
+                        // A6: Khong tu dong bam nut thay nguoi dung; chi ghi nhan thu dong ngu canh game dang mo
+                        emitManualExitPreviewObservation();
                     }
 
                     function ensureExitPreviewWatcher() {
-                        if (exitPreviewWatcherId) clearInterval(exitPreviewWatcherId);
-                        let modalFoundAt = 0;
-                        let autoClickedCancel = false;
-                        let dlgProbed = false;
-                        exitPreviewWatcherId = setInterval(function() {
-                            try {
-                                if (!window.__autoExitPreviewEnabled || isGameplayStreamActiveNow()) {
-                                    window.__cpExitPreviewStage = 'IDLE';
-                                    clearInterval(exitPreviewWatcherId);
-                                    exitPreviewWatcherId = null;
-                                    return;
-                                }
-                                const stage = window.__cpExitPreviewStage;
-                                if (stage !== 'MODAL_OPENING' && stage !== 'OPTING_OUT') {
-                                    clearInterval(exitPreviewWatcherId);
-                                    exitPreviewWatcherId = null;
-                                    return;
-                                }
-                                const now = Date.now();
-                                if (now - (window.__cpExitPreviewArmedAt || now) > 25000) {
-                                    window.__cpExitPreviewStage = 'IDLE';
-                                    clearInterval(exitPreviewWatcherId);
-                                    exitPreviewWatcherId = null;
-                                    return;
-                                }
-
-                                // 1. Chặn bàn phím ảo tự bật lên che nút Hủy/Cancel trong hộp thoại phản hồi
-                                const activeEl = document.activeElement;
-                                if (activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT')) {
-                                    try { activeEl.blur(); } catch (e) {}
-                                }
-
-                                const feedbackDialog = findExitPreviewFeedbackDialog(stage === 'MODAL_OPENING');
-
-                                if (stage === 'MODAL_OPENING') {
-                                    if (!feedbackDialog && !dlgProbed && (now - (window.__cpExitPreviewArmedAt || now) >= 1200)) {
-                                        dlgProbed = true;
-                                        try {
-                                            const dlgs = document.querySelectorAll('[role="dialog"], [aria-modal="true"]');
-                                            const dlgSummary = [];
-                                            for (let di = 0; di < dlgs.length && dlgSummary.length < 3; di++) {
-                                                const el = dlgs[di];
-                                                const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-                                                if (r && (r.width < 40 || r.height < 40)) continue;
-                                                const bLabels = [];
-                                                const bNodes = el.querySelectorAll('button, [role="button"]');
-                                                for (let bi = 0; bi < bNodes.length && bLabels.length < 5; bi++) {
-                                                    const lbl = ((bNodes[bi].innerText || bNodes[bi].textContent || bNodes[bi].getAttribute('aria-label') || '').trim()).replace(/[\r\n|;]+/g, ' ').slice(0, 24);
-                                                    if (lbl) bLabels.push(lbl);
-                                                }
-                                                dlgSummary.push('dlg' + di + '(ta=' + (el.querySelector('textarea') ? 1 : 0) + ',btns=' + bLabels.join('/') + ')');
-                                            }
-                                            const iframes = document.querySelectorAll('iframe');
-                                            const ifHosts = [];
-                                            for (let ii = 0; ii < iframes.length && ifHosts.length < 4; ii++) {
-                                                const src = iframes[ii].getAttribute('src') || '';
-                                                if (!src) continue;
-                                                try {
-                                                    const iu = new URL(src, location.href);
-                                                    ifHosts.push((iu.host || '') + (iu.pathname || '/').slice(0, 32));
-                                                } catch (ie) {}
-                                            }
-                                            notify('onRegionUnlockSignal', 'EXIT_PREVIEW_DLG_PROBE|dlgs=[' + dlgSummary.join(',') + '] iframes=[' + ifHosts.join(',') + ']');
-                                        } catch (pErr) {}
-                                    }
-                                    if (feedbackDialog) {
-                                        if (modalFoundAt === 0) modalFoundAt = now;
-                                        const foundElapsed = now - modalFoundAt;
-                                        if (!autoClickedCancel && foundElapsed >= 280) {
-                                            const btns = feedbackDialog.querySelectorAll('button, [role="button"]');
-                                            let cancelBtn = null;
-                                            let closeBtn = null;
-                                            for (let b = 0; b < btns.length; b++) {
-                                                const btn = btns[b];
-                                                const bTxt = ((btn.innerText || btn.textContent || '').trim()).toLowerCase();
-                                                const bAria = (btn.getAttribute('aria-label') || '').toLowerCase();
-                                                if (bTxt === 'cancel' || bTxt === 'hủy' || bTxt === 'huỷ' || bTxt === 'skip' || bTxt === 'bỏ qua' ||
-                                                    bAria === 'cancel' || bAria === 'hủy' || bAria === 'skip') {
-                                                    cancelBtn = btn;
-                                                    break;
-                                                }
-                                                if (bTxt === 'close' || bTxt === 'đóng' || bTxt === '✕' || bTxt === '×' ||
-                                                    bAria.includes('close') || bAria.includes('đóng')) {
-                                                    closeBtn = btn;
-                                                }
-                                            }
-                                            // Nếu có nút Cancel/Hủy thì bấm ngay; nếu chỉ thấy nút Close của khung OCV đang tải thì đợi 1.8s cho OCV gắn handler xong rồi bấm Close
-                                            const targetBtn = cancelBtn || (foundElapsed >= 1800 ? closeBtn : null);
-                                            if (targetBtn) {
-                                                autoClickedCancel = true;
-                                                startExitPreviewOptOutPhase();
-                                                targetBtn.click();
-                                                return;
-                                            }
-                                        }
-                                    } else if (modalFoundAt > 0) {
-                                        startExitPreviewOptOutPhase();
-                                    }
-                                    return;
-                                }
-
-                                if (stage === 'OPTING_OUT') {
-                                    const optElapsed = now - (window.__cpExitPreviewOptOutStartedAt || now);
-                                    if (optElapsed < 350) return;
-
-                                    const curHost = String(location.hostname || '').toLowerCase();
-                                    const curPath = String(location.pathname || '').toLowerCase();
-                                    if ((curHost === 'www.xbox.com' || curHost === 'xbox.com') && curPath.indexOf('/migrate') === -1) {
-                                        window.__cpExitPreviewNavToClassic = true;
-                                    }
-
-                                    const quietMs = now - (window.__cpExitPreviewLastFetchDoneAt || window.__cpExitPreviewOptOutStartedAt || now);
-                                    const realNavAndIdleReady = !feedbackDialog &&
-                                        window.__cpExitPreviewNavToClassic &&
-                                        window.__cpExitPreviewInFlightFetches === 0 &&
-                                        quietMs >= 350;
-                                    const hardPhase2Deadline = !feedbackDialog && optElapsed >= 5000;
-
-                                    if (realNavAndIdleReady || hardPhase2Deadline) {
-                                        commitExitPreviewNow();
-                                    }
-                                }
-                            } catch (wErr) {}
-                        }, 100);
+                        if (exitPreviewWatcherId) {
+                            clearInterval(exitPreviewWatcherId);
+                            exitPreviewWatcherId = null;
+                        }
                     }
 
                     function isGameplayStreamActiveNow() {
                         return !!(notifiedStreamConnection || window.__activePeerConnection || (location.pathname && location.pathname.indexOf('/launch/') !== -1));
                     }
-
-                    // Chỉ tự động phát hiện hộp thoại phản hồi khi người dùng BẬT tự động chuyển & chọn Giao diện cũ
-                    setInterval(function() {
-                        try {
-                            if (document.hidden || window.__appInBackground) return;
-                            if (!window.__autoExitPreviewEnabled) return;
-                            if (isGameplayStreamActiveNow()) return;
-                            if (location.hostname !== 'play.xbox.com') return;
-                            if (window.__cpExitPreviewStage === 'IDLE') {
-                                const dlg = findExitPreviewFeedbackDialog(false);
-                                if (dlg) {
-                                    armExitPreviewModalWatcher();
-                                }
-                            }
-                        } catch (e) {}
-                    }, 650);
 
                     window.__prepareSwitchToClassicUi = function(targetClassicUrl) {
                         if (isGameplayStreamActiveNow()) return;
@@ -2796,7 +2652,6 @@ class XboxBridge(
                         window.__cpLastManualExitEmitAt = nowMs;
                         window.__cpExitPreviewNetLogCount = 0;
                         window.__cpExitPreviewObserveUntil = nowMs + 15000;
-                        if (window.__cpEmitExitPreviewCkMeta) window.__cpEmitExitPreviewCkMeta('BEFORE');
                         notify('onRegionUnlockSignal', 'EXIT_PREVIEW_MANUAL_CLICK|' + getBestExitPreviewGamePayload());
                     }
 
@@ -2804,11 +2659,7 @@ class XboxBridge(
                         if (isGameplayStreamActiveNow()) return;
                         const target = e.target;
                         if (checkTargetForExitPreviewRow(target)) {
-                            if (window.__autoExitPreviewEnabled) {
-                                armExitPreviewModalWatcher();
-                            } else {
-                                emitManualExitPreviewObservation();
-                            }
+                            emitManualExitPreviewObservation();
                         }
                     }, true);
 
@@ -2818,20 +2669,7 @@ class XboxBridge(
                         if (target) {
                             if (location.hostname === 'play.xbox.com') {
                                 if (checkTargetForExitPreviewRow(target)) {
-                                    if (window.__autoExitPreviewEnabled) {
-                                        armExitPreviewModalWatcher();
-                                    } else {
-                                        emitManualExitPreviewObservation();
-                                    }
-                                } else if (window.__autoExitPreviewEnabled && window.__cpExitPreviewStage === 'MODAL_OPENING') {
-                                    const dlgBtn = target.closest('[role="dialog"] button, [aria-modal="true"] button, button, [role="button"]');
-                                    if (dlgBtn && findExitPreviewFeedbackDialog()) {
-                                        const bTxt = ((dlgBtn.textContent || '').trim()).toLowerCase();
-                                        const bAria = (dlgBtn.getAttribute('aria-label') || '').toLowerCase();
-                                        if (bTxt === 'cancel' || bTxt === 'hủy' || bTxt === 'huỷ' || bTxt === 'submit' || bTxt === 'nộp' || bAria.includes('close') || bAria.includes('đóng') || bTxt === '✕' || bTxt === '×') {
-                                            startExitPreviewOptOutPhase();
-                                        }
-                                    }
+                                    emitManualExitPreviewObservation();
                                 }
                             }
 

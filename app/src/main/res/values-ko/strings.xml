@@ -347,6 +347,10 @@
     <string name="notice_classic_bounce_sub">자동 재시도 일시 중지됨</string>
     <string name="notice_btn_retry">다시 시도</string>
     <string name="notice_btn_use_new_ui">새 UI 사용</string>
+    <string name="notice_btn_exit_preview">프리뷰 종료</string>
+    <string name="notice_classic_exit_preview_sub">한 번 눌러 클래식 UI로 돌아가세요.</string>
+    <string name="notice_classic_retrying_sub">클래식 UI 재시도 (%1$d/2) %2$d초 후…</string>
+    <string name="notice_classic_exhausted_sub">2회 재시도 후에도 이동됩니다. 다시 로그인하거나 잠시 기다려 주세요.</string>
     <string name="gamepad_layout_mode_title">게임패드 배치 모드</string>
     <string name="gamepad_layout_mode_global">공통</string>
     <string name="gamepad_layout_mode_auto">장르별</string>

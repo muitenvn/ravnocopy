@@ -347,6 +347,10 @@
     <string name="notice_classic_bounce_sub">已暂停自动重试</string>
     <string name="notice_btn_retry">重试</string>
     <string name="notice_btn_use_new_ui">使用新版界面</string>
+    <string name="notice_btn_exit_preview">退出预览</string>
+    <string name="notice_classic_exit_preview_sub">点一次返回经典界面。</string>
+    <string name="notice_classic_retrying_sub">将在 %2$d 秒后重试经典界面 (%1$d/2)…</string>
+    <string name="notice_classic_exhausted_sub">重试 2 次后仍被跳回。请退出重新登录，或等待几分钟。</string>
     <string name="gamepad_layout_mode_title">手柄布局模式</string>
     <string name="gamepad_layout_mode_global">通用</string>
     <string name="gamepad_layout_mode_auto">按类型</string>

@@ -347,6 +347,10 @@
     <string name="notice_classic_bounce_sub">Auto-retry paused</string>
     <string name="notice_btn_retry">Retry</string>
     <string name="notice_btn_use_new_ui">Use New UI</string>
+    <string name="notice_btn_exit_preview">Exit preview</string>
+    <string name="notice_classic_exit_preview_sub">Tap once to return to Classic UI.</string>
+    <string name="notice_classic_retrying_sub">Retrying Classic UI (%1$d/2) in %2$ds…</string>
+    <string name="notice_classic_exhausted_sub">Still redirected after 2 retries. Sign out &amp; back in, or wait a few minutes.</string>
     <string name="gamepad_layout_mode_title">Gamepad layout mode</string>
     <string name="gamepad_layout_mode_global">Global</string>
     <string name="gamepad_layout_mode_auto">By Genre</string>
