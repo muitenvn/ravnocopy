@@ -119,9 +119,12 @@ fun VirtualGamepadOverlay(
     var selectedButtonId by remember { mutableStateOf<String?>(null) }
     var showAddButtonModal by remember { mutableStateOf(false) }
     var showEditGrid by remember { mutableStateOf(true) }
-    var leftStickIsTouching by remember { mutableStateOf(false) }
-    var leftStickIsAutoSprinting by remember { mutableStateOf(false) }
-    var leftStickUpProgress by remember { mutableFloatStateOf(0f) }
+    val leftStickSprintState = remember { LeftStickSprintVisualState() }
+    val cachedVibrator = remember(context) { CachedGamepadVibrator(context.applicationContext) }
+    val latestWebViewState = rememberUpdatedState(webView)
+    val jsInputBatcher = remember {
+        GamepadJsInputBatcher(webViewProvider = { latestWebViewState.value })
+    }
 
     var rootSizePx by remember { mutableStateOf(IntSize.Zero) }
     var rootPosInWindow by remember { mutableStateOf(Offset.Zero) }
@@ -496,6 +499,7 @@ fun VirtualGamepadOverlay(
     }
 
     fun releaseAllVirtualInputs() {
+        jsInputBatcher.clearPending()
         webView?.evaluateJavascript(
             "if(window.__cpReleaseAll){window.__cpReleaseAll();}",
             null
@@ -532,6 +536,7 @@ fun VirtualGamepadOverlay(
 
     DisposableEffect(Unit) {
         onDispose {
+            jsInputBatcher.clearPending()
             onOverlayModalOpenChanged(false)
             releaseAllVirtualInputs()
         }
@@ -732,65 +737,12 @@ fun VirtualGamepadOverlay(
     }
 
     fun vibrateWithLevel(level: GamepadHapticLevel, stronger: Boolean = false) {
-        if (level == GamepadHapticLevel.OFF) return
-        try {
-            val dur = if (stronger) (level.durationMs + 10L) else level.durationMs
-            val amp = if (stronger) (level.amplitude + 50).coerceAtMost(255) else level.amplitude
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                val vib = vm?.defaultVibrator
-                if (vib != null && vib.hasVibrator()) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val effect = when {
-                            stronger -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-                            level == GamepadHapticLevel.LIGHT -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                            else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-                        }
-                        vib.vibrate(effect)
-                    } else if (amp > 0) {
-                        vib.vibrate(VibrationEffect.createOneShot(dur, amp))
-                    }
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                if (v != null && v.hasVibrator()) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val effect = when {
-                            stronger -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-                            level == GamepadHapticLevel.LIGHT -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                            else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-                        }
-                        v.vibrate(effect)
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && amp > 0) {
-                        v.vibrate(VibrationEffect.createOneShot(dur, amp))
-                    } else {
-                        v.vibrate(dur)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            try {
-                @Suppress("DEPRECATION")
-                val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                v?.vibrate(level.durationMs.coerceAtLeast(10L))
-            } catch (_: Exception) {}
-        }
+        cachedVibrator.vibrate(level, stronger)
     }
 
     fun vibrate(nodeId: String? = null, stronger: Boolean = false) {
         val level = if (nodeId != null) nodeHaptic(nodeId) else config.gamepadHapticLevel
         vibrateWithLevel(level, stronger)
-    }
-
-    fun dispatchRawButtonJs(buttonIndex: Int, pressed: Boolean, analogValue: Float? = null) {
-        GamepadUiNavigation.observeVirtualSelectStartPassively(buttonIndex, pressed)
-        val v = analogValue ?: if (pressed) 1f else 0f
-        val rv = (v * 100f).roundToInt() / 100f
-        webView?.evaluateJavascript(
-            "window.__cpBtn&&window.__cpBtn($buttonIndex,$pressed,$rv)",
-            null
-        )
     }
 
     fun sendButtonEvent(
@@ -802,18 +754,37 @@ fun VirtualGamepadOverlay(
         val extraTargets = if (nodeId != null) nodeBehavior(nodeId).extraButtons else emptySet()
         val anyHeavy = buttonIndex in setOf(6, 7, 10, 11) || extraTargets.any { it in setOf(6, 7, 10, 11) }
         if (pressed) vibrate(nodeId = nodeId, stronger = anyHeavy)
-        dispatchRawButtonJs(buttonIndex, pressed, analogValue)
+
+        GamepadUiNavigation.observeVirtualSelectStartPassively(buttonIndex, pressed)
+        val primaryVal = analogValue ?: if (pressed) 1f else 0f
+        val isContinuousTriggerAnalog = (buttonIndex == 6 || buttonIndex == 7) && analogValue != null && extraTargets.isEmpty()
+
+        if (isContinuousTriggerAnalog) {
+            jsInputBatcher.queueButtonAndMaybeFlush(
+                buttonIndex = buttonIndex,
+                pressed = pressed,
+                analogValue = primaryVal,
+                coalesceContinuousAnalog = true
+            )
+            return
+        }
+
+        jsInputBatcher.queueButton(buttonIndex, pressed, primaryVal)
         extraTargets.forEach { extraIdx ->
             if (extraIdx != buttonIndex && extraIdx in 0..16) {
-                dispatchRawButtonJs(extraIdx, pressed, if (pressed) 1f else 0f)
+                GamepadUiNavigation.observeVirtualSelectStartPassively(extraIdx, pressed)
+                jsInputBatcher.queueButton(extraIdx, pressed, if (pressed) 1f else 0f)
             }
         }
+        jsInputBatcher.flushNow()
     }
 
     fun sendDirectionButtonEvent(dirButtonIndex: Int, pressed: Boolean, sourceNodeId: String) {
         if (dirButtonIndex !in 0..16) return
         if (pressed) vibrate(nodeId = sourceNodeId, stronger = dirButtonIndex in setOf(6, 7, 10, 11))
-        dispatchRawButtonJs(dirButtonIndex, pressed, if (pressed) 1f else 0f)
+        GamepadUiNavigation.observeVirtualSelectStartPassively(dirButtonIndex, pressed)
+        jsInputBatcher.queueButton(dirButtonIndex, pressed, if (pressed) 1f else 0f)
+        jsInputBatcher.flushNow()
     }
 
     fun sendCustomButtonEvent(customDef: CustomGamepadButtonDef, pressed: Boolean) {
@@ -822,17 +793,14 @@ fun VirtualGamepadOverlay(
         val anyHeavy = targets.any { it in setOf(6, 7, 10, 11) }
         if (pressed) vibrate(nodeId = customDef.id, stronger = anyHeavy)
         targets.forEach { targetIdx ->
-            dispatchRawButtonJs(targetIdx, pressed, if (pressed) 1f else 0f)
+            GamepadUiNavigation.observeVirtualSelectStartPassively(targetIdx, pressed)
+            jsInputBatcher.queueButton(targetIdx, pressed, if (pressed) 1f else 0f)
         }
+        jsInputBatcher.flushNow()
     }
 
     fun sendStickAxesPair(xAxisIndex: Int, xVal: Float, yAxisIndex: Int, yVal: Float) {
-        val rx = (xVal.coerceIn(-1f, 1f) * 100f).roundToInt() / 100f
-        val ry = (yVal.coerceIn(-1f, 1f) * 100f).roundToInt() / 100f
-        webView?.evaluateJavascript(
-            "window.__cpStick&&window.__cpStick($xAxisIndex,$rx,$yAxisIndex,$ry)",
-            null
-        )
+        jsInputBatcher.queueStickPair(xAxisIndex, xVal, yAxisIndex, yVal)
     }
 
     fun Modifier.trackNodeBounds(key: String): Modifier = this.onGloballyPositioned { coords ->
@@ -1624,9 +1592,7 @@ fun VirtualGamepadOverlay(
                             sendButtonEvent(10, sprinting, nodeId = "left_stick")
                         },
                         onTouchVisualStateChange = { touching, sprinting, progress ->
-                            leftStickIsTouching = touching
-                            leftStickIsAutoSprinting = sprinting
-                            leftStickUpProgress = progress
+                            leftStickSprintState.update(touching, sprinting, progress)
                         },
                         onMove = { x, y ->
                             sendStickAxesPair(0, x, 1, y)
@@ -2104,9 +2070,7 @@ fun VirtualGamepadOverlay(
                 isEditMode = isEditPositionMode,
                 isStickSelected = isLeftSelectedInEdit,
                 isPositionLocked = isPositionLocked,
-                isStickTouching = leftStickIsTouching,
-                isAutoSprinting = leftStickIsAutoSprinting,
-                upProgress = leftStickUpProgress,
+                sprintState = leftStickSprintState,
                 barContentDescription = stringResource(R.string.gamepad_l3_bar_cd),
                 onSelectStick = {
                     if (selectedButtonId != "left_stick") {

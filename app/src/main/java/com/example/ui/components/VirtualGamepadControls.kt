@@ -189,6 +189,22 @@ internal fun VirtualAnalogStick(
                             var lastSentX = 0f
                             var lastSentY = 0f
                             var lastSentAtMs = 0L
+                            var lastVisualTouching = false
+                            var lastVisualSprinting = false
+                            var lastVisualProgress = -1f
+
+                            fun reportVisualIfChanged(touching: Boolean, sprinting: Boolean, progress: Float) {
+                                if (touching != lastVisualTouching ||
+                                    sprinting != lastVisualSprinting ||
+                                    abs(progress - lastVisualProgress) >= 0.03f ||
+                                    (progress == 0f && lastVisualProgress != 0f)
+                                ) {
+                                    lastVisualTouching = touching
+                                    lastVisualSprinting = sprinting
+                                    lastVisualProgress = progress
+                                    currentOnTouchVisualChange(touching, sprinting, progress)
+                                }
+                            }
 
                             fun updateFromPos(pos: Offset, forceImmediate: Boolean = false) {
                                 val dx = pos.x - centerX
@@ -248,13 +264,13 @@ internal fun VirtualAnalogStick(
                                     }
                                     val upProgress = ((-rawUnclampedY - 0.80f) / (triggerY - 0.80f).coerceAtLeast(0.25f))
                                         .coerceIn(0f, 1f)
-                                    currentOnTouchVisualChange(true, isAutoSprinting, upProgress)
+                                    reportVisualIfChanged(true, isAutoSprinting, upProgress)
                                 } else {
                                     if (isAutoSprinting) {
                                         isAutoSprinting = false
                                         currentOnSprintChange(false)
                                     }
-                                    currentOnTouchVisualChange(true, false, 0f)
+                                    reportVisualIfChanged(true, false, 0f)
                                 }
                             }
 
@@ -376,14 +392,15 @@ internal fun FloatingL3SprintZoneOverlay(
     isEditMode: Boolean,
     isStickSelected: Boolean,
     isPositionLocked: Boolean,
-    isStickTouching: Boolean,
-    isAutoSprinting: Boolean,
-    upProgress: Float,
+    sprintState: LeftStickSprintVisualState,
     barContentDescription: String,
     onSelectStick: () -> Unit,
     onDistanceChange: (Float) -> Unit,
     onDistanceDragFinished: () -> Unit
 ) {
+    val isStickTouching = sprintState.isTouching
+    val isAutoSprinting = sprintState.isAutoSprinting
+    val upProgress = sprintState.upProgress
     val showInPlay = !isEditMode && (isStickTouching || isAutoSprinting)
     if (!isEditMode && !showInPlay) return
 

@@ -1669,7 +1669,7 @@ class XboxBridge(
                                     const hasRealDropOrLowFps = (fps > 0 && fps < 54) || (prevSnap && framesDropped > prevSnap.framesDropped + 1);
                                     if (isSwDecoder || decodeTimeMs > 14.5 || (decodeTimeMs > 13.0 && hasRealDropOrLowFps)) {
                                         window.__highDecodeStreakForClarity = (window.__highDecodeStreakForClarity || 0) + 1;
-                                        if ((isSwDecoder || window.__highDecodeStreakForClarity >= 3) && window.__clarityBoostActive && window.__setClarityPreset) {
+                                        if ((isSwDecoder || window.__highDecodeStreakForClarity >= 2) && window.__clarityBoostActive && window.__setClarityPreset) {
                                             window.__highDecodeStreakForClarity = 0;
                                             window.__clarityBoostActive = false;
                                             window.__setClarityPreset('OFF');
@@ -3793,7 +3793,8 @@ class XboxBridge(
                             stopRecordingCanvasMirror();
                             window.__cpSetDynamicCss('recording-compositor-fix', '');
                             const isLowEnd = !!(window.__networkProfile && window.__networkProfile.lowEndDeviceMode);
-                            if (!isLowEnd && location.href.indexOf('/launch/') === -1 && window.__resumeTranslator) {
+                            const isStreamingNow = !!(window.__activePeerConnection || location.href.indexOf('/launch/') !== -1);
+                            if (!isLowEnd && !isStreamingNow && window.__resumeTranslator) {
                                 window.__resumeTranslator();
                             }
                         }
@@ -4487,12 +4488,15 @@ class XboxBridge(
                 currentNavigatedUrl = targetUrl
             }
             controller.onUrlChanged(targetUrl)
-            if (!targetUrl.contains("/launch/") && isXboxHost(targetUrl)) {
+            val streamUi = controller.uiState.value
+            val isActivelyStreaming = streamUi.isStreamConnected || streamUi.isGameActive
+            if (!isActivelyStreaming && !targetUrl.contains("/launch/") && isXboxHost(targetUrl)) {
                 scope.launch(Dispatchers.Main) {
                     val cfg = com.example.data.SettingsRepository.config.value
-                    if (!cfg.lowEndDeviceMode && cfg.isEffectiveTranslateEnabled()) {
+                    val liveUi = controller.uiState.value
+                    if (!liveUi.isStreamConnected && !liveUi.isGameActive && !cfg.lowEndDeviceMode && cfg.isEffectiveTranslateEnabled()) {
                         webViewRef?.get()?.evaluateJavascript(
-                            "if (window.__resumeTranslator) window.__resumeTranslator();",
+                            "if (!window.__activePeerConnection && window.__resumeTranslator) window.__resumeTranslator();",
                             null
                         )
                     }

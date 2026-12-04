@@ -574,5 +574,50 @@ class GamepadGenreFingerProfilesTest {
         assertEquals(GamepadLayoutMode.GLOBAL, SettingsRepository.getEffectiveGamepadLayoutMode("Fortnite", roundTrippedCfg))
         assertEquals(GamepadLayoutMode.AUTO_BY_GAME, SettingsRepository.getEffectiveGamepadLayoutMode("Halo Infinite", roundTrippedCfg))
     }
+
+    @Test
+    fun gamepadJsInputBatcherCoalescesSticksAndFlushesCombosAndZeroImmediately() {
+        val dispatched = mutableListOf<String>()
+        var pendingFrame: (() -> Unit)? = null
+        val batcher = com.example.ui.components.GamepadJsInputBatcher(
+            dispatchJs = { dispatched.add(it) },
+            scheduleFrame = { cb -> pendingFrame = cb },
+            cancelFrame = { pendingFrame = null }
+        )
+
+        // Multiple L-stick + R-stick updates in the same frame merge into ONE single JS dispatch
+        batcher.queueStickPair(0, 0.25f, 1, -0.50f)
+        batcher.queueStickPair(0, 0.40f, 1, -0.80f)
+        batcher.queueStickPair(2, -0.60f, 3, 0.15f)
+        assertEquals(0, dispatched.size)
+        assertTrue(pendingFrame != null)
+
+        pendingFrame?.invoke()
+        assertEquals(1, dispatched.size)
+        assertTrue(dispatched[0].contains("window.__cpStick(0,0.4,1,-0.8);"))
+        assertTrue(dispatched[0].contains("window.__cpStick(2,-0.6,3,0.15);"))
+
+        // Combo press (X + A) flushes immediately in ONE JS call and drains any queued stick in the same call
+        batcher.queueStickPair(0, 0.70f, 1, -0.20f)
+        batcher.queueButton(2, true, 1f)
+        batcher.queueButton(0, true, 1f)
+        batcher.flushNow()
+        assertEquals(2, dispatched.size)
+        assertTrue(dispatched[1].contains("window.__cpStick(0,0.7,1,-0.2);"))
+        assertTrue(dispatched[1].contains("window.__cpBtn(0,true,1.0);"))
+        assertTrue(dispatched[1].contains("window.__cpBtn(2,true,1.0);"))
+
+        // Returning stick to neutral (0, 0) flushes immediately so movement stops with zero lag
+        batcher.queueStickPair(0, 0f, 1, 0f)
+        assertEquals(3, dispatched.size)
+        assertTrue(dispatched[2].contains("window.__cpStick(0,0.0,1,0.0);"))
+
+        // clearPending cancels queued frame so stale stick values never fire after releaseAll
+        batcher.queueStickPair(2, 0.9f, 3, 0.1f)
+        assertTrue(pendingFrame != null)
+        batcher.clearPending()
+        assertEquals(null, pendingFrame)
+        assertEquals(3, dispatched.size)
+    }
 }
 
