@@ -619,5 +619,33 @@ class GamepadGenreFingerProfilesTest {
         assertEquals(null, pendingFrame)
         assertEquals(3, dispatched.size)
     }
+
+    @Test
+    fun directStreamRecorderParsesDataUrlAndOutputFormatCorrectly() {
+        assertEquals(
+            "SGVsbG8=",
+            com.example.cloudplay.ZeroLagScreenRecorder.stripDataUrlPrefix("data:video/webm;codecs=vp8,opus;base64,SGVsbG8=")
+        )
+        assertEquals(
+            "SGVsbG8=",
+            com.example.cloudplay.ZeroLagScreenRecorder.stripDataUrlPrefix("data:video/mp4;codecs=avc1.42E01E,mp4a.40.2;base64,SGVsbG8=")
+        )
+        assertEquals(
+            "SGVsbG8=",
+            com.example.cloudplay.ZeroLagScreenRecorder.stripDataUrlPrefix("SGVsbG8=")
+        )
+        assertEquals(
+            Pair("webm", "video/webm"),
+            com.example.cloudplay.ZeroLagScreenRecorder.resolveDirectStreamOutputFormat("video/webm;codecs=h264,opus")
+        )
+        assertEquals(
+            Pair("mp4", "video/mp4"),
+            com.example.cloudplay.ZeroLagScreenRecorder.resolveDirectStreamOutputFormat("video/mp4;codecs=avc1.42E01E,mp4a.40.2")
+        )
+        assertEquals(
+            Pair("mp4", "video/mp4"),
+            com.example.cloudplay.ZeroLagScreenRecorder.resolveDirectStreamOutputFormat(null)
+        )
+    }
 }
 

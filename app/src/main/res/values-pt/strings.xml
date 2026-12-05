@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Linhas mais recentes copiadas (limite da área de transferência). Use Exportar (.txt) para todas as %1$d linhas.</string>
     <string name="log_clipboard_failed_notice">Não foi possível copiar. Use Exportar (.txt).</string>
     <string name="log_header_stats">%1$d/%2$d linhas · %3$d erros · %4$d alertas · %5$d detalhe</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Modo de gravação</string>
+    <string name="record_mode_screen_title">Com controle virtual</string>
+    <string name="record_mode_screen_desc">Grava a tela e os toques nos botões</string>
+    <string name="record_mode_xbox_title">Só stream Xbox</string>
+    <string name="record_mode_xbox_desc">Direto do Xbox, oculta botões virtuais e mais leve</string>
+    <string name="record_aspect_title">Formato do stream Xbox</string>
+    <string name="record_aspect_original">Original 16:9</string>
+    <string name="record_aspect_crop">Cheia (Cortar)</string>
+    <string name="record_aspect_stretch">Cheia (Esticar)</string>
+    <string name="record_aspect_note">Original 16:9 é mais leve; Tela cheia ajusta à proporção do aparelho sem o controle virtual.</string>
+    <string name="notice_recording_started_xbox">Gravando stream limpo do Xbox (%1$s · sem botões)</string>
+    <string name="notice_recording_no_xbox_stream">Entre em um jogo primeiro para gravar o stream direto do Xbox.</string>
+    <string name="notice_recording_fallback_screen">Stream direto indisponível; alternado para captura de tela.</string>
+    <string name="notice_recording_saved_generic">Vídeo salvo com áudio: %1$s</string>
 </resources>

@@ -422,6 +422,51 @@ internal fun QuickSettingsSheetDialog(
                                     uiScale = uiScale
                                 )
 
+                                val recModes = com.example.data.RecordingCaptureEngine.entries
+                                SidePanelSegmentCard(
+                                    title = stringResource(R.string.record_mode_title),
+                                    subtitle = null,
+                                    note = if (config.recordingCaptureEngine == com.example.data.RecordingCaptureEngine.DIRECT_STREAM) {
+                                        stringResource(R.string.record_mode_xbox_desc)
+                                    } else {
+                                        stringResource(R.string.record_mode_screen_desc)
+                                    },
+                                    options = listOf(
+                                        stringResource(R.string.record_mode_screen_title),
+                                        stringResource(R.string.record_mode_xbox_title)
+                                    ),
+                                    selectedIndex = recModes.indexOf(config.recordingCaptureEngine).coerceAtLeast(0),
+                                    onSelect = { idx ->
+                                        recModes.getOrNull(idx)?.let { SettingsRepository.updateRecordingCaptureEngine(it) }
+                                    },
+                                    twoRowSplitAt = null,
+                                    isGamepadDetected = isGamepadDetected,
+                                    focusStroke = focusStroke,
+                                    uiScale = uiScale
+                                )
+
+                                if (config.recordingCaptureEngine == com.example.data.RecordingCaptureEngine.DIRECT_STREAM) {
+                                    val recAspects = com.example.data.RecordingStreamAspect.entries
+                                    SidePanelSegmentCard(
+                                        title = stringResource(R.string.record_aspect_title),
+                                        subtitle = null,
+                                        note = null,
+                                        options = listOf(
+                                            stringResource(R.string.record_aspect_original),
+                                            stringResource(R.string.record_aspect_crop),
+                                            stringResource(R.string.record_aspect_stretch)
+                                        ),
+                                        selectedIndex = recAspects.indexOf(config.recordingStreamAspect).coerceAtLeast(0),
+                                        onSelect = { idx ->
+                                            recAspects.getOrNull(idx)?.let { SettingsRepository.updateRecordingStreamAspect(it) }
+                                        },
+                                        twoRowSplitAt = null,
+                                        isGamepadDetected = isGamepadDetected,
+                                        focusStroke = focusStroke,
+                                        uiScale = uiScale
+                                    )
+                                }
+
                                 val recQualities = ScreenRecordQuality.entries
                                 SidePanelSegmentCard(
                                     title = stringResource(R.string.qs_record_quality),

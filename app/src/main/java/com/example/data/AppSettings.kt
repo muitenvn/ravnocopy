@@ -664,26 +664,34 @@ enum class RecordingCaptureEngine(
 ) {
     HARDWARE_SCREEN(
         id = "HARDWARE_SCREEN",
-        titleVi = "Quay theo màn hình đang chơi (Mặc định)",
-        titleEn = "Record Screen Ratio as Played (Default)",
-        shortVi = "Theo màn hình",
-        shortEn = "Screen Ratio",
-        descVi = "Ghi hình .MP4 đúng tỉ lệ màn hình máy kèm tiếng game",
-        descEn = "Records .MP4 matching your display ratio with game audio"
+        titleVi = "Kèm tay cầm ảo",
+        titleEn = "With virtual pad",
+        shortVi = "Kèm tay cầm",
+        shortEn = "With pad",
+        descVi = "Ghi cả màn hình và thao tác bấm nút",
+        descEn = "Captures screen and button inputs"
     ),
     DIRECT_STREAM(
         id = "DIRECT_STREAM",
-        titleVi = "Quay luồng 16:9 gốc",
-        titleEn = "Direct 16:9 Stream",
-        shortVi = "Luồng 16:9",
-        shortEn = "16:9 Stream",
-        descVi = "Chỉ ghi khung hình 16:9 của game kèm tiếng",
-        descEn = "Records pure 16:9 game stream with audio"
+        titleVi = "Chỉ hình game Xbox",
+        titleEn = "Xbox stream only",
+        shortVi = "Ẩn tay cầm",
+        shortEn = "Clean Xbox",
+        descVi = "Lấy thẳng từ Xbox, ẩn tay cầm ảo và nhẹ máy hơn",
+        descEn = "Direct from Xbox, hides virtual pad & lighter"
     );
 
     fun localizedTitle(isEn: Boolean): String = if (isEn) titleEn else titleVi
     fun localizedShort(isEn: Boolean): String = if (isEn) shortEn else shortVi
     fun localizedDesc(isEn: Boolean): String = if (isEn) descEn else descVi
+}
+
+enum class RecordingStreamAspect(
+    val id: String
+) {
+    ORIGINAL_16_9(id = "ORIGINAL_16_9"),
+    FULL_SCREEN_CROP(id = "FULL_SCREEN_CROP"),
+    FULL_SCREEN_STRETCH(id = "FULL_SCREEN_STRETCH")
 }
 
 enum class XboxWebUiMode(
@@ -892,6 +900,7 @@ data class AppConfig(
     val gpuLoadReductionEnabled: Boolean = true,
     val screenRecordQuality: ScreenRecordQuality = ScreenRecordQuality.BALANCED_720P_30,
     val recordingCaptureEngine: RecordingCaptureEngine = RecordingCaptureEngine.HARDWARE_SCREEN,
+    val recordingStreamAspect: RecordingStreamAspect = RecordingStreamAspect.ORIGINAL_16_9,
     val videoContrast: Int = 100, // 80 .. 140 (%)
     val videoSaturation: Int = 100, // 80 .. 150 (%)
     val videoBrightness: Int = 100, // 80 .. 130 (%)
@@ -1209,6 +1218,12 @@ object SettingsRepository {
                         ?: RecordingCaptureEngine.HARDWARE_SCREEN.name
                 )
             } catch (_: Exception) { RecordingCaptureEngine.HARDWARE_SCREEN },
+            recordingStreamAspect = try {
+                RecordingStreamAspect.valueOf(
+                    sp.getString("recording_stream_aspect", RecordingStreamAspect.ORIGINAL_16_9.name)
+                        ?: RecordingStreamAspect.ORIGINAL_16_9.name
+                )
+            } catch (_: Exception) { RecordingStreamAspect.ORIGINAL_16_9 },
             videoContrast = sp.getInt("video_contrast_v2", 100).coerceIn(80, 140),
             videoSaturation = sp.getInt("video_saturation_v2", 100).coerceIn(80, 150),
             videoBrightness = sp.getInt("video_brightness", 100).coerceIn(80, 130),
@@ -1344,6 +1359,7 @@ object SettingsRepository {
             putString("screen_record_quality", c.screenRecordQuality.name)
             putString("recording_capture_engine_v3", c.recordingCaptureEngine.name)
             putString("recording_capture_engine", c.recordingCaptureEngine.name)
+            putString("recording_stream_aspect", c.recordingStreamAspect.name)
             putInt("video_contrast_v2", c.videoContrast)
             putInt("video_saturation_v2", c.videoSaturation)
             putInt("video_contrast", c.videoContrast)
@@ -3002,6 +3018,13 @@ object SettingsRepository {
         _config.update { it.copy(recordingCaptureEngine = engine) }
         persist(_config.value)
         logSettingChange("captureEngine", old.name, engine.name)
+    }
+
+    fun updateRecordingStreamAspect(aspect: RecordingStreamAspect) {
+        val old = _config.value.recordingStreamAspect
+        _config.update { it.copy(recordingStreamAspect = aspect) }
+        persist(_config.value)
+        logSettingChange("recordAspect", old.name, aspect.name)
     }
 
     fun updateVideoContrast(contrast: Int) {

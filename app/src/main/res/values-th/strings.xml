@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">คัดลอกรายการล่าสุดแล้ว (จำกัดคลิปบอร์ด) ใช้ส่งออกไฟล์ (.txt) เพื่อดึงครบ %1$d รายการ</string>
     <string name="log_clipboard_failed_notice">ไม่สามารถคัดลอกลงคลิปบอร์ดได้ กรุณาใช้ส่งออกไฟล์ (.txt)</string>
     <string name="log_header_stats">%1$d/%2$d รายการ · %3$d ผิดพลาด · %4$d เตือน · %5$d ละเอียด</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">โหมดบันทึกหน้าจอ</string>
+    <string name="record_mode_screen_title">รวมปุ่มจอยจำลอง</string>
+    <string name="record_mode_screen_desc">บันทึกทั้งหน้าจอและการกดปุ่ม</string>
+    <string name="record_mode_xbox_title">เฉพาะภาพเกม Xbox</string>
+    <string name="record_mode_xbox_desc">ดึงตรงจาก Xbox ซ่อนปุ่มจำลองและเบากว่า</string>
+    <string name="record_aspect_title">สัดส่วนภาพสตรีม Xbox</string>
+    <string name="record_aspect_original">ต้นฉบับ 16:9</string>
+    <string name="record_aspect_crop">เต็มจอ (ครอบตัด)</string>
+    <string name="record_aspect_stretch">เต็มจอ (ยืดเต็ม)</string>
+    <string name="record_aspect_note">ต้นฉบับ 16:9 เบาเครื่องที่สุด แบบเต็มจอจะพอดีสัดส่วนเครื่องโดยซ่อนปุ่มจำลองไว้ทั้งหมด</string>
+    <string name="notice_recording_started_xbox">กำลังบันทึกสตรีม Xbox แท้ (%1$s · ซ่อนปุ่ม)</string>
+    <string name="notice_recording_no_xbox_stream">กรุณาเข้าเกมก่อนจึงจะบันทึกสตรีมตรงจาก Xbox ได้</string>
+    <string name="notice_recording_fallback_screen">อุปกรณ์ไม่รองรับสตรีมตรง ระบบเปลี่ยนเป็นบันทึกหน้าจอแทน</string>
+    <string name="notice_recording_saved_generic">บันทึกวิดีโอพร้อมเสียงแล้ว: %1$s</string>
 </resources>

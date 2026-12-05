@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Copied latest lines (clipboard limit). Use Export File (.txt) for all %1$d lines.</string>
     <string name="log_clipboard_failed_notice">Could not copy to clipboard. Use Export File (.txt) instead.</string>
     <string name="log_header_stats">%1$d/%2$d lines · %3$d errors · %4$d warnings · %5$d detail</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Recording mode</string>
+    <string name="record_mode_screen_title">With virtual pad</string>
+    <string name="record_mode_screen_desc">Captures screen and button inputs</string>
+    <string name="record_mode_xbox_title">Xbox stream only</string>
+    <string name="record_mode_xbox_desc">Direct from Xbox, hides virtual pad &amp; lighter</string>
+    <string name="record_aspect_title">Xbox stream frame</string>
+    <string name="record_aspect_original">Original 16:9</string>
+    <string name="record_aspect_crop">Full (Crop)</string>
+    <string name="record_aspect_stretch">Full (Stretch)</string>
+    <string name="record_aspect_note">Original 16:9 is lightest; Full fits your display ratio while keeping the virtual pad hidden.</string>
+    <string name="notice_recording_started_xbox">Recording clean Xbox stream (%1$s · no pad)</string>
+    <string name="notice_recording_no_xbox_stream">Enter a game first to record the direct Xbox stream (no virtual pad).</string>
+    <string name="notice_recording_fallback_screen">Direct stream unavailable here; switched to screen capture.</string>
+    <string name="notice_recording_saved_generic">Saved video with audio: %1$s</string>
 </resources>

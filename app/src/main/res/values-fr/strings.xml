@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Lignes récentes copiées (limite du presse-papiers). Utilisez Exporter (.txt) pour les %1$d lignes.</string>
     <string name="log_clipboard_failed_notice">Impossible de copier. Utilisez Exporter (.txt).</string>
     <string name="log_header_stats">%1$d/%2$d lignes · %3$d erreurs · %4$d alertes · %5$d détail</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Mode d\'enregistrement</string>
+    <string name="record_mode_screen_title">Avec manette virt.</string>
+    <string name="record_mode_screen_desc">Enregistre l\'écran et les touches tactiles</string>
+    <string name="record_mode_xbox_title">Flux Xbox seul</string>
+    <string name="record_mode_xbox_desc">Direct depuis Xbox, masque les touches &amp; plus léger</string>
+    <string name="record_aspect_title">Format du flux Xbox</string>
+    <string name="record_aspect_original">Original 16:9</string>
+    <string name="record_aspect_crop">Plein (Rogner)</string>
+    <string name="record_aspect_stretch">Plein (Étirer)</string>
+    <string name="record_aspect_note">Original 16:9 est le plus léger ; Plein écran s\'adapte à votre écran sans la manette virtuelle.</string>
+    <string name="notice_recording_started_xbox">Enregistrement du flux Xbox pur (%1$s · sans touches)</string>
+    <string name="notice_recording_no_xbox_stream">Lancez d\'abord un jeu pour enregistrer le flux Xbox direct.</string>
+    <string name="notice_recording_fallback_screen">Flux direct indisponible ici ; passage en capture d\'écran.</string>
+    <string name="notice_recording_saved_generic">Vidéo enregistrée avec audio : %1$s</string>
 </resources>

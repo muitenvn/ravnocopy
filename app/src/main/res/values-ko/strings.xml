@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">최신 로그만 복사되었습니다(클립보드 제한). 전체 %1$d줄은 파일 내보내기(.txt)를 사용하세요.</string>
     <string name="log_clipboard_failed_notice">클립보드에 복사할 수 없습니다. 파일 내보내기(.txt)를 사용하세요.</string>
     <string name="log_header_stats">%1$d/%2$d줄 · 오류 %3$d · 경고 %4$d · 상세 %5$d</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">녹화 모드</string>
+    <string name="record_mode_screen_title">가상 패드 포함</string>
+    <string name="record_mode_screen_desc">화면과 버튼 조작을 함께 녹화</string>
+    <string name="record_mode_xbox_title">Xbox 영상만</string>
+    <string name="record_mode_xbox_desc">Xbox에서 직접 녹화, 가상 패드 숨김 &amp; 더 가벼움</string>
+    <string name="record_aspect_title">Xbox 영상 비율</string>
+    <string name="record_aspect_original">원본 16:9</string>
+    <string name="record_aspect_crop">전체(자르기)</string>
+    <string name="record_aspect_stretch">전체(늘리기)</string>
+    <string name="record_aspect_note">원본 16:9가 가장 가볍고, 전체 화면은 가상 패드 없이 기기 비율에 맞춥니다.</string>
+    <string name="notice_recording_started_xbox">깨끗한 Xbox 영상 녹화 중 (%1$s · 패드 없음)</string>
+    <string name="notice_recording_no_xbox_stream">Xbox 직접 녹화를 하려면 먼저 게임에 들어가세요.</string>
+    <string name="notice_recording_fallback_screen">직접 녹화가 지원되지 않아 화면 녹화로 전환했습니다.</string>
+    <string name="notice_recording_saved_generic">소리 포함 영상 저장됨: %1$s</string>
 </resources>

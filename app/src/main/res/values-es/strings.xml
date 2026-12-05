@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Se copiaron las líneas más recientes (límite del portapapeles). Usa Exportar (.txt) para las %1$d líneas.</string>
     <string name="log_clipboard_failed_notice">No se pudo copiar al portapapeles. Usa Exportar (.txt).</string>
     <string name="log_header_stats">%1$d/%2$d líneas · %3$d errores · %4$d avisos · %5$d detalle</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Modo de grabación</string>
+    <string name="record_mode_screen_title">Con mando virtual</string>
+    <string name="record_mode_screen_desc">Graba pantalla y pulsaciones de botones</string>
+    <string name="record_mode_xbox_title">Solo señal Xbox</string>
+    <string name="record_mode_xbox_desc">Directo de Xbox, oculta el mando y más ligero</string>
+    <string name="record_aspect_title">Formato señal Xbox</string>
+    <string name="record_aspect_original">Original 16:9</string>
+    <string name="record_aspect_crop">Completo (Recorte)</string>
+    <string name="record_aspect_stretch">Completo (Estirar)</string>
+    <string name="record_aspect_note">Original 16:9 es más ligero; Completo ajusta a tu pantalla sin mostrar el mando virtual.</string>
+    <string name="notice_recording_started_xbox">Grabando señal limpia de Xbox (%1$s · sin mando)</string>
+    <string name="notice_recording_no_xbox_stream">Entra primero en un juego para grabar la señal directa de Xbox.</string>
+    <string name="notice_recording_fallback_screen">Señal directa no disponible; cambiado a captura de pantalla.</string>
+    <string name="notice_recording_saved_generic">Video guardado con audio: %1$s</string>
 </resources>

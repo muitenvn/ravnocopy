@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Baris terbaru disalin (batas papan klip). Gunakan Ekspor (.txt) untuk semua %1$d baris.</string>
     <string name="log_clipboard_failed_notice">Gagal menyalin ke papan klip. Gunakan Ekspor (.txt).</string>
     <string name="log_header_stats">%1$d/%2$d baris · %3$d galat · %4$d peringatan · %5$d detail</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Mode rekam</string>
+    <string name="record_mode_screen_title">Dengan pad virtual</string>
+    <string name="record_mode_screen_desc">Merekam layar beserta sentuhan tombol</string>
+    <string name="record_mode_xbox_title">Hanya stream Xbox</string>
+    <string name="record_mode_xbox_desc">Langsung dari Xbox, tanpa pad virtual &amp; lebih ringan</string>
+    <string name="record_aspect_title">Rasio stream Xbox</string>
+    <string name="record_aspect_original">Asli 16:9</string>
+    <string name="record_aspect_crop">Penuh (Potong)</string>
+    <string name="record_aspect_stretch">Penuh (Regang)</string>
+    <string name="record_aspect_note">Asli 16:9 paling ringan; Layar penuh menyesuaikan rasio HP tanpa menampilkan pad virtual.</string>
+    <string name="notice_recording_started_xbox">Merekam stream Xbox bersih (%1$s · tanpa pad)</string>
+    <string name="notice_recording_no_xbox_stream">Masuk ke dalam game dulu untuk merekam stream Xbox langsung.</string>
+    <string name="notice_recording_fallback_screen">Stream langsung tidak didukung; beralih ke rekam layar.</string>
+    <string name="notice_recording_saved_generic">Video dengan audio tersimpan: %1$s</string>
 </resources>

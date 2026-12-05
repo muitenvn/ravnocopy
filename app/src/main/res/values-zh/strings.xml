@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">已复制最新日志（剪贴板容量限制）。如需全部 %1$d 条请使用导出文件 (.txt)。</string>
     <string name="log_clipboard_failed_notice">无法复制到剪贴板，请使用导出文件 (.txt)。</string>
     <string name="log_header_stats">%1$d/%2$d 条 · %3$d 错误 · %4$d 警告 · %5$d 详细</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">录制模式</string>
+    <string name="record_mode_screen_title">含虚拟手柄</string>
+    <string name="record_mode_screen_desc">录制整个画面与按键操作</string>
+    <string name="record_mode_xbox_title">仅 Xbox 画面</string>
+    <string name="record_mode_xbox_desc">直接录制 Xbox 原流，隐藏虚拟按键且更流畅</string>
+    <string name="record_aspect_title">Xbox 原流画幅</string>
+    <string name="record_aspect_original">原始 16:9</string>
+    <string name="record_aspect_crop">全屏(裁剪)</string>
+    <string name="record_aspect_stretch">全屏(拉伸)</string>
+    <string name="record_aspect_note">原始 16:9 最省资源；全屏模式自动匹配屏幕比例，同时完全隐藏虚拟手柄。</string>
+    <string name="notice_recording_started_xbox">正在录制纯净 Xbox 原流 (%1$s · 无按键)</string>
+    <string name="notice_recording_no_xbox_stream">请先进入游戏后再使用 Xbox 原流纯净录制。</string>
+    <string name="notice_recording_fallback_screen">当前环境不支持原流直录，已自动切换为录屏模式。</string>
+    <string name="notice_recording_saved_generic">已保存含声音视频: %1$s</string>
 </resources>

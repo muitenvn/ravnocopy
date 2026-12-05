@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Đã sao chép các dòng mới nhất (giới hạn bộ nhớ tạm). Dùng Xuất file (.txt) để lấy đủ %1$d dòng.</string>
     <string name="log_clipboard_failed_notice">Không thể sao chép vào bộ nhớ tạm. Hãy dùng Xuất file (.txt).</string>
     <string name="log_header_stats">%1$d/%2$d bản ghi · %3$d lỗi · %4$d cảnh báo · %5$d chi tiết</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Chế độ quay</string>
+    <string name="record_mode_screen_title">Kèm tay cầm ảo</string>
+    <string name="record_mode_screen_desc">Ghi cả màn hình và thao tác bấm nút</string>
+    <string name="record_mode_xbox_title">Chỉ hình game Xbox</string>
+    <string name="record_mode_xbox_desc">Lấy thẳng từ Xbox, ẩn nút ảo và nhẹ máy hơn</string>
+    <string name="record_aspect_title">Khung hình luồng Xbox</string>
+    <string name="record_aspect_original">Gốc 16:9</string>
+    <string name="record_aspect_crop">Đầy màn (Cắt)</string>
+    <string name="record_aspect_stretch">Đầy màn (Giãn)</string>
+    <string name="record_aspect_note">Gốc 16:9 nhẹ máy nhất; Đầy màn tự khớp tỉ lệ máy mà vẫn ẩn hoàn toàn tay cầm ảo.</string>
+    <string name="notice_recording_started_xbox">Đang quay luồng Xbox gốc (%1$s · ẩn tay cầm)</string>
+    <string name="notice_recording_no_xbox_stream">Hãy vào trong game trước để quay luồng Xbox gốc (ẩn tay cầm).</string>
+    <string name="notice_recording_fallback_screen">Thiết bị chưa hỗ trợ quay luồng gốc, đã tự chuyển sang quay màn hình.</string>
+    <string name="notice_recording_saved_generic">Đã lưu video có tiếng: %1$s</string>
 </resources>

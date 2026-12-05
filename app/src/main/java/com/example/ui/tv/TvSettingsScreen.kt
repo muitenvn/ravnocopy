@@ -1075,11 +1075,59 @@ internal fun TvSettingsScreen(
                     }
 
                     TvSettingsCategory.RECORDING -> {
+                        item(key = "tv_set_record_mode") {
+                            val modes = com.example.data.RecordingCaptureEngine.entries
+                            val curIdx = modes.indexOf(config.recordingCaptureEngine).coerceAtLeast(0)
+                            TvSettingSegmentRow(
+                                title = stringResource(R.string.record_mode_title),
+                                subtitle = if (config.recordingCaptureEngine == com.example.data.RecordingCaptureEngine.DIRECT_STREAM) {
+                                    stringResource(R.string.record_mode_xbox_desc)
+                                } else {
+                                    stringResource(R.string.record_mode_screen_desc)
+                                },
+                                options = listOf(
+                                    stringResource(R.string.record_mode_screen_title),
+                                    stringResource(R.string.record_mode_xbox_title)
+                                ),
+                                selectedIndex = curIdx,
+                                onSelect = { idx ->
+                                    modes.getOrNull(idx)?.let { SettingsRepository.updateRecordingCaptureEngine(it) }
+                                },
+                                scale = scale,
+                                focusRequester = firstPaneItemFocusRequester,
+                                onMoveLeftToCategory = moveFocusToCategory,
+                                testTag = "tv_setting_record_mode_row"
+                            )
+                        }
+
+                        if (config.recordingCaptureEngine == com.example.data.RecordingCaptureEngine.DIRECT_STREAM) {
+                            item(key = "tv_set_record_aspect") {
+                                val aspects = com.example.data.RecordingStreamAspect.entries
+                                val curIdx = aspects.indexOf(config.recordingStreamAspect).coerceAtLeast(0)
+                                TvSettingSegmentRow(
+                                    title = stringResource(R.string.record_aspect_title),
+                                    subtitle = stringResource(R.string.record_aspect_note),
+                                    options = listOf(
+                                        stringResource(R.string.record_aspect_original),
+                                        stringResource(R.string.record_aspect_crop),
+                                        stringResource(R.string.record_aspect_stretch)
+                                    ),
+                                    selectedIndex = curIdx,
+                                    onSelect = { idx ->
+                                        aspects.getOrNull(idx)?.let { SettingsRepository.updateRecordingStreamAspect(it) }
+                                    },
+                                    scale = scale,
+                                    onMoveLeftToCategory = moveFocusToCategory,
+                                    testTag = "tv_setting_record_aspect_row"
+                                )
+                            }
+                        }
+
                         item(key = "tv_set_record_quality") {
                             val qualities = ScreenRecordQuality.entries
                             val curIdx = qualities.indexOf(config.screenRecordQuality).coerceAtLeast(0)
                             TvSettingSegmentRow(
-                                title = config.tr("Độ nét quay màn hình (.MP4)", "Screen Recording Quality (.MP4)"),
+                                title = stringResource(R.string.qs_record_quality),
                                 subtitle = config.tr(
                                     "Quay trực tiếp luồng video WebRTC không làm tụt FPS khi chơi.",
                                     "Records the WebRTC video stream directly without dropping in-game FPS."
@@ -1090,7 +1138,6 @@ internal fun TvSettingsScreen(
                                     qualities.getOrNull(idx)?.let { SettingsRepository.updateScreenRecordQuality(it) }
                                 },
                                 scale = scale,
-                                focusRequester = firstPaneItemFocusRequester,
                                 onMoveLeftToCategory = moveFocusToCategory,
                                 testTag = "tv_setting_record_quality_row"
                             )

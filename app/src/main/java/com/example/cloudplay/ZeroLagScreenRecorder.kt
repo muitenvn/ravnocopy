@@ -22,8 +22,8 @@ import android.util.Log
 import android.view.PixelCopy
 import android.view.Surface
 import android.webkit.WebView
-import android.widget.Toast
 import com.example.data.RecordingCaptureEngine
+import com.example.data.RecordingStreamAspect
 import com.example.data.ScreenRecordQuality
 import com.example.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +35,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -80,6 +82,16 @@ object ZeroLagScreenRecorder {
     private val hasSavedCurrentSession = AtomicBoolean(false)
     private val isPixelCopyInFlight = AtomicBoolean(false)
 
+    // Direct Xbox WebRTC Stream recording state (zero PixelCopy, zero virtual gamepad)
+    @Volatile
+    private var isDirectStreamRecording = false
+    private var directWriterThread: HandlerThread? = null
+    private var directWriterHandler: Handler? = null
+    private var directTempFile: File? = null
+    private var directOutputStream: BufferedOutputStream? = null
+    private var directStreamMimeType: String = "video/mp4"
+    private var directBytesWritten: Long = 0L
+
     // Native Hardware MediaCodec (H.264 Video + AAC Stereo Audio) + MediaMuxer (.mp4) state
     private var encoderThread: HandlerThread? = null
     private var encoderHandler: Handler? = null
@@ -102,6 +114,8 @@ object ZeroLagScreenRecorder {
     private var lastAudioPtsUs: Long = -1L
     private var submittedAudioFrames: Long = 0L
     private val pcmQueue = ConcurrentLinkedQueue<ByteArray>()
+    private var pendingPcmChunk: ByteArray? = null
+    private var pendingPcmOffset: Int = 0
 
     // Pre-allocated reusable buffers (Zero-Allocation per frame/tick)
     private val videoBufferInfo = MediaCodec.BufferInfo()
@@ -127,36 +141,52 @@ object ZeroLagScreenRecorder {
         val isEn = config.isEnglishUI()
         val quality = config.screenRecordQuality
         val captureEngine = config.recordingCaptureEngine
+        val aspectMode = config.recordingStreamAspect
         activeCaptureEngine = captureEngine
         hasSavedCurrentSession.set(false)
         isPixelCopyInFlight.set(false)
+        isDirectStreamRecording = false
         pcmQueue.clear()
+        pendingPcmChunk = null
+        pendingPcmOffset = 0
 
-        val isFullScreenCapture = (captureEngine == RecordingCaptureEngine.HARDWARE_SCREEN)
+        if (captureEngine == RecordingCaptureEngine.DIRECT_STREAM && webView != null) {
+            startDirectXboxStreamRecording(context, webView, quality, aspectMode, isEn)
+        } else {
+            startHardwareScreenSession(context, webView, quality, isEn, showFallbackNotice = false)
+        }
+    }
+
+    private fun startHardwareScreenSession(
+        context: Context,
+        webView: WebView?,
+        quality: ScreenRecordQuality,
+        isEn: Boolean,
+        showFallbackNotice: Boolean
+    ) {
+        activeCaptureEngine = RecordingCaptureEngine.HARDWARE_SCREEN
+        isDirectStreamRecording = false
 
         _state.value = _state.value.copy(
             isRecording = true,
             elapsedSeconds = 0,
             activeQuality = quality,
             autoLowLoadActive = true,
-            modeLabel = if (isFullScreenCapture) {
-                if (isEn) "Full Screen (As Played • .MP4)" else "Full màn hình (Giống lúc chơi • .MP4)"
-            } else {
-                if (isEn) "Standard 16:9 Frame (.MP4)" else "Khung chuẩn 16:9 (.MP4)"
-            }
+            modeLabel = context.getString(com.example.R.string.record_mode_screen_title)
         )
 
         startElapsedTimer()
-        startNativeHardwareSurfaceRecorder(context, webView, quality, isFullScreenCapture)
+        startNativeHardwareSurfaceRecorder(context, webView, quality, isFullScreenMode = true)
 
         if (webView != null) {
+            val targetFps = quality.fps.coerceIn(24, 60)
             webView.post {
                 try {
                     webView.evaluateJavascript(
                         """
                         (function() {
                             if (window.__setRecordingPerformanceMode) {
-                                window.__setRecordingPerformanceMode(true);
+                                window.__setRecordingPerformanceMode(true, $targetFps);
                             }
                             if (window.__startLiveAudioPcmTap) {
                                 window.__startLiveAudioPcmTap();
@@ -171,23 +201,163 @@ object ZeroLagScreenRecorder {
             }
         }
 
-        com.example.ui.components.NoticeCenter.info(
-            context.getString(
-                com.example.R.string.notice_recording_started,
-                quality.localizedShort(isEn)
+        if (showFallbackNotice) {
+            com.example.ui.components.NoticeCenter.info(
+                context.getString(com.example.R.string.notice_recording_fallback_screen)
             )
+        } else {
+            com.example.ui.components.NoticeCenter.info(
+                context.getString(
+                    com.example.R.string.notice_recording_started,
+                    quality.localizedShort(isEn)
+                )
+            )
+        }
+    }
+
+    private fun startDirectXboxStreamRecording(
+        context: Context,
+        webView: WebView,
+        quality: ScreenRecordQuality,
+        aspectMode: RecordingStreamAspect,
+        isEn: Boolean
+    ) {
+        val appCtx = context.applicationContext
+        val activity = findActivity(context) ?: findActivity(webView.context)
+        val displayMetrics = appCtx.resources.displayMetrics
+        val fallbackW = maxOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
+        val fallbackH = minOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
+        val decor = activity?.window?.peekDecorView()
+        val rawWinW = decor?.width?.takeIf { it > 128 } ?: webView.width.takeIf { it > 128 } ?: fallbackW
+        val rawWinH = decor?.height?.takeIf { it > 128 } ?: webView.height.takeIf { it > 128 } ?: fallbackH
+        val winW = maxOf(rawWinW, rawWinH)
+        val winH = minOf(rawWinW, rawWinH)
+
+        val (targetW, targetH) = if (aspectMode == RecordingStreamAspect.ORIGINAL_16_9) {
+            Pair((quality.widthPx / 16) * 16, (quality.heightPx / 16) * 16)
+        } else {
+            val winAspect = winW.toFloat() / winH.toFloat().coerceAtLeast(1f)
+            val baseShortSide = quality.heightPx.coerceAtLeast(540)
+            val calcW = (((baseShortSide * winAspect).toInt() + 8) / 16) * 16
+            val calcH = ((baseShortSide + 8) / 16) * 16
+            Pair(calcW.coerceIn(640, 1920), calcH.coerceIn(360, 1080))
+        }
+
+        val thread = HandlerThread("ZeroLagDirectWriter", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+        val handler = Handler(thread.looper)
+        directWriterThread = thread
+        directWriterHandler = handler
+        directStreamMimeType = "video/mp4"
+        directBytesWritten = 0L
+
+        handler.post {
+            try {
+                val dir = File(appCtx.cacheDir, "recordings").apply { mkdirs() }
+                val outFile = File(dir, "xbox_direct_${System.currentTimeMillis()}.tmp")
+                directTempFile = outFile
+                directOutputStream = BufferedOutputStream(FileOutputStream(outFile), 64 * 1024)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to open direct stream temp file", e)
+            }
+        }
+
+        _state.value = _state.value.copy(
+            isRecording = true,
+            elapsedSeconds = 0,
+            activeQuality = quality,
+            autoLowLoadActive = false,
+            modeLabel = context.getString(com.example.R.string.record_mode_xbox_title)
         )
+        isDirectStreamRecording = true
+        startElapsedTimer()
+
+        val safeAspectId = aspectMode.id
+        webView.post {
+            try {
+                val js = "(function(){if(window.__startZeroLagStreamRecorder){return window.__startZeroLagStreamRecorder($targetW,$targetH,${quality.fps},${quality.bitrateBps},'DIRECT_STREAM','$safeAspectId');}return 'FALLBACK_NATIVE';})();"
+                webView.evaluateJavascript(js) { rawResult ->
+                    val cleaned = unquoteJsResult(rawResult)
+                    when {
+                        cleaned.startsWith("DIRECT_STREAM:") -> {
+                            val mime = cleaned.removePrefix("DIRECT_STREAM:").ifBlank { "video/mp4" }
+                            directStreamMimeType = mime
+                            com.example.ui.components.NoticeCenter.info(
+                                context.getString(
+                                    com.example.R.string.notice_recording_started_xbox,
+                                    quality.localizedShort(isEn)
+                                )
+                            )
+                        }
+                        cleaned == "NO_ACTIVE_STREAM" -> {
+                            abortDirectStreamSession()
+                            com.example.ui.components.NoticeCenter.warning(
+                                context.getString(com.example.R.string.notice_recording_no_xbox_stream)
+                            )
+                        }
+                        else -> {
+                            abortDirectStreamSession()
+                            startHardwareScreenSession(context, webView, quality, isEn, showFallbackNotice = true)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error starting direct Xbox stream recorder", e)
+                abortDirectStreamSession()
+                startHardwareScreenSession(context, webView, quality, isEn, showFallbackNotice = true)
+            }
+        }
+    }
+
+    private fun abortDirectStreamSession() {
+        isDirectStreamRecording = false
+        timerJob?.cancel()
+        timerJob = null
+        _state.value = _state.value.copy(isRecording = false, autoLowLoadActive = false)
+        val handler = directWriterHandler
+        val thread = directWriterThread
+        directWriterHandler = null
+        directWriterThread = null
+        handler?.post {
+            try { directOutputStream?.close() } catch (_: Exception) {}
+            directOutputStream = null
+            try { directTempFile?.delete() } catch (_: Exception) {}
+            directTempFile = null
+            directBytesWritten = 0L
+            try { thread?.quitSafely() } catch (_: Exception) {}
+        }
     }
 
     fun stopRecording(context: Context? = null) {
         if (!_state.value.isRecording) return
         val ctx = context ?: appContext
-        val isEn = SettingsRepository.config.value.isEnglishUI()
 
         timerJob?.cancel()
         timerJob = null
 
         val wv = webViewRef?.get()
+        if (isDirectStreamRecording) {
+            isDirectStreamRecording = false
+            _state.value = _state.value.copy(
+                isRecording = false,
+                autoLowLoadActive = false
+            )
+            if (wv != null) {
+                wv.post {
+                    try {
+                        wv.evaluateJavascript(
+                            "if(window.__stopZeroLagStreamRecorder)window.__stopZeroLagStreamRecorder();",
+                            null
+                        )
+                    } catch (_: Exception) {}
+                }
+            }
+            // Watchdog phòng trường hợp WebView đã hủy trước khi chunk cuối cùng gửi về
+            directWriterHandler?.postDelayed({
+                finalizeDirectStreamSession(ctx, directStreamMimeType)
+            }, 4000L)
+            return
+        }
+
         if (wv != null) {
             wv.post {
                 try {
@@ -216,9 +386,8 @@ object ZeroLagScreenRecorder {
      * Receives live 16-bit Little-Endian stereo PCM audio chunks from WebRTC via XboxBridge.onScreenRecordAudioPcm.
      */
     fun onWebAudioPcmReceived(base64Pcm: String, @Suppress("UNUSED_PARAMETER") sampleRate: Int, @Suppress("UNUSED_PARAMETER") channels: Int) {
-        if (!_state.value.isRecording || base64Pcm.isBlank()) return
+        if (!_state.value.isRecording || isDirectStreamRecording || base64Pcm.isBlank()) return
         try {
-            // Bounded queue prevents memory growth if encoder thread is briefly busy
             if (pcmQueue.size >= 48) return
             val pcmBytes = Base64.decode(base64Pcm, Base64.DEFAULT)
             if (pcmBytes.isNotEmpty()) {
@@ -234,9 +403,98 @@ object ZeroLagScreenRecorder {
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
+    /**
+     * Receives strictly ordered MediaRecorder chunks from DIRECT_STREAM mode via XboxBridge.onScreenRecordChunk.
+     */
     fun onWebStreamChunkReceived(base64Data: String, isLastChunk: Boolean, mimeType: String?) {
-        // Retained for JavascriptInterface binary compatibility; all recording uses Hardware Surface MediaCodec.
+        val handler = directWriterHandler ?: return
+        if (!mimeType.isNullOrBlank()) {
+            directStreamMimeType = mimeType
+        }
+        val ctx = appContext
+        handler.post {
+            try {
+                if (base64Data.isNotEmpty()) {
+                    val payload = stripDataUrlPrefix(base64Data)
+                    if (payload.isNotEmpty()) {
+                        val bytes = Base64.decode(payload, Base64.DEFAULT)
+                        if (bytes.isNotEmpty()) {
+                            directOutputStream?.write(bytes)
+                            directBytesWritten += bytes.size
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Error writing direct stream chunk", e)
+            }
+            if (isLastChunk) {
+                finalizeDirectStreamSession(ctx, mimeType ?: directStreamMimeType)
+            }
+        }
+    }
+
+    private fun finalizeDirectStreamSession(ctx: Context?, mimeType: String?) {
+        if (!hasSavedCurrentSession.compareAndSet(false, true)) return
+        val outStream = directOutputStream
+        val tempFile = directTempFile
+        val thread = directWriterThread
+        directOutputStream = null
+        directTempFile = null
+        directWriterHandler = null
+        directWriterThread = null
+
+        try {
+            outStream?.flush()
+            outStream?.close()
+        } catch (_: Exception) {}
+
+        val (ext, normalizedMime) = resolveDirectStreamOutputFormat(mimeType)
+        if (tempFile != null && tempFile.exists() && tempFile.length() >= 1024L) {
+            val savedName = saveVideoFileToMediaStore(ctx, tempFile, ext, normalizedMime)
+            tempFile.delete()
+            if (savedName != null) {
+                notifyClipSavedOnMain(ctx, savedName, isMp4 = (ext == "mp4"))
+            }
+        } else {
+            tempFile?.delete()
+        }
+        directBytesWritten = 0L
+        try {
+            thread?.quitSafely()
+        } catch (_: Exception) {}
+    }
+
+    internal fun stripDataUrlPrefix(raw: String): String {
+        if (!raw.startsWith("data:", ignoreCase = true)) return raw
+        val base64Marker = raw.indexOf(";base64,", ignoreCase = true)
+        if (base64Marker in 0..160) {
+            return raw.substring(base64Marker + ";base64,".length)
+        }
+        val commaIdx = raw.indexOf(',')
+        return if (commaIdx in 0..160) {
+            raw.substring(commaIdx + 1)
+        } else {
+            raw
+        }
+    }
+
+    internal fun resolveDirectStreamOutputFormat(mimeType: String?): Pair<String, String> {
+        val lower = mimeType?.lowercase(Locale.US).orEmpty()
+        return if (lower.contains("webm")) {
+            Pair("webm", "video/webm")
+        } else {
+            Pair("mp4", "video/mp4")
+        }
+    }
+
+    private fun unquoteJsResult(raw: String?): String {
+        if (raw.isNullOrBlank() || raw == "null") return ""
+        val trimmed = raw.trim()
+        return if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+            trimmed.substring(1, trimmed.length - 1).replace("\\\"", "\"")
+        } else {
+            trimmed
+        }
     }
 
     private fun isGenuineMp4File(file: File?): Boolean {
@@ -401,11 +659,12 @@ object ZeroLagScreenRecorder {
 
                         // Periodically assert recording compositor mirror in case WebView navigated or recreated <video>
                         if (encodedVideoFrameCount % 90 == 0 && webView != null) {
+                            val targetFps = quality.fps.coerceIn(24, 60)
                             webView.post {
-                                if (_state.value.isRecording) {
+                                if (_state.value.isRecording && !isDirectStreamRecording) {
                                     try {
                                         webView.evaluateJavascript(
-                                            "if(window.__setRecordingPerformanceMode&&!window.__isRecordingPerformanceMode)window.__setRecordingPerformanceMode(true);",
+                                            "if(window.__setRecordingPerformanceMode&&!window.__isRecordingPerformanceMode)window.__setRecordingPerformanceMode(true,$targetFps);",
                                             null
                                         )
                                     } catch (_: Exception) {}
@@ -564,20 +823,31 @@ object ZeroLagScreenRecorder {
         val aCodec = audioCodec ?: return
         try {
             var fedAny = false
-            while (pcmQueue.isNotEmpty()) {
-                val chunk = pcmQueue.peek() ?: break
+            while (pendingPcmChunk != null || pcmQueue.isNotEmpty()) {
+                val chunk = pendingPcmChunk ?: pcmQueue.poll()?.also {
+                    pendingPcmChunk = it
+                    pendingPcmOffset = 0
+                } ?: break
                 val inIdx = aCodec.dequeueInputBuffer(0L)
                 if (inIdx < 0) break
-                pcmQueue.poll()
                 val inBuf = aCodec.getInputBuffer(inIdx)
                 if (inBuf != null) {
                     inBuf.clear()
-                    val len = chunk.size.coerceAtMost(inBuf.capacity())
-                    inBuf.put(chunk, 0, len)
+                    val remaining = chunk.size - pendingPcmOffset
+                    val len = remaining.coerceAtMost(inBuf.capacity())
+                    inBuf.put(chunk, pendingPcmOffset, len)
+                    pendingPcmOffset += len
+                    if (pendingPcmOffset >= chunk.size) {
+                        pendingPcmChunk = null
+                        pendingPcmOffset = 0
+                    }
                     val ptsUs = (submittedAudioFrames * 1_000_000L) / AUDIO_SAMPLE_RATE
                     submittedAudioFrames += (len / BYTES_PER_STEREO_SAMPLE)
                     aCodec.queueInputBuffer(inIdx, 0, len, ptsUs, 0)
                     fedAny = true
+                } else {
+                    pendingPcmChunk = null
+                    pendingPcmOffset = 0
                 }
             }
 
@@ -783,6 +1053,8 @@ object ZeroLagScreenRecorder {
                 mediaMuxer = null
                 muxerStarted = false
                 pcmQueue.clear()
+                pendingPcmChunk = null
+                pendingPcmOffset = 0
 
                 if (saveDirectly && hasSavedCurrentSession.compareAndSet(false, true)) {
                     val outFile = nativeTempFile
@@ -791,7 +1063,7 @@ object ZeroLagScreenRecorder {
                         val savedName = saveVideoFileToMediaStore(ctx, outFile, "mp4", "video/mp4")
                         outFile.delete()
                         if (savedName != null) {
-                            notifyClipSavedOnMain(ctx, savedName)
+                            notifyClipSavedOnMain(ctx, savedName, isMp4 = true)
                         }
                     } else {
                         outFile?.delete()
@@ -842,7 +1114,7 @@ object ZeroLagScreenRecorder {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val readyValues = ContentValues().apply {
                         put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
-                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Video.Media.MIME_TYPE, mimeType)
                         put(MediaStore.Video.Media.IS_PENDING, 0)
                     }
                     resolver.update(itemUri, readyValues, null, null)
@@ -867,16 +1139,21 @@ object ZeroLagScreenRecorder {
         }
     }
 
-    private fun notifyClipSavedOnMain(ctx: Context?, fileName: String) {
+    private fun notifyClipSavedOnMain(ctx: Context?, fileName: String, isMp4: Boolean = true) {
         scope.launch(Dispatchers.Main) {
             _state.value = _state.value.copy(
                 lastSavedFileName = fileName,
                 recordedClipsCount = _state.value.recordedClipsCount + 1
             )
             val context = ctx ?: appContext ?: return@launch
+            val resId = if (isMp4) {
+                com.example.R.string.notice_recording_saved
+            } else {
+                com.example.R.string.notice_recording_saved_generic
+            }
             com.example.ui.components.NoticeCenter.success(
                 context.getString(
-                    com.example.R.string.notice_recording_saved,
+                    resId,
                     "Movies/XboxCloudPlay/$fileName"
                 )
             )

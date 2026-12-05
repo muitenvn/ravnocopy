@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Скопированы последние строки (лимит буфера). Используйте Экспорт (.txt) для всех %1$d строк.</string>
     <string name="log_clipboard_failed_notice">Не удалось скопировать. Используйте Экспорт (.txt).</string>
     <string name="log_header_stats">%1$d/%2$d строк · %3$d ошибок · %4$d предупр. · %5$d подробно</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Режим записи</string>
+    <string name="record_mode_screen_title">С вирт. геймпадом</string>
+    <string name="record_mode_screen_desc">Запись экрана и нажатий кнопок</string>
+    <string name="record_mode_xbox_title">Только поток Xbox</string>
+    <string name="record_mode_xbox_desc">Напрямую с Xbox, скрывает кнопки и легче</string>
+    <string name="record_aspect_title">Кадр потока Xbox</string>
+    <string name="record_aspect_original">Оригинал 16:9</string>
+    <string name="record_aspect_crop">Весь (Обрезка)</string>
+    <string name="record_aspect_stretch">Весь (Растяг.)</string>
+    <string name="record_aspect_note">Оригинал 16:9 самый лёгкий; Весь экран подгоняет под дисплей без виртуальных кнопок.</string>
+    <string name="notice_recording_started_xbox">Запись чистого потока Xbox (%1$s · без кнопок)</string>
+    <string name="notice_recording_no_xbox_stream">Сначала запустите игру для записи прямого потока Xbox.</string>
+    <string name="notice_recording_fallback_screen">Прямой поток недоступен; переключено на запись экрана.</string>
+    <string name="notice_recording_saved_generic">Видео со звуком сохранено: %1$s</string>
 </resources>

@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">Neueste Zeilen kopiert (Zwischenablage-Limit). Nutze Export (.txt) für alle %1$d Zeilen.</string>
     <string name="log_clipboard_failed_notice">Kopieren fehlgeschlagen. Bitte Export (.txt) nutzen.</string>
     <string name="log_header_stats">%1$d/%2$d Zeilen · %3$d Fehler · %4$d Warnungen · %5$d Detail</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">Aufnahmemodus</string>
+    <string name="record_mode_screen_title">Mit virt. Pad</string>
+    <string name="record_mode_screen_desc">Zeichnet Bildschirm und Tasteneingaben auf</string>
+    <string name="record_mode_xbox_title">Nur Xbox-Stream</string>
+    <string name="record_mode_xbox_desc">Direkt von Xbox, blendet Pad aus &amp; leichter</string>
+    <string name="record_aspect_title">Xbox-Stream-Format</string>
+    <string name="record_aspect_original">Original 16:9</string>
+    <string name="record_aspect_crop">Voll (Zuschnitt)</string>
+    <string name="record_aspect_stretch">Voll (Strecken)</string>
+    <string name="record_aspect_note">Original 16:9 ist am leichtesten; Vollbild passt sich dem Display ohne virtuelles Pad an.</string>
+    <string name="notice_recording_started_xbox">Nehme reinen Xbox-Stream auf (%1$s · ohne Pad)</string>
+    <string name="notice_recording_no_xbox_stream">Starte zuerst ein Spiel, um den direkten Xbox-Stream aufzunehmen.</string>
+    <string name="notice_recording_fallback_screen">Direktstream nicht verfügbar; auf Bildschirmaufnahme umgestellt.</string>
+    <string name="notice_recording_saved_generic">Video mit Ton gespeichert: %1$s</string>
 </resources>

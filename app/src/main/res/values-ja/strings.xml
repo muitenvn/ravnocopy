@@ -722,4 +722,19 @@
     <string name="log_clipboard_truncated_notice">最新行をコピーしました（クリップボード上限）。全%1$d行はファイル出力(.txt)をご利用ください。</string>
     <string name="log_clipboard_failed_notice">コピーできませんでした。ファイル出力(.txt)をご利用ください。</string>
     <string name="log_header_stats">%1$d/%2$d件 · エラー%3$d · 警告%4$d · 詳細%5$d</string>
+    <!-- Dual-Mode Screen Recording -->
+    <string name="record_mode_title">録画モード</string>
+    <string name="record_mode_screen_title">仮想パッド込み</string>
+    <string name="record_mode_screen_desc">画面とボタン操作をそのまま録画</string>
+    <string name="record_mode_xbox_title">Xbox映像のみ</string>
+    <string name="record_mode_xbox_desc">Xboxから直接取得・仮想パッド非表示＆軽量</string>
+    <string name="record_aspect_title">Xbox映像の比率</string>
+    <string name="record_aspect_original">元の16:9</string>
+    <string name="record_aspect_crop">全画面(切抜)</string>
+    <string name="record_aspect_stretch">全画面(拡大)</string>
+    <string name="record_aspect_note">元の16:9が最軽量です。全画面は仮想パッドを隠したまま端末の画面比率に合わせます。</string>
+    <string name="notice_recording_started_xbox">Xbox直接映像を録画中 (%1$s · パッドなし)</string>
+    <string name="notice_recording_no_xbox_stream">Xbox直接録画を使うには先にゲームを開始してください。</string>
+    <string name="notice_recording_fallback_screen">直接録画に非対応のため画面録画に切り替えました。</string>
+    <string name="notice_recording_saved_generic">音声付き動画を保存しました: %1$s</string>
 </resources>

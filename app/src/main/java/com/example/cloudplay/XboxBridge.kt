@@ -3664,35 +3664,50 @@ class XboxBridge(
                         lastMirrorRectKey = '';
                     }
 
-                    function startRecordingCanvasMirror() {
-                        stopRecordingCanvasMirror();
-
-                        function findActiveStreamVideo() {
-                            const candidates = document.querySelectorAll('video#stream-video, video[data-testid="stream-video"], #segmented-video video, #game-stream video, video');
-                            let best = null;
-                            let bestArea = 0;
-                            for (let i = 0; i < candidates.length; i++) {
-                                const v = candidates[i];
-                                if (!v) continue;
-                                const r = v.getBoundingClientRect ? v.getBoundingClientRect() : null;
-                                const area = r ? (r.width * r.height) : 0;
-                                if ((v.videoWidth > 0 && v.videoHeight > 0) || area > bestArea) {
-                                    best = v;
-                                    bestArea = area;
-                                    if (v.videoWidth > 0 && v.videoHeight > 0 && area > 10000) break;
-                                }
+                    function findActiveStreamVideoElement() {
+                        const candidates = document.querySelectorAll('video#stream-video, video[data-testid="stream-video"], #segmented-video video, #game-stream video, video');
+                        let best = null;
+                        let bestArea = 0;
+                        for (let i = 0; i < candidates.length; i++) {
+                            const v = candidates[i];
+                            if (!v) continue;
+                            const r = v.getBoundingClientRect ? v.getBoundingClientRect() : null;
+                            const area = r ? (r.width * r.height) : 0;
+                            if ((v.videoWidth > 0 && v.videoHeight > 0) || area > bestArea) {
+                                best = v;
+                                bestArea = area;
+                                if (v.videoWidth > 0 && v.videoHeight > 0 && area > 10000) break;
                             }
-                            return best;
                         }
+                        return best;
+                    }
 
-                        function renderMirrorTick() {
+                    function startRecordingCanvasMirror(targetFps) {
+                        stopRecordingCanvasMirror();
+                        const clampedFps = Math.max(20, Math.min(60, Number(targetFps) || 30));
+                        const minFrameIntervalMs = Math.max(15, Math.floor(1000 / clampedFps) - 2);
+                        let lastDrawTs = 0;
+                        let layoutTickCounter = 0;
+                        let cachedVideo = null;
+
+                        function renderMirrorTick(nowTs) {
                             if (!window.__isRecordingPerformanceMode) {
                                 stopRecordingCanvasMirror();
                                 return;
                             }
+                            if (nowTs - lastDrawTs < minFrameIntervalMs) {
+                                recordMirrorRafId = requestAnimationFrame(renderMirrorTick);
+                                return;
+                            }
+                            lastDrawTs = nowTs;
+
                             try {
-                                const video = findActiveStreamVideo();
+                                if (!cachedVideo || !cachedVideo.isConnected || cachedVideo.videoWidth === 0 || (layoutTickCounter % 30 === 0)) {
+                                    cachedVideo = findActiveStreamVideoElement();
+                                }
+                                const video = cachedVideo;
                                 if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+                                    let justCreated = false;
                                     if (!recordMirrorCanvas || !recordMirrorCanvas.isConnected) {
                                         const c = document.createElement('canvas');
                                         c.id = '__cp_record_mirror_canvas';
@@ -3708,6 +3723,7 @@ class XboxBridge(
                                         recordMirrorCanvas = c;
                                         recordMirrorCtx = c.getContext('2d', { alpha: false, desynchronized: false }) || c.getContext('2d');
                                         lastMirrorRectKey = '';
+                                        justCreated = true;
                                     }
 
                                     const vw = video.videoWidth;
@@ -3721,42 +3737,46 @@ class XboxBridge(
                                         recordMirrorCanvas.height = targetH;
                                     }
 
-                                    const rect = video.getBoundingClientRect ? video.getBoundingClientRect() : null;
-                                    if (rect && rect.width > 32 && rect.height > 32) {
-                                        const cs = window.getComputedStyle ? window.getComputedStyle(video) : null;
-                                        const objFit = (cs && cs.objectFit) ? cs.objectFit : 'contain';
-                                        const zIdx = (cs && cs.zIndex && cs.zIndex !== 'auto') ? cs.zIndex : 'auto';
-                                        let drawL = rect.left;
-                                        let drawT = rect.top;
-                                        let drawW = rect.width;
-                                        let drawH = rect.height;
-                                        if (objFit === 'contain' && vw > 0 && vh > 0) {
-                                            const videoAspect = vw / vh;
-                                            const boxAspect = rect.width / rect.height;
-                                            if (boxAspect > videoAspect) {
-                                                drawH = rect.height;
-                                                drawW = rect.height * videoAspect;
-                                                drawL = rect.left + (rect.width - drawW) * 0.5;
-                                            } else if (boxAspect < videoAspect) {
-                                                drawW = rect.width;
-                                                drawH = rect.width / videoAspect;
-                                                drawT = rect.top + (rect.height - drawH) * 0.5;
+                                    // Chỉ đo lại layout mỗi 15 khung hình (hoặc khi mới tạo) để tránh layout reflow mỗi tick
+                                    if (justCreated || (layoutTickCounter % 15 === 0)) {
+                                        const rect = video.getBoundingClientRect ? video.getBoundingClientRect() : null;
+                                        if (rect && rect.width > 32 && rect.height > 32) {
+                                            const cs = window.getComputedStyle ? window.getComputedStyle(video) : null;
+                                            const objFit = (cs && cs.objectFit) ? cs.objectFit : 'contain';
+                                            const zIdx = (cs && cs.zIndex && cs.zIndex !== 'auto') ? cs.zIndex : 'auto';
+                                            let drawL = rect.left;
+                                            let drawT = rect.top;
+                                            let drawW = rect.width;
+                                            let drawH = rect.height;
+                                            if (objFit === 'contain' && vw > 0 && vh > 0) {
+                                                const videoAspect = vw / vh;
+                                                const boxAspect = rect.width / rect.height;
+                                                if (boxAspect > videoAspect) {
+                                                    drawH = rect.height;
+                                                    drawW = rect.height * videoAspect;
+                                                    drawL = rect.left + (rect.width - drawW) * 0.5;
+                                                } else if (boxAspect < videoAspect) {
+                                                    drawW = rect.width;
+                                                    drawH = rect.width / videoAspect;
+                                                    drawT = rect.top + (rect.height - drawH) * 0.5;
+                                                }
+                                            }
+                                            const rl = Math.round(drawL);
+                                            const rt = Math.round(drawT);
+                                            const rw = Math.round(drawW);
+                                            const rh = Math.round(drawH);
+                                            const nextKey = rl + ',' + rt + ',' + rw + ',' + rh + ',' + objFit + ',' + zIdx;
+                                            if (nextKey !== lastMirrorRectKey) {
+                                                lastMirrorRectKey = nextKey;
+                                                recordMirrorCanvas.style.left = rl + 'px';
+                                                recordMirrorCanvas.style.top = rt + 'px';
+                                                recordMirrorCanvas.style.width = rw + 'px';
+                                                recordMirrorCanvas.style.height = rh + 'px';
+                                                recordMirrorCanvas.style.zIndex = zIdx;
                                             }
                                         }
-                                        const rl = Math.round(drawL);
-                                        const rt = Math.round(drawT);
-                                        const rw = Math.round(drawW);
-                                        const rh = Math.round(drawH);
-                                        const nextKey = rl + ',' + rt + ',' + rw + ',' + rh + ',' + objFit + ',' + zIdx;
-                                        if (nextKey !== lastMirrorRectKey) {
-                                            lastMirrorRectKey = nextKey;
-                                            recordMirrorCanvas.style.left = rl + 'px';
-                                            recordMirrorCanvas.style.top = rt + 'px';
-                                            recordMirrorCanvas.style.width = rw + 'px';
-                                            recordMirrorCanvas.style.height = rh + 'px';
-                                            recordMirrorCanvas.style.zIndex = zIdx;
-                                        }
                                     }
+                                    layoutTickCounter++;
 
                                     if (recordMirrorCtx) {
                                         recordMirrorCtx.drawImage(video, 0, 0, recordMirrorCanvas.width, recordMirrorCanvas.height);
@@ -3772,7 +3792,7 @@ class XboxBridge(
                         recordMirrorRafId = requestAnimationFrame(renderMirrorTick);
                     }
 
-                    window.__setRecordingPerformanceMode = function(active) {
+                    window.__setRecordingPerformanceMode = function(active, targetFps) {
                         window.__isRecordingPerformanceMode = !!active;
                         if (active) {
                             if (window.__pauseTranslator) window.__pauseTranslator();
@@ -3788,7 +3808,7 @@ class XboxBridge(
                                     opacity: 0.998 !important;
                                 }
                             `);
-                            startRecordingCanvasMirror();
+                            startRecordingCanvasMirror(targetFps || 30);
                         } else {
                             stopRecordingCanvasMirror();
                             window.__cpSetDynamicCss('recording-compositor-fix', '');
@@ -4071,7 +4091,24 @@ class XboxBridge(
                         }
                     };
 
+                    let directAspectRafId = null;
+                    let directAspectCanvas = null;
+                    let directAspectHelperVideo = null;
+                    let directChunkChain = Promise.resolve();
+
                     function cleanupClonedRecordingTracks() {
+                        if (directAspectRafId !== null) {
+                            cancelAnimationFrame(directAspectRafId);
+                            directAspectRafId = null;
+                        }
+                        if (directAspectHelperVideo) {
+                            try {
+                                directAspectHelperVideo.pause();
+                                directAspectHelperVideo.srcObject = null;
+                            } catch (e) {}
+                            directAspectHelperVideo = null;
+                        }
+                        directAspectCanvas = null;
                         try {
                             if (activeClonedTracks && activeClonedTracks.length > 0) {
                                 for (let i = 0; i < activeClonedTracks.length; i++) {
@@ -4082,12 +4119,62 @@ class XboxBridge(
                         activeClonedTracks = [];
                     }
 
-                    window.__startZeroLagStreamRecorder = function(width, height, fps, bitrateBps, captureEngine) {
-                        try {
-                            // Always start the WebAudio stereo PCM tap so native AAC audio encoding captures game sound in ALL modes
-                            window.__startLiveAudioPcmTap();
+                    function findLiveXboxVideoTrackAndElement(fps) {
+                        const video = findActiveStreamVideoElement();
+                        let track = null;
+                        let streamRef = null;
 
+                        if (video && video.srcObject && typeof video.srcObject.getVideoTracks === 'function') {
+                            const vt = video.srcObject.getVideoTracks();
+                            if (vt && vt.length > 0 && vt[0].readyState === 'live') {
+                                track = vt[0];
+                                streamRef = video.srcObject;
+                            }
+                        }
+                        if (!track && window.__activeWebRtcMediaStream && typeof window.__activeWebRtcMediaStream.getVideoTracks === 'function') {
+                            const vt = window.__activeWebRtcMediaStream.getVideoTracks();
+                            if (vt && vt.length > 0 && vt[0].readyState === 'live') {
+                                track = vt[0];
+                                streamRef = window.__activeWebRtcMediaStream;
+                            }
+                        }
+                        if (!track && window.__activeWebRtcTracks && window.__activeWebRtcTracks.video && window.__activeWebRtcTracks.video.readyState === 'live') {
+                            track = window.__activeWebRtcTracks.video;
+                        }
+                        if (!track) {
+                            const pcs = window.__allPeerConnections || (window.__activePeerConnection ? [window.__activePeerConnection] : []);
+                            for (let p = pcs.length - 1; p >= 0 && !track; p--) {
+                                const pc = pcs[p];
+                                if (pc && typeof pc.getReceivers === 'function') {
+                                    const recs = pc.getReceivers();
+                                    for (let r = 0; r < recs.length; r++) {
+                                        const t = recs[r] && recs[r].track;
+                                        if (t && t.kind === 'video' && t.readyState === 'live') {
+                                            track = t;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!track && video && video.readyState >= 2 && video.videoWidth > 0) {
+                            const capFn = video.captureStream || video.mozCaptureStream;
+                            if (typeof capFn === 'function') {
+                                const cs = capFn.call(video, fps || 30);
+                                const vt = cs && cs.getVideoTracks ? cs.getVideoTracks() : [];
+                                if (vt && vt.length > 0) {
+                                    track = vt[0];
+                                    streamRef = cs;
+                                }
+                            }
+                        }
+                        return { track: track, video: video, stream: streamRef };
+                    }
+
+                    window.__startZeroLagStreamRecorder = function(width, height, fps, bitrateBps, captureEngine, aspectMode) {
+                        try {
                             if (captureEngine === 'HARDWARE_SCREEN') {
+                                window.__startLiveAudioPcmTap();
                                 return "FALLBACK_NATIVE";
                             }
                             if (typeof MediaRecorder === 'undefined') return "FALLBACK_NATIVE";
@@ -4096,35 +4183,106 @@ class XboxBridge(
                                 try { activeMediaRecorder.stop(); } catch (e) {}
                             }
                             cleanupClonedRecordingTracks();
+                            directChunkChain = Promise.resolve();
 
-                            const video = document.querySelector('video#stream-video, video[data-testid="stream-video"], #segmented-video video, video');
-                            let rawSourceStream = null;
-                            if (video && video.srcObject && typeof video.srcObject.getVideoTracks === 'function' && video.srcObject.getVideoTracks().length > 0) {
-                                rawSourceStream = video.srcObject;
-                            } else if (window.__activeWebRtcMediaStream && typeof window.__activeWebRtcMediaStream.getVideoTracks === 'function' && window.__activeWebRtcMediaStream.getVideoTracks().length > 0) {
-                                rawSourceStream = window.__activeWebRtcMediaStream;
-                            } else if (window.__activeWebRtcTracks && window.__activeWebRtcTracks.video) {
-                                const tracksArr = [window.__activeWebRtcTracks.video];
-                                if (window.__activeWebRtcTracks.audio) tracksArr.push(window.__activeWebRtcTracks.audio);
-                                rawSourceStream = new MediaStream(tracksArr);
-                            } else if (video && typeof video.captureStream === 'function') {
-                                rawSourceStream = video.captureStream(fps || 30);
-                            } else if (video && typeof video.mozCaptureStream === 'function') {
-                                rawSourceStream = video.mozCaptureStream(fps || 30);
+                            const found = findLiveXboxVideoTrackAndElement(fps || 30);
+                            if (!found.track) {
+                                return "NO_ACTIVE_STREAM";
                             }
 
-                            if (!rawSourceStream) return "FALLBACK_NATIVE";
+                            if (window.__pauseTranslator) window.__pauseTranslator();
 
-                            // Clone tracks so recording reads passively from WebRTC receiver buffer with 0% side effect on live <video> playback
-                            const vTracks = rawSourceStream.getVideoTracks ? rawSourceStream.getVideoTracks() : [];
-                            if (!vTracks || vTracks.length === 0) return "FALLBACK_NATIVE";
-                            const clonedVideoTrack = (typeof vTracks[0].clone === 'function') ? vTracks[0].clone() : vTracks[0];
-                            if (clonedVideoTrack !== vTracks[0]) activeClonedTracks.push(clonedVideoTrack);
+                            const clonedRawVideoTrack = (typeof found.track.clone === 'function') ? found.track.clone() : found.track;
+                            if (clonedRawVideoTrack !== found.track) activeClonedTracks.push(clonedRawVideoTrack);
 
-                            // Comprehensive Live Game Audio Track Finder
+                            // Chọn giữa luồng WebRTC gốc 16:9 (0% canvas) hoặc khung đầy màn hình sạch (ẩn hoàn toàn tay cầm ảo)
+                            let finalVideoTrack = clonedRawVideoTrack;
+                            const resolvedAspect = aspectMode || 'ORIGINAL_16_9';
+                            const wantCustomAspect = (resolvedAspect === 'FULL_SCREEN_CROP' || resolvedAspect === 'FULL_SCREEN_STRETCH');
+                            const targetW = Math.max(320, Math.min(1920, Math.round((Number(width) || 1280) / 16) * 16));
+                            const targetH = Math.max(240, Math.min(1080, Math.round((Number(height) || 720) / 16) * 16));
+                            const targetFps = Math.max(24, Math.min(60, Number(fps) || 30));
+
+                            if (wantCustomAspect) {
+                                try {
+                                    const offCanvas = document.createElement('canvas');
+                                    offCanvas.width = targetW;
+                                    offCanvas.height = targetH;
+                                    const offCtx = offCanvas.getContext('2d', { alpha: false });
+                                    if (offCtx && typeof offCanvas.captureStream === 'function') {
+                                        let srcVideo = (found.video && found.video.videoWidth > 0) ? found.video : null;
+                                        if (!srcVideo) {
+                                            const hv = document.createElement('video');
+                                            hv.muted = true;
+                                            hv.playsInline = true;
+                                            hv.autoplay = true;
+                                            hv.srcObject = new MediaStream([clonedRawVideoTrack]);
+                                            const p = hv.play();
+                                            if (p && typeof p.catch === 'function') p.catch(function() {});
+                                            directAspectHelperVideo = hv;
+                                            srcVideo = hv;
+                                        }
+                                        directAspectCanvas = offCanvas;
+                                        const minIntervalMs = Math.max(15, Math.floor(1000 / targetFps) - 2);
+                                        const dstAspect = targetW / targetH;
+                                        let lastDrawTs = 0;
+
+                                        function drawCleanAspectFrame(nowTs) {
+                                            if (!directAspectCanvas) return;
+                                            if (nowTs - lastDrawTs >= minIntervalMs) {
+                                                lastDrawTs = nowTs;
+                                                try {
+                                                    if (srcVideo && srcVideo.readyState >= 2 && srcVideo.videoWidth > 0 && srcVideo.videoHeight > 0) {
+                                                        const vw = srcVideo.videoWidth;
+                                                        const vh = srcVideo.videoHeight;
+                                                        if (resolvedAspect === 'FULL_SCREEN_CROP') {
+                                                            const videoAspect = vw / vh;
+                                                            let sx = 0, sy = 0, sw = vw, sh = vh;
+                                                            if (dstAspect > videoAspect + 0.01) {
+                                                                sh = vw / dstAspect;
+                                                                sy = (vh - sh) * 0.5;
+                                                            } else if (dstAspect < videoAspect - 0.01) {
+                                                                sw = vh * dstAspect;
+                                                                sx = (vw - sw) * 0.5;
+                                                            }
+                                                            offCtx.drawImage(srcVideo, sx, sy, sw, sh, 0, 0, targetW, targetH);
+                                                        } else {
+                                                            offCtx.drawImage(srcVideo, 0, 0, targetW, targetH);
+                                                        }
+                                                    }
+                                                } catch (drawErr) {}
+                                            }
+                                            if (directAspectCanvas) {
+                                                directAspectRafId = requestAnimationFrame(drawCleanAspectFrame);
+                                            }
+                                        }
+                                        // Vẽ khung đầu tiên ngay để MediaRecorder nhận dữ liệu lập tức
+                                        try {
+                                            if (srcVideo && srcVideo.readyState >= 2 && srcVideo.videoWidth > 0) {
+                                                offCtx.drawImage(srcVideo, 0, 0, targetW, targetH);
+                                            } else {
+                                                offCtx.fillStyle = '#000000';
+                                                offCtx.fillRect(0, 0, targetW, targetH);
+                                            }
+                                        } catch (e) {}
+                                        directAspectRafId = requestAnimationFrame(drawCleanAspectFrame);
+
+                                        const capStream = offCanvas.captureStream(targetFps);
+                                        const capTracks = capStream.getVideoTracks();
+                                        if (capTracks && capTracks.length > 0) {
+                                            finalVideoTrack = capTracks[0];
+                                            activeClonedTracks.push(finalVideoTrack);
+                                        }
+                                    }
+                                } catch (aspectErr) {
+                                    // Nếu offscreen canvas không khả dụng thì giữ nguyên luồng WebRTC gốc 16:9
+                                }
+                            }
+
+                            // Tìm và nhân bản luồng âm thanh gốc từ WebRTC của game
                             let rawAudioTrack = window.__findLiveGameAudioTrack();
-                            if (!rawAudioTrack && rawSourceStream.getAudioTracks) {
-                                const aTracks = rawSourceStream.getAudioTracks();
+                            if (!rawAudioTrack && found.stream && found.stream.getAudioTracks) {
+                                const aTracks = found.stream.getAudioTracks();
                                 if (aTracks && aTracks.length > 0 && aTracks[0].readyState === 'live') {
                                     rawAudioTrack = aTracks[0];
                                 }
@@ -4135,17 +4293,16 @@ class XboxBridge(
                                 try {
                                     clonedAudioTrack = (typeof rawAudioTrack.clone === 'function') ? rawAudioTrack.clone() : rawAudioTrack;
                                     if (clonedAudioTrack !== rawAudioTrack) activeClonedTracks.push(clonedAudioTrack);
-                                } catch(e) {
+                                } catch (e) {
                                     clonedAudioTrack = rawAudioTrack;
                                 }
                             }
 
                             const streamWithAudio = clonedAudioTrack
-                                ? new MediaStream([clonedVideoTrack, clonedAudioTrack])
+                                ? new MediaStream([finalVideoTrack, clonedAudioTrack])
                                 : null;
-                            const streamVideoOnly = new MediaStream([clonedVideoTrack]);
+                            const streamVideoOnly = new MediaStream([finalVideoTrack]);
 
-                            // Strictly separate audio-capable MIME types from video-only MIME types so audio is NEVER stripped
                             const mimeCandidatesWithAudio = [
                                 'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
                                 'video/mp4;codecs=avc1,mp4a.40.2',
@@ -4199,24 +4356,38 @@ class XboxBridge(
                                         actualMime = testRec.mimeType || candidateMime || 'video/mp4';
                                         testRec.ondataavailable = function(evt) {
                                             if (!evt || !evt.data || evt.data.size === 0) return;
-                                            const isFinal = (testRec.state === 'inactive');
-                                            const reader = new FileReader();
-                                            reader.onloadend = function() {
-                                                if (reader.result && window.CloudPlayBridge && window.CloudPlayBridge.onScreenRecordChunk) {
-                                                    window.CloudPlayBridge.onScreenRecordChunk(reader.result, isFinal, actualMime);
-                                                }
-                                            };
-                                            reader.readAsDataURL(evt.data);
+                                            const blob = evt.data;
+                                            // Xếp hàng tuần tự bằng Promise chain để các mảnh dữ liệu luôn đến đúng thứ tự (không hỏng video)
+                                            directChunkChain = directChunkChain.then(function() {
+                                                return new Promise(function(resolve) {
+                                                    try {
+                                                        const reader = new FileReader();
+                                                        reader.onloadend = function() {
+                                                            try {
+                                                                if (reader.result && window.CloudPlayBridge && window.CloudPlayBridge.onScreenRecordChunk) {
+                                                                    window.CloudPlayBridge.onScreenRecordChunk(reader.result, false, actualMime);
+                                                                }
+                                                            } catch (bridgeErr) {}
+                                                            resolve();
+                                                        };
+                                                        reader.onerror = function() { resolve(); };
+                                                        reader.readAsDataURL(blob);
+                                                    } catch (readErr) {
+                                                        resolve();
+                                                    }
+                                                });
+                                            });
                                         };
                                         testRec.onstop = function() {
                                             cleanupClonedRecordingTracks();
-                                            setTimeout(function() {
-                                                if (window.CloudPlayBridge && window.CloudPlayBridge.onScreenRecordChunk) {
-                                                    window.CloudPlayBridge.onScreenRecordChunk("", true, actualMime);
-                                                }
-                                            }, 180);
+                                            directChunkChain = directChunkChain.then(function() {
+                                                try {
+                                                    if (window.CloudPlayBridge && window.CloudPlayBridge.onScreenRecordChunk) {
+                                                        window.CloudPlayBridge.onScreenRecordChunk("", true, actualMime);
+                                                    }
+                                                } catch (bridgeErr) {}
+                                            });
                                         };
-                                        // 2000ms timeslice cuts IPC overhead in half for zero micro-stutter
                                         testRec.start(2000);
                                         recorder = testRec;
                                         break outerLoop;
@@ -4248,6 +4419,11 @@ class XboxBridge(
                                 activeMediaRecorder.stop();
                             } else {
                                 cleanupClonedRecordingTracks();
+                                directChunkChain = directChunkChain.then(function() {
+                                    if (window.CloudPlayBridge && window.CloudPlayBridge.onScreenRecordChunk) {
+                                        window.CloudPlayBridge.onScreenRecordChunk("", true, "video/mp4");
+                                    }
+                                });
                             }
                             activeMediaRecorder = null;
                         } catch (e) {

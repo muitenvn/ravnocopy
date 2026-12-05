@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,8 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.AppConfig
 import com.example.data.CellularOptimizationMode
+import com.example.data.RecordingCaptureEngine
+import com.example.data.RecordingStreamAspect
 import com.example.data.SettingsRepository
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
@@ -374,15 +378,135 @@ internal fun SettingsScreenRecordingSection(
     expandRecording: Boolean,
     onToggleExpand: () -> Unit
 ) {
+    val activeModeLabel = if (config.recordingCaptureEngine == RecordingCaptureEngine.DIRECT_STREAM) {
+        stringResource(R.string.record_mode_xbox_title)
+    } else {
+        stringResource(R.string.record_mode_screen_title)
+    }
     CollapsibleSettingsGroup(
-        title = config.tr("Quay màn hình", "Screen Recording"),
-        subtitle = config.screenRecordQuality.localizedShort(isEn),
+        title = stringResource(R.string.qs_group_recording),
+        subtitle = "$activeModeLabel · ${config.screenRecordQuality.localizedShort(isEn)}",
         icon = Icons.Default.Videocam,
         expanded = expandRecording,
         onToggle = onToggleExpand,
         testTag = "settings_group_recording"
     ) {
-        SettingsCard(title = config.tr("Độ nét video (.MP4)", "Video Quality (.MP4)")) {
+        SettingsCard(title = stringResource(R.string.record_mode_title)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val modes = listOf(
+                    Triple(
+                        RecordingCaptureEngine.HARDWARE_SCREEN,
+                        stringResource(R.string.record_mode_screen_title),
+                        stringResource(R.string.record_mode_screen_desc)
+                    ),
+                    Triple(
+                        RecordingCaptureEngine.DIRECT_STREAM,
+                        stringResource(R.string.record_mode_xbox_title),
+                        stringResource(R.string.record_mode_xbox_desc)
+                    )
+                )
+                modes.forEach { (engine, title, desc) ->
+                    val isSelected = config.recordingCaptureEngine == engine
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                1.dp,
+                                if (isSelected) XboxNeonGreen else XboxCardBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .gamepadClickable(cornerRadius = 10.dp) {
+                                SettingsRepository.updateRecordingCaptureEngine(engine)
+                            }
+                            .testTag("settings_record_mode_${engine.id}"),
+                        color = if (isSelected) Color(0xFF16352A) else Color(0xFF0F1813)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                color = if (isSelected) XboxNeonGreen else TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = desc,
+                                color = TextSecondary,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (config.recordingCaptureEngine == RecordingCaptureEngine.DIRECT_STREAM) {
+            SettingsCard(title = stringResource(R.string.record_aspect_title)) {
+                val aspects = listOf(
+                    RecordingStreamAspect.ORIGINAL_16_9 to stringResource(R.string.record_aspect_original),
+                    RecordingStreamAspect.FULL_SCREEN_CROP to stringResource(R.string.record_aspect_crop),
+                    RecordingStreamAspect.FULL_SCREEN_STRETCH to stringResource(R.string.record_aspect_stretch)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    aspects.forEach { (aspect, label) ->
+                        val isSelected = config.recordingStreamAspect == aspect
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    1.dp,
+                                    if (isSelected) DirectCyan else XboxCardBorder,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .gamepadClickable(cornerRadius = 10.dp) {
+                                    SettingsRepository.updateRecordingStreamAspect(aspect)
+                                }
+                                .testTag("settings_record_aspect_${aspect.id}"),
+                            color = if (isSelected) Color(0xFF0F2327) else Color(0xFF0F1813)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) DirectCyan else TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.record_aspect_note),
+                    color = TextSecondary,
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+
+        SettingsCard(title = stringResource(R.string.qs_record_quality)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
