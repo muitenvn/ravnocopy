@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.data.AppLogger
 import com.example.data.GamepadHapticLevel
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -204,6 +206,15 @@ internal class GamepadJsInputBatcher(
     fun flushNow() {
         cancelScheduledFrame()
         val js = buildPendingJsAndClear() ?: return
+        dispatchJsWithLog(js, immediate = true)
+    }
+
+    private fun dispatchJsWithLog(js: String, immediate: Boolean) {
+        if (AppLogger.isDetailedLoggingEnabled()) {
+            val t = SystemClock.uptimeMillis()
+            val mode = if (immediate) "NOW" else "VSYNC"
+            AppLogger.detailLazy("PAD-TOUCH") { "node=JS_BATCH act=DISPATCH mode=$mode t=$t js=$js" }
+        }
         dispatchJs(js)
     }
 
@@ -227,7 +238,7 @@ internal class GamepadJsInputBatcher(
                 val cb = choreographerCallback ?: Choreographer.FrameCallback {
                     frameScheduled = false
                     val js = buildPendingJsAndClear() ?: return@FrameCallback
-                    dispatchJs(js)
+                    dispatchJsWithLog(js, immediate = false)
                 }.also { choreographerCallback = it }
                 Choreographer.getInstance().postFrameCallback(cb)
             } catch (_: Exception) {
@@ -238,7 +249,7 @@ internal class GamepadJsInputBatcher(
             scheduleFrame {
                 frameScheduled = false
                 val js = buildPendingJsAndClear() ?: return@scheduleFrame
-                dispatchJs(js)
+                dispatchJsWithLog(js, immediate = false)
             }
         }
     }

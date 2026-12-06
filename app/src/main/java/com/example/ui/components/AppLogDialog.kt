@@ -107,7 +107,7 @@ fun AppLogDialog(
                 it.tag == "WEBVIEW" || it.tag.startsWith("WEB-")
             }
             "INPUT" -> reversed.filter {
-                it.tag == "PAD" || it.tag == "INPUT" || it.tag == "TOUCH"
+                it.tag == "PAD" || it.tag == "INPUT" || it.tag == "TOUCH" || it.tag == "PAD-TOUCH"
             }
             "UI" -> reversed.filter { it.tag == "UI" || it.tag == "SYSTEM" || it.tag == "WEBVIEW" }
             "PROBE" -> reversed.filter { it.tag == "PROBE" || it.tag == "PING" }

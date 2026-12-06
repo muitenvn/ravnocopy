@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import android.os.SystemClock
+import com.example.data.AppLogger
 import com.example.data.GamepadButtonPressMode
 import com.example.data.GamepadStickCurve
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -60,6 +62,41 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.math.sqrt
+
+internal fun padTouchLogRestart(nodeId: String, keySummary: String) {
+    if (!AppLogger.isDetailedLoggingEnabled()) return
+    val t = SystemClock.uptimeMillis()
+    AppLogger.detailLazy("PAD-TOUCH") { "node=$nodeId act=RESTART key=$keySummary t=$t" }
+}
+
+internal fun padTouchLogDown(
+    nodeId: String,
+    pointerId: Long,
+    activeCount: Int,
+    wasConsumed: Boolean,
+    posX: Int,
+    posY: Int
+) {
+    if (!AppLogger.isDetailedLoggingEnabled()) return
+    val t = SystemClock.uptimeMillis()
+    AppLogger.detailLazy("PAD-TOUCH") {
+        "node=$nodeId act=DOWN ptr=$pointerId active=$activeCount consumed=$wasConsumed pos=($posX,$posY) t=$t"
+    }
+}
+
+internal fun padTouchLogEnd(
+    nodeId: String,
+    endedNormally: Boolean,
+    pointerId: Long,
+    activeCount: Int
+) {
+    if (!AppLogger.isDetailedLoggingEnabled()) return
+    val t = SystemClock.uptimeMillis()
+    val act = if (endedNormally) "UP" else "CANCEL"
+    AppLogger.detailLazy("PAD-TOUCH") {
+        "node=$nodeId act=$act ptr=$pointerId active=$activeCount t=$t"
+    }
+}
 
 // Bảng alpha tối giản tối mờ (tonal flat): giữ nền cực thoáng để đỡ che hình game,
 // nhưng viền mảnh & chữ Space Grotesk vẫn đọc rất rõ ngay ở mức độ mờ 25%.
@@ -85,6 +122,7 @@ internal fun VirtualAnalogStick(
     enableAutoSprintL3: Boolean,
     sprintTriggerDistance: Float = DEFAULT_SPRINT_TRIGGER_DISTANCE,
     isEditMode: Boolean,
+    nodeId: String = label,
     onSprintStateChange: (Boolean) -> Unit,
     onTouchVisualStateChange: (Boolean, Boolean, Float) -> Unit = { _, _, _ -> },
     onMove: (Float, Float) -> Unit
@@ -180,10 +218,21 @@ internal fun VirtualAnalogStick(
                     Modifier
                 } else {
                     Modifier.pointerInput(maxRadiusPx) {
+                        padTouchLogRestart(nodeId, "r=${maxRadiusPx.roundToInt()}")
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            padTouchLogDown(
+                                nodeId = nodeId,
+                                pointerId = down.id.value,
+                                activeCount = currentEvent.changes.count { it.pressed },
+                                wasConsumed = down.isConsumed,
+                                posX = down.position.x.roundToInt(),
+                                posY = down.position.y.roundToInt()
+                            )
                             down.consume()
                             isTouching = true
+                            var endedNormally = false
+                            var lastActiveCount = currentEvent.changes.count { it.pressed }
                             val centerX = size.width / 2f
                             val centerY = size.height / 2f
                             var lastSentX = 0f
@@ -279,13 +328,16 @@ internal fun VirtualAnalogStick(
 
                                 do {
                                     val event = awaitPointerEvent()
+                                    lastActiveCount = event.changes.count { it.pressed }
                                     val activeChange = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                                     if (activeChange != null && activeChange.pressed) {
                                         activeChange.consume()
                                         updateFromPos(activeChange.position, forceImmediate = false)
                                     }
                                 } while (event.changes.any { it.pressed })
+                                endedNormally = true
                             } finally {
+                                padTouchLogEnd(nodeId, endedNormally, down.id.value, lastActiveCount)
                                 isTouching = false
                                 stickX = 0f
                                 stickY = 0f
@@ -579,6 +631,7 @@ internal fun VirtualDpadCross(
     opacity: Float,
     scale: Float,
     isEditMode: Boolean,
+    nodeId: String = "dpad",
     onButton: (Int, Boolean) -> Unit
 ) {
     // 8-Way Continuous Slide D-Pad: Up=12, Down=13, Left=14, Right=15
@@ -630,9 +683,20 @@ internal fun VirtualDpadCross(
                     Modifier
                 } else {
                     Modifier.pointerInput(scale) {
+                        padTouchLogRestart(nodeId, "s=${(scale * 100f).roundToInt()}")
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            var lastActiveCount = currentEvent.changes.count { it.pressed }
+                            padTouchLogDown(
+                                nodeId = nodeId,
+                                pointerId = down.id.value,
+                                activeCount = lastActiveCount,
+                                wasConsumed = down.isConsumed,
+                                posX = down.position.x.roundToInt(),
+                                posY = down.position.y.roundToInt()
+                            )
                             down.consume()
+                            var endedNormally = false
                             val cx = size.width / 2f
                             val cy = size.height / 2f
                             val minDeadRadius = size.width * 0.12f
@@ -657,13 +721,16 @@ internal fun VirtualDpadCross(
                                 evaluatePosition(down.position)
                                 do {
                                     val event = awaitPointerEvent()
+                                    lastActiveCount = event.changes.count { it.pressed }
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                                     if (change != null && change.pressed) {
                                         change.consume()
                                         evaluatePosition(change.position)
                                     }
                                 } while (event.changes.any { it.pressed })
+                                endedNormally = true
                             } finally {
+                                padTouchLogEnd(nodeId, endedNormally, down.id.value, lastActiveCount)
                                 updateDirections(false, false, false, false)
                             }
                         }
@@ -797,6 +864,7 @@ internal fun StandaloneDpadButton(
     pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     turboHz: Int = 10,
     isEditMode: Boolean,
+    nodeId: String = "dpad_$buttonIndex",
     onButton: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
@@ -808,6 +876,7 @@ internal fun StandaloneDpadButton(
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
+        nodeId = nodeId,
         onStateChange = onButton
     ) { isActive, isLatched ->
         Text(
@@ -871,6 +940,7 @@ internal fun GamepadTriggerButton(
     pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     turboHz: Int = 10,
     isEditMode: Boolean,
+    nodeId: String = label,
     onStateChange: (Boolean, Float) -> Unit
 ) {
     var fingerDown by remember { mutableStateOf(false) }
@@ -962,9 +1032,20 @@ internal fun GamepadTriggerButton(
                     Modifier
                 } else {
                     Modifier.pointerInput(buttonIndex, analogDragMode, pressMode, turboHz) {
+                        padTouchLogRestart(nodeId, "idx=$buttonIndex,drag=$analogDragMode,m=$pressMode")
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            var lastActiveCount = currentEvent.changes.count { it.pressed }
+                            padTouchLogDown(
+                                nodeId = nodeId,
+                                pointerId = down.id.value,
+                                activeCount = lastActiveCount,
+                                wasConsumed = down.isConsumed,
+                                posX = down.position.x.roundToInt(),
+                                posY = down.position.y.roundToInt()
+                            )
                             down.consume()
+                            var endedNormally = false
                             fingerDown = true
                             val initLevel = if (analogDragMode) 0.35f else 1f
                             analogLevel = initLevel
@@ -987,6 +1068,7 @@ internal fun GamepadTriggerButton(
 
                                 do {
                                     val event = awaitPointerEvent()
+                                    lastActiveCount = event.changes.count { it.pressed }
                                     val ch = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                                     if (ch != null && ch.pressed && analogDragMode) {
                                         ch.consume()
@@ -998,7 +1080,9 @@ internal fun GamepadTriggerButton(
                                         }
                                     }
                                 } while (event.changes.any { it.pressed })
+                                endedNormally = true
                             } finally {
+                                padTouchLogEnd(nodeId, endedNormally, down.id.value, lastActiveCount)
                                 fingerDown = false
                                 if (pressMode != GamepadButtonPressMode.TOGGLE_HOLD) {
                                     analogLevel = 0f
@@ -1066,6 +1150,7 @@ internal fun GamepadShoulderButton(
     swipeLeftBtn: Int = -1,
     swipeRightBtn: Int = -1,
     isEditMode: Boolean,
+    nodeId: String = label,
     onStateChange: (Boolean) -> Unit,
     onDirectionButtonChange: (Int, Boolean) -> Unit = { _, _ -> }
 ) {
@@ -1079,6 +1164,7 @@ internal fun GamepadShoulderButton(
             pressMode = pressMode,
             turboHz = turboHz,
             isEditMode = isEditMode,
+            nodeId = nodeId,
             onStateChange = onStateChange
         ) { isActive, isLatched ->
             Text(
@@ -1241,8 +1327,18 @@ internal fun GamepadShoulderButton(
                         swipeRightBtn,
                         scale
                     ) {
+                        padTouchLogRestart(nodeId, "m=$pressMode,s=${(scale * 100f).roundToInt()}")
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            var lastActiveCount = currentEvent.changes.count { it.pressed }
+                            padTouchLogDown(
+                                nodeId = nodeId,
+                                pointerId = down.id.value,
+                                activeCount = lastActiveCount,
+                                wasConsumed = down.isConsumed,
+                                posX = down.position.x.roundToInt(),
+                                posY = down.position.y.roundToInt()
+                            )
                             down.consume()
                             val pointerId = down.id
                             val startPos = down.position
@@ -1268,6 +1364,7 @@ internal fun GamepadShoulderButton(
 
                                 do {
                                     val event = awaitPointerEvent()
+                                    lastActiveCount = event.changes.count { it.pressed }
                                     val ch = event.changes.firstOrNull { it.id == pointerId }
                                     if (ch != null && ch.pressed) {
                                         ch.consume()
@@ -1295,6 +1392,7 @@ internal fun GamepadShoulderButton(
 
                                 completedNormally = true
                             } finally {
+                                padTouchLogEnd(nodeId, completedNormally, down.id.value, lastActiveCount)
                                 fingerDown = false
                                 emitDirection(ShoulderSwipeDir.NONE)
 
@@ -1403,6 +1501,7 @@ internal fun GamepadThumbClickMiniButton(
     pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     turboHz: Int = 10,
     isEditMode: Boolean,
+    nodeId: String = label,
     onStateChange: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
@@ -1414,6 +1513,7 @@ internal fun GamepadThumbClickMiniButton(
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
+        nodeId = nodeId,
         onStateChange = onStateChange
     ) { isActive, isLatched ->
         Text(
@@ -1442,6 +1542,7 @@ internal fun GamepadSmallButton(
     pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     turboHz: Int = 10,
     isEditMode: Boolean,
+    nodeId: String = "btn_$index",
     onButton: (Boolean) -> Unit
 ) {
     val hasCustomDim = abs(widthScale - 1.0f) >= 0.02f || abs(heightScale - 1.0f) >= 0.02f
@@ -1454,6 +1555,7 @@ internal fun GamepadSmallButton(
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
+        nodeId = nodeId,
         innerPaddingH = if (hasCustomDim) 4.dp else (8.dp * scale),
         innerPaddingV = if (hasCustomDim) 2.dp else (5.dp * scale),
         onStateChange = onButton
@@ -1482,6 +1584,7 @@ internal fun GamepadXboxNexusButton(
     pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     turboHz: Int = 10,
     isEditMode: Boolean,
+    nodeId: String = "btn_xbox",
     onButton: (Boolean) -> Unit
 ) {
     // Biểu tượng Guide hình học riêng của Ravno (hình thoi xoay + chấm tâm tối giản, không dùng logo Xbox hay 4 ô vuông)
@@ -1495,6 +1598,7 @@ internal fun GamepadXboxNexusButton(
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
+        nodeId = nodeId,
         onStateChange = onButton
     ) { isActive, isLatched ->
         val glyphColor = when {
@@ -1539,6 +1643,7 @@ internal fun StandaloneAbxyButton(
     pressMode: GamepadButtonPressMode = GamepadButtonPressMode.NORMAL,
     turboHz: Int = 10,
     isEditMode: Boolean,
+    nodeId: String = label,
     onButton: (Boolean) -> Unit
 ) {
     GamepadConfigurableButtonBox(
@@ -1551,6 +1656,7 @@ internal fun StandaloneAbxyButton(
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
+        nodeId = nodeId,
         onStateChange = onButton
     ) { isActive, isLatched ->
         Text(
@@ -1579,6 +1685,7 @@ internal fun CustomVirtualGamepadButton(
     pressMode: GamepadButtonPressMode,
     turboHz: Int,
     isEditMode: Boolean,
+    nodeId: String = "custom_$badge",
     onStateChange: (Boolean) -> Unit
 ) {
     val shape = if (isRound) RoundedCornerShape(percent = 50) else RoundedCornerShape(12.dp)
@@ -1605,6 +1712,7 @@ internal fun CustomVirtualGamepadButton(
         pressMode = pressMode,
         turboHz = turboHz,
         isEditMode = isEditMode,
+        nodeId = nodeId,
         innerPaddingH = 4.dp,
         innerPaddingV = 2.dp,
         onStateChange = onStateChange
@@ -1635,6 +1743,7 @@ private fun GamepadConfigurableButtonBox(
     pressMode: GamepadButtonPressMode,
     turboHz: Int,
     isEditMode: Boolean,
+    nodeId: String = "btn",
     innerPaddingH: Dp = 0.dp,
     innerPaddingV: Dp = 0.dp,
     onStateChange: (Boolean) -> Unit,
@@ -1728,9 +1837,20 @@ private fun GamepadConfigurableButtonBox(
                     Modifier
                 } else {
                     Modifier.pointerInput(pressMode, turboHz) {
+                        padTouchLogRestart(nodeId, "m=$pressMode,hz=$turboHz")
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            var lastActiveCount = currentEvent.changes.count { it.pressed }
+                            padTouchLogDown(
+                                nodeId = nodeId,
+                                pointerId = down.id.value,
+                                activeCount = lastActiveCount,
+                                wasConsumed = down.isConsumed,
+                                posX = down.position.x.roundToInt(),
+                                posY = down.position.y.roundToInt()
+                            )
                             down.consume()
+                            var endedNormally = false
                             fingerDown = true
                             try {
                                 when (pressMode) {
@@ -1743,9 +1863,12 @@ private fun GamepadConfigurableButtonBox(
                                 }
                                 do {
                                     val event = awaitPointerEvent()
+                                    lastActiveCount = event.changes.count { it.pressed }
                                     event.changes.forEach { if (it.pressed) it.consume() }
                                 } while (event.changes.any { it.pressed })
+                                endedNormally = true
                             } finally {
+                                padTouchLogEnd(nodeId, endedNormally, down.id.value, lastActiveCount)
                                 fingerDown = false
                                 if (pressMode != GamepadButtonPressMode.TOGGLE_HOLD) {
                                     emit(false)
@@ -1767,6 +1890,7 @@ internal fun VirtualAbxyPad(
     opacity: Float,
     scale: Float,
     isEditMode: Boolean,
+    nodeId: String = "abxy",
     onButton: (Int, Boolean) -> Unit
 ) {
     // Slide & Multi-Button Combo ABXY Pad: A=0 (Bottom), B=1 (Right), X=2 (Left), Y=3 (Top)
@@ -1819,9 +1943,20 @@ internal fun VirtualAbxyPad(
                     Modifier
                 } else {
                     Modifier.pointerInput(scale) {
+                        padTouchLogRestart(nodeId, "s=${(scale * 100f).roundToInt()}")
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = true)
+                            var lastActiveCount = currentEvent.changes.count { it.pressed }
+                            padTouchLogDown(
+                                nodeId = nodeId,
+                                pointerId = down.id.value,
+                                activeCount = lastActiveCount,
+                                wasConsumed = down.isConsumed,
+                                posX = down.position.x.roundToInt(),
+                                posY = down.position.y.roundToInt()
+                            )
                             down.consume()
+                            var endedNormally = false
 
                             fun evaluateTouchPoints(points: List<Offset>) {
                                 val w = size.width.toFloat()
@@ -1851,6 +1986,7 @@ internal fun VirtualAbxyPad(
 
                                 do {
                                     val event = awaitPointerEvent()
+                                    lastActiveCount = event.changes.count { it.pressed }
                                     val pressedPoints = event.changes.filter { it.pressed }.map {
                                         it.consume()
                                         it.position
@@ -1859,7 +1995,9 @@ internal fun VirtualAbxyPad(
                                         evaluateTouchPoints(pressedPoints)
                                     }
                                 } while (event.changes.any { it.pressed })
+                                endedNormally = true
                             } finally {
+                                padTouchLogEnd(nodeId, endedNormally, down.id.value, lastActiveCount)
                                 updateAbxyState(false, false, false, false)
                             }
                         }

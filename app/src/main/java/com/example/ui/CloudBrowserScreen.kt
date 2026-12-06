@@ -2336,6 +2336,35 @@ fun CloudBrowserScreen(
                     override fun dispatchTouchEvent(event: android.view.MotionEvent?): Boolean {
                         val handled = super.dispatchTouchEvent(event)
                         if (event != null &&
+                            streamController.uiState.value.isStreamConnected &&
+                            com.example.data.AppLogger.isDetailedLoggingEnabled()
+                        ) {
+                            val act = event.actionMasked
+                            if (act == android.view.MotionEvent.ACTION_DOWN ||
+                                act == android.view.MotionEvent.ACTION_POINTER_DOWN ||
+                                act == android.view.MotionEvent.ACTION_POINTER_UP ||
+                                act == android.view.MotionEvent.ACTION_UP ||
+                                act == android.view.MotionEvent.ACTION_CANCEL
+                            ) {
+                                val actName = when (act) {
+                                    android.view.MotionEvent.ACTION_DOWN -> "WV_DOWN"
+                                    android.view.MotionEvent.ACTION_POINTER_DOWN -> "WV_PTR_DOWN"
+                                    android.view.MotionEvent.ACTION_POINTER_UP -> "WV_PTR_UP"
+                                    android.view.MotionEvent.ACTION_UP -> "WV_UP"
+                                    else -> "WV_CANCEL"
+                                }
+                                val idx = event.actionIndex.coerceIn(0, (event.pointerCount - 1).coerceAtLeast(0))
+                                val ptrId = if (event.pointerCount > 0) event.getPointerId(idx) else -1
+                                val ptrCount = event.pointerCount
+                                val px = if (event.pointerCount > 0) event.getX(idx).toInt() else -1
+                                val py = if (event.pointerCount > 0) event.getY(idx).toInt() else -1
+                                val t = android.os.SystemClock.uptimeMillis()
+                                com.example.data.AppLogger.detailLazy("PAD-TOUCH") {
+                                    "node=WEBVIEW act=$actName ptr=$ptrId active=$ptrCount handled=$handled pos=($px,$py) t=$t"
+                                }
+                            }
+                        }
+                        if (event != null &&
                             event.actionMasked == android.view.MotionEvent.ACTION_UP &&
                             !streamController.uiState.value.isStreamConnected
                         ) {

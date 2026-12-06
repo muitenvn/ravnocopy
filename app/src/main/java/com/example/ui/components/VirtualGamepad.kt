@@ -1367,6 +1367,7 @@ fun VirtualGamepadOverlay(
                         pressMode = ltBehavior.pressMode,
                         turboHz = ltBehavior.turboHz,
                         isEditMode = isEditPositionMode,
+                        nodeId = "btn_lt",
                         onStateChange = { pressed, analogVal ->
                             sendButtonEvent(6, pressed, analogVal, nodeId = "btn_lt")
                         }
@@ -1395,6 +1396,7 @@ fun VirtualGamepadOverlay(
                         swipeLeftBtn = lbBehavior.swipeLeftBtn,
                         swipeRightBtn = lbBehavior.swipeRightBtn,
                         isEditMode = isEditPositionMode,
+                        nodeId = "btn_lb",
                         onStateChange = { sendButtonEvent(4, it, nodeId = "btn_lb") },
                         onDirectionButtonChange = { dirBtnIdx, pressed ->
                             sendDirectionButtonEvent(dirBtnIdx, pressed, "btn_lb")
@@ -1418,6 +1420,7 @@ fun VirtualGamepadOverlay(
                         pressMode = l3Behavior.pressMode,
                         turboHz = l3Behavior.turboHz,
                         isEditMode = isEditPositionMode,
+                        nodeId = "btn_l3",
                         onStateChange = { sendButtonEvent(10, it, nodeId = "btn_l3") }
                     )
                 }
@@ -1438,6 +1441,7 @@ fun VirtualGamepadOverlay(
                         pressMode = r3Behavior.pressMode,
                         turboHz = r3Behavior.turboHz,
                         isEditMode = isEditPositionMode,
+                        nodeId = "btn_r3",
                         onStateChange = { sendButtonEvent(11, it, nodeId = "btn_r3") }
                     )
                 }
@@ -1464,6 +1468,7 @@ fun VirtualGamepadOverlay(
                         swipeLeftBtn = rbBehavior.swipeLeftBtn,
                         swipeRightBtn = rbBehavior.swipeRightBtn,
                         isEditMode = isEditPositionMode,
+                        nodeId = "btn_rb",
                         onStateChange = { sendButtonEvent(5, it, nodeId = "btn_rb") },
                         onDirectionButtonChange = { dirBtnIdx, pressed ->
                             sendDirectionButtonEvent(dirBtnIdx, pressed, "btn_rb")
@@ -1490,6 +1495,7 @@ fun VirtualGamepadOverlay(
                         pressMode = rtBehavior.pressMode,
                         turboHz = rtBehavior.turboHz,
                         isEditMode = isEditPositionMode,
+                        nodeId = "btn_rt",
                         onStateChange = { pressed, analogVal ->
                             sendButtonEvent(7, pressed, analogVal, nodeId = "btn_rt")
                         }
@@ -1511,7 +1517,8 @@ fun VirtualGamepadOverlay(
                         heightScale = viewBehavior.heightScale,
                         pressMode = viewBehavior.pressMode,
                         turboHz = viewBehavior.turboHz,
-                        isEditMode = isEditPositionMode
+                        isEditMode = isEditPositionMode,
+                        nodeId = "btn_view"
                     ) { sendButtonEvent(8, it, nodeId = "btn_view") }
                 }
             }
@@ -1525,7 +1532,8 @@ fun VirtualGamepadOverlay(
                         heightScale = xboxBehavior.heightScale,
                         pressMode = xboxBehavior.pressMode,
                         turboHz = xboxBehavior.turboHz,
-                        isEditMode = isEditPositionMode
+                        isEditMode = isEditPositionMode,
+                        nodeId = "btn_xbox"
                     ) { sendButtonEvent(16, it, nodeId = "btn_xbox") }
                 }
             }
@@ -1541,7 +1549,8 @@ fun VirtualGamepadOverlay(
                         heightScale = menuBehavior.heightScale,
                         pressMode = menuBehavior.pressMode,
                         turboHz = menuBehavior.turboHz,
-                        isEditMode = isEditPositionMode
+                        isEditMode = isEditPositionMode,
+                        nodeId = "btn_menu"
                     ) { sendButtonEvent(9, it, nodeId = "btn_menu") }
                 }
             }
@@ -1588,6 +1597,7 @@ fun VirtualGamepadOverlay(
                         enableAutoSprintL3 = config.gamepadSprintLockEnabled,
                         sprintTriggerDistance = effectiveLeftSprintDist,
                         isEditMode = isEditPositionMode,
+                        nodeId = "left_stick",
                         onSprintStateChange = { sprinting ->
                             sendButtonEvent(10, sprinting, nodeId = "left_stick")
                         },
@@ -1610,6 +1620,7 @@ fun VirtualGamepadOverlay(
                             opacity = nodeOpacity("dpad"),
                             scale = nodeScale("dpad", padBaseScale),
                             isEditMode = isEditPositionMode,
+                            nodeId = "dpad",
                             onButton = { index, pressed -> sendButtonEvent(index, pressed, nodeId = "dpad") }
                         )
                     }
@@ -1634,6 +1645,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "dpad_up",
                                 onButton = { sendButtonEvent(12, it, nodeId = "dpad_up") }
                             )
                         }
@@ -1655,6 +1667,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "dpad_down",
                                 onButton = { sendButtonEvent(13, it, nodeId = "dpad_down") }
                             )
                         }
@@ -1676,6 +1689,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "dpad_left",
                                 onButton = { sendButtonEvent(14, it, nodeId = "dpad_left") }
                             )
                         }
@@ -1697,6 +1711,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "dpad_right",
                                 onButton = { sendButtonEvent(15, it, nodeId = "dpad_right") }
                             )
                         }
@@ -1718,6 +1733,7 @@ fun VirtualGamepadOverlay(
                         label = "R",
                         enableAutoSprintL3 = false,
                         isEditMode = isEditPositionMode,
+                        nodeId = "right_stick",
                         onSprintStateChange = {},
                         onMove = { x, y ->
                             sendStickAxesPair(2, x, 3, y)
@@ -1735,6 +1751,7 @@ fun VirtualGamepadOverlay(
                             opacity = nodeOpacity("abxy"),
                             scale = nodeScale("abxy", padBaseScale),
                             isEditMode = isEditPositionMode,
+                            nodeId = "abxy",
                             onButton = { index, pressed ->
                                 sendButtonEvent(index, pressed, nodeId = "abxy")
                             }
@@ -1762,6 +1779,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "btn_y",
                                 onButton = { sendButtonEvent(3, it, nodeId = "btn_y") }
                             )
                         }
@@ -1784,6 +1802,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "btn_a",
                                 onButton = { sendButtonEvent(0, it, nodeId = "btn_a") }
                             )
                         }
@@ -1806,6 +1825,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "btn_x",
                                 onButton = { sendButtonEvent(2, it, nodeId = "btn_x") }
                             )
                         }
@@ -1828,6 +1848,7 @@ fun VirtualGamepadOverlay(
                                 pressMode = b.pressMode,
                                 turboHz = b.turboHz,
                                 isEditMode = isEditPositionMode,
+                                nodeId = "btn_b",
                                 onButton = { sendButtonEvent(1, it, nodeId = "btn_b") }
                             )
                         }
@@ -1881,6 +1902,7 @@ fun VirtualGamepadOverlay(
                                     pressMode = customBehavior.pressMode,
                                     turboHz = customBehavior.turboHz,
                                     isEditMode = isEditPositionMode,
+                                    nodeId = customDef.id,
                                     onStateChange = { pressed ->
                                         sendCustomButtonEvent(customDef, pressed)
                                     }
@@ -2040,6 +2062,7 @@ fun VirtualGamepadOverlay(
                         pressMode = customBehavior.pressMode,
                         turboHz = customBehavior.turboHz,
                         isEditMode = isEditPositionMode,
+                        nodeId = customDef.id,
                         onStateChange = { pressed ->
                             sendCustomButtonEvent(customDef, pressed)
                         }

@@ -351,6 +351,33 @@ class MainActivity : ComponentActivity() {
         if (ev != null && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             com.example.ui.components.GamepadUiNavigation.onTouchInteraction()
         }
+        if (ev != null && isBrowserScreenActive && com.example.data.AppLogger.isDetailedLoggingEnabled()) {
+            val act = ev.actionMasked
+            if (act == android.view.MotionEvent.ACTION_DOWN ||
+                act == android.view.MotionEvent.ACTION_POINTER_DOWN ||
+                act == android.view.MotionEvent.ACTION_POINTER_UP ||
+                act == android.view.MotionEvent.ACTION_UP ||
+                act == android.view.MotionEvent.ACTION_CANCEL
+            ) {
+                val actName = when (act) {
+                    android.view.MotionEvent.ACTION_DOWN -> "ACT_DOWN"
+                    android.view.MotionEvent.ACTION_POINTER_DOWN -> "ACT_PTR_DOWN"
+                    android.view.MotionEvent.ACTION_POINTER_UP -> "ACT_PTR_UP"
+                    android.view.MotionEvent.ACTION_UP -> "ACT_UP"
+                    else -> "ACT_CANCEL"
+                }
+                val idx = ev.actionIndex.coerceIn(0, (ev.pointerCount - 1).coerceAtLeast(0))
+                val ptrId = if (ev.pointerCount > 0) ev.getPointerId(idx) else -1
+                val ptrCount = ev.pointerCount
+                val px = if (ev.pointerCount > 0) ev.getX(idx).toInt() else -1
+                val py = if (ev.pointerCount > 0) ev.getY(idx).toInt() else -1
+                val src = ev.source
+                val t = android.os.SystemClock.uptimeMillis()
+                com.example.data.AppLogger.detailLazy("PAD-TOUCH") {
+                    "node=ACTIVITY act=$actName ptr=$ptrId idx=$idx active=$ptrCount pos=($px,$py) src=0x${src.toString(16)} t=$t"
+                }
+            }
+        }
         return super.dispatchTouchEvent(ev)
     }
 
