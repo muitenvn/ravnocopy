@@ -351,6 +351,11 @@ class MainActivity : ComponentActivity() {
         if (ev != null && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             com.example.ui.components.GamepadUiNavigation.onTouchInteraction()
         }
+        val normalizedEv = if (ev != null) {
+            com.example.cloudplay.MultiTouchMotionEventNormalizer.normalizeIfRawScaled(ev)
+        } else {
+            null
+        }
         if (ev != null && isBrowserScreenActive && com.example.data.AppLogger.isDetailedLoggingEnabled()) {
             val act = ev.actionMasked
             if (act == android.view.MotionEvent.ACTION_DOWN ||
@@ -366,19 +371,46 @@ class MainActivity : ComponentActivity() {
                     android.view.MotionEvent.ACTION_UP -> "ACT_UP"
                     else -> "ACT_CANCEL"
                 }
-                val idx = ev.actionIndex.coerceIn(0, (ev.pointerCount - 1).coerceAtLeast(0))
-                val ptrId = if (ev.pointerCount > 0) ev.getPointerId(idx) else -1
                 val ptrCount = ev.pointerCount
-                val px = if (ev.pointerCount > 0) ev.getX(idx).toInt() else -1
-                val py = if (ev.pointerCount > 0) ev.getY(idx).toInt() else -1
+                val idx = ev.actionIndex.coerceIn(0, (ptrCount - 1).coerceAtLeast(0))
+                val ptrId = if (ptrCount > 0) ev.getPointerId(idx) else -1
+                val px = if (ptrCount > 0) ev.getX(idx).toInt() else -1
+                val py = if (ptrCount > 0) ev.getY(idx).toInt() else -1
+                val rawX = if (ptrCount > 0) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ev.getRawX(idx).toInt() else ev.rawX.toInt()
+                } else -1
+                val rawY = if (ptrCount > 0) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ev.getRawY(idx).toInt() else ev.rawY.toInt()
+                } else -1
+                val p0Info = if (ptrCount >= 2) {
+                    val x0 = ev.getX(0).toInt()
+                    val y0 = ev.getY(0).toInt()
+                    val wasNorm = normalizedEv != null
+                    if (wasNorm) {
+                        val (dxErr, dyErr) = com.example.cloudplay.MultiTouchMotionEventNormalizer.measureMaxRawLocalDelta(ev)
+                        " p0=($x0,$y0) norm=true dRaw=(${dxErr.toInt()},${dyErr.toInt()})"
+                    } else {
+                        " p0=($x0,$y0) norm=false"
+                    }
+                } else {
+                    ""
+                }
                 val src = ev.source
                 val t = android.os.SystemClock.uptimeMillis()
                 com.example.data.AppLogger.detailLazy("PAD-TOUCH") {
-                    "node=ACTIVITY act=$actName ptr=$ptrId idx=$idx active=$ptrCount pos=($px,$py) src=0x${src.toString(16)} t=$t"
+                    "node=ACTIVITY act=$actName ptr=$ptrId idx=$idx active=$ptrCount pos=($px,$py) raw=($rawX,$rawY)$p0Info src=0x${src.toString(16)} t=$t"
                 }
             }
         }
-        return super.dispatchTouchEvent(ev)
+        return if (normalizedEv != null) {
+            try {
+                super.dispatchTouchEvent(normalizedEv)
+            } finally {
+                normalizedEv.recycle()
+            }
+        } else {
+            super.dispatchTouchEvent(ev)
+        }
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent?): Boolean {

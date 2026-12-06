@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -69,18 +71,46 @@ internal fun padTouchLogRestart(nodeId: String, keySummary: String) {
     AppLogger.detailLazy("PAD-TOUCH") { "node=$nodeId act=RESTART key=$keySummary t=$t" }
 }
 
+internal class PadNodeBoundsHolder {
+    var rootX: Int = -1
+    var rootY: Int = -1
+    var width: Int = 0
+    var height: Int = 0
+}
+
+internal fun Modifier.capturePadBoundsForLog(holder: PadNodeBoundsHolder): Modifier =
+    this.onGloballyPositioned { coords ->
+        val pos = coords.positionInRoot()
+        holder.rootX = pos.x.roundToInt()
+        holder.rootY = pos.y.roundToInt()
+        holder.width = coords.size.width
+        holder.height = coords.size.height
+    }
+
 internal fun padTouchLogDown(
     nodeId: String,
     pointerId: Long,
     activeCount: Int,
     wasConsumed: Boolean,
     posX: Int,
-    posY: Int
+    posY: Int,
+    bounds: PadNodeBoundsHolder? = null,
+    scale: Float = Float.NaN
 ) {
     if (!AppLogger.isDetailedLoggingEnabled()) return
     val t = SystemClock.uptimeMillis()
+    val boundsPart = if (bounds != null && bounds.width > 0) {
+        " root=(${bounds.rootX},${bounds.rootY}) size=(${bounds.width}x${bounds.height})"
+    } else {
+        ""
+    }
+    val scalePart = if (scale.isFinite()) {
+        " scale=${"%.2f".format(java.util.Locale.US, scale)}"
+    } else {
+        ""
+    }
     AppLogger.detailLazy("PAD-TOUCH") {
-        "node=$nodeId act=DOWN ptr=$pointerId active=$activeCount consumed=$wasConsumed pos=($posX,$posY) t=$t"
+        "node=$nodeId act=DOWN ptr=$pointerId active=$activeCount consumed=$wasConsumed pos=($posX,$posY)$boundsPart$scalePart t=$t"
     }
 }
 
@@ -199,9 +229,13 @@ internal fun VirtualAnalogStick(
     val knobBgAlpha = (opacity * 0.40f).coerceIn(0.10f, 0.50f)
     val knobBorderAlpha = (opacity * 0.52f).coerceIn(0.20f, 0.70f)
 
+    val boundsHolder = remember { PadNodeBoundsHolder() }
+    val currentScaleForLog by rememberUpdatedState(scale)
+
     Box(
         modifier = Modifier
             .size(outerSizeDp)
+            .capturePadBoundsForLog(boundsHolder)
             .clip(CircleShape)
             .background(HudBg.copy(alpha = outerBgAlpha))
             .border(
@@ -227,7 +261,9 @@ internal fun VirtualAnalogStick(
                                 activeCount = currentEvent.changes.count { it.pressed },
                                 wasConsumed = down.isConsumed,
                                 posX = down.position.x.roundToInt(),
-                                posY = down.position.y.roundToInt()
+                                posY = down.position.y.roundToInt(),
+                                bounds = boundsHolder,
+                                scale = currentScaleForLog
                             )
                             down.consume()
                             isTouching = true
@@ -674,10 +710,14 @@ internal fun VirtualDpadCross(
         }
     }
 
+    val boundsHolder = remember { PadNodeBoundsHolder() }
+    val currentScaleForLog by rememberUpdatedState(scale)
+
     // Bỏ khung vuông đặc nặng nề để 4 góc quanh chữ thập trong suốt hoàn toàn, đỡ che hình game
     Box(
         modifier = Modifier
             .size(dpadSize)
+            .capturePadBoundsForLog(boundsHolder)
             .then(
                 if (isEditMode) {
                     Modifier
@@ -693,7 +733,9 @@ internal fun VirtualDpadCross(
                                 activeCount = lastActiveCount,
                                 wasConsumed = down.isConsumed,
                                 posX = down.position.x.roundToInt(),
-                                posY = down.position.y.roundToInt()
+                                posY = down.position.y.roundToInt(),
+                                bounds = boundsHolder,
+                                scale = currentScaleForLog
                             )
                             down.consume()
                             var endedNormally = false
@@ -1004,12 +1046,16 @@ internal fun GamepadTriggerButton(
     val bgAlpha = padIdleFillAlpha(opacity)
     val borderAlpha = padIdleBorderAlpha(opacity)
 
+    val boundsHolder = remember { PadNodeBoundsHolder() }
+    val currentScaleForLog by rememberUpdatedState(scale)
+
     Box(
         modifier = Modifier
             .size(
                 width = cappedControlDimDp(68.dp, scale, widthScale),
                 height = cappedControlDimDp(44.dp, scale, heightScale)
             )
+            .capturePadBoundsForLog(boundsHolder)
             .clip(RoundedCornerShape(14.dp))
             .background(
                 if (isPressedVisual) {
@@ -1042,7 +1088,9 @@ internal fun GamepadTriggerButton(
                                 activeCount = lastActiveCount,
                                 wasConsumed = down.isConsumed,
                                 posX = down.position.x.roundToInt(),
-                                posY = down.position.y.roundToInt()
+                                posY = down.position.y.roundToInt(),
+                                bounds = boundsHolder,
+                                scale = currentScaleForLog
                             )
                             down.consume()
                             var endedNormally = false
@@ -1289,12 +1337,16 @@ internal fun GamepadShoulderButton(
     val leftBadge = shortDirectionBadge(swipeLeftBtn)
     val rightBadge = shortDirectionBadge(swipeRightBtn)
 
+    val boundsHolder = remember { PadNodeBoundsHolder() }
+    val currentScaleForLog by rememberUpdatedState(scale)
+
     Box(
         modifier = Modifier
             .size(
                 width = cappedControlDimDp(60.dp, scale, widthScale),
                 height = cappedControlDimDp(40.dp, scale, heightScale)
             )
+            .capturePadBoundsForLog(boundsHolder)
             .clip(shape)
             .background(
                 if (isAnyVisualActive) {
@@ -1337,7 +1389,9 @@ internal fun GamepadShoulderButton(
                                 activeCount = lastActiveCount,
                                 wasConsumed = down.isConsumed,
                                 posX = down.position.x.roundToInt(),
-                                posY = down.position.y.roundToInt()
+                                posY = down.position.y.roundToInt(),
+                                bounds = boundsHolder,
+                                scale = currentScaleForLog
                             )
                             down.consume()
                             val pointerId = down.id
@@ -1806,6 +1860,8 @@ private fun GamepadConfigurableButtonBox(
     val bgAlpha = padIdleFillAlpha(opacity)
     val borderAlpha = padIdleBorderAlpha(opacity)
 
+    val boundsHolder = remember { PadNodeBoundsHolder() }
+
     Box(
         modifier = Modifier
             .then(
@@ -1815,6 +1871,7 @@ private fun GamepadConfigurableButtonBox(
                     else -> Modifier
                 }
             )
+            .capturePadBoundsForLog(boundsHolder)
             .clip(shape)
             .background(
                 if (isVisualActive) {
@@ -1847,7 +1904,8 @@ private fun GamepadConfigurableButtonBox(
                                 activeCount = lastActiveCount,
                                 wasConsumed = down.isConsumed,
                                 posX = down.position.x.roundToInt(),
-                                posY = down.position.y.roundToInt()
+                                posY = down.position.y.roundToInt(),
+                                bounds = boundsHolder
                             )
                             down.consume()
                             var endedNormally = false
@@ -1934,10 +1992,14 @@ internal fun VirtualAbxyPad(
         }
     }
 
+    val boundsHolder = remember { PadNodeBoundsHolder() }
+    val currentScaleForLog by rememberUpdatedState(scale)
+
     // Bỏ đĩa nền tròn mờ nặng phía sau cụm ABXY để hình ảnh game hiện rõ qua các khe hở
     Box(
         modifier = Modifier
             .size(padSize)
+            .capturePadBoundsForLog(boundsHolder)
             .then(
                 if (isEditMode) {
                     Modifier
@@ -1953,7 +2015,9 @@ internal fun VirtualAbxyPad(
                                 activeCount = lastActiveCount,
                                 wasConsumed = down.isConsumed,
                                 posX = down.position.x.roundToInt(),
-                                posY = down.position.y.roundToInt()
+                                posY = down.position.y.roundToInt(),
+                                bounds = boundsHolder,
+                                scale = currentScaleForLog
                             )
                             down.consume()
                             var endedNormally = false
