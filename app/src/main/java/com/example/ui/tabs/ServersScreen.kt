@@ -72,24 +72,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.DirectCyan
-import com.example.ui.theme.JapanRed
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxGreen
-import com.example.ui.theme.XboxNeonGreen
-import com.example.ui.theme.XboxSurface
-import com.example.ui.theme.XboxSurfaceElevated
-import com.example.ui.theme.XboxSurfaceVariant
 import com.example.ui.theme.animateXboxIntAsState
 import com.example.ui.theme.rememberXboxMotionEnabled
 import com.example.ui.theme.xboxPressScale
 import com.example.ui.theme.xboxSlideFadeIn
 import com.example.data.SettingsRepository
+import com.example.ui.components.RavnoSelectableChip
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
 import com.example.vpn.DEFAULT_SERVERS
@@ -562,8 +553,8 @@ fun ServersScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(bannerShape)
-                        .background(Color(0xFF0A1912), bannerShape)
-                        .border(1.dp, XboxNeonGreen.copy(alpha = 0.65f), bannerShape)
+                        .background(RavnoColors.Selected, bannerShape)
+                        .border(1.dp, RavnoColors.OkBorder, bannerShape)
                         .padding(horizontal = 11.dp, vertical = 8.dp)
                         .testTag("faster_server_suggestion_card"),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -576,7 +567,7 @@ fun ServersScreen(
                             fasterPing,
                             untestedNote
                         ),
-                        color = XboxNeonGreen,
+                        color = RavnoColors.Accent,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -586,7 +577,10 @@ fun ServersScreen(
                     )
                     Button(
                         onClick = { onSelectServer(fasterServer) },
-                        colors = ButtonDefaults.buttonColors(containerColor = XboxGreen),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = RavnoColors.Accent,
+                            contentColor = RavnoColors.OnAccent
+                        ),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -596,7 +590,7 @@ fun ServersScreen(
                     ) {
                         Text(
                             text = androidx.compose.ui.res.stringResource(R.string.servers_select_btn),
-                            color = Color.White,
+                            color = RavnoColors.OnAccent,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -637,8 +631,8 @@ fun ServersScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(bannerShape)
-                            .background(XboxSurface, bannerShape)
-                            .border(borderStroke, XboxCardBorder, bannerShape)
+                            .background(RavnoColors.Surface, bannerShape)
+                            .border(borderStroke, RavnoColors.Line, bannerShape)
                             .padding(horizontal = padH, vertical = padV)
                             .testTag("unlock_fail_prompt_card")
                     ) {
@@ -659,7 +653,7 @@ fun ServersScreen(
                                             R.string.notice_unlock_fail_title,
                                             "${autoSwitchedFrom.flag} ${autoSwitchedFrom.name}".trim()
                                         ),
-                                        color = JapanRed,
+                                        color = RavnoColors.Danger,
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontSize = titleFontSp,
                                         fontWeight = FontWeight.Bold
@@ -670,7 +664,7 @@ fun ServersScreen(
                                             R.string.notice_unlock_fail_auto_switched_sub,
                                             "${targetSrv.flag} ${targetSrv.name}$pingSuffix".trim()
                                         ),
-                                        color = TextPrimary,
+                                        color = RavnoColors.Text,
                                         fontSize = subFontSp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -684,7 +678,7 @@ fun ServersScreen(
                                                 "${promptSrv.flag} ${promptSrv.name}".trim()
                                             )
                                         },
-                                        color = if (vpnState.unlockFailLikelyNonServerCause) Color(0xFFE3B341) else JapanRed,
+                                        color = if (vpnState.unlockFailLikelyNonServerCause) RavnoColors.Warning else RavnoColors.Danger,
                                         fontFamily = SpaceGroteskFontFamily,
                                         fontSize = titleFontSp,
                                         fontWeight = FontWeight.Bold
@@ -701,7 +695,7 @@ fun ServersScreen(
                                             else ->
                                                 androidx.compose.ui.res.stringResource(R.string.notice_unlock_fail_generic_sub)
                                         },
-                                        color = TextPrimary,
+                                        color = RavnoColors.Text,
                                         fontSize = subFontSp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -716,7 +710,7 @@ fun ServersScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(btnRadius))
-                                            .background(XboxGreen)
+                                            .background(RavnoColors.Accent)
                                             .gamepadActionButton(cornerRadius = btnRadius) {
                                                 com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
                                                 val switched = VpnManager.confirmSwitchToNextBestServer(context)
@@ -730,7 +724,7 @@ fun ServersScreen(
                                     ) {
                                         Text(
                                             text = androidx.compose.ui.res.stringResource(R.string.notice_btn_switch_server),
-                                            color = Color.White,
+                                            color = RavnoColors.OnAccent,
                                             fontSize = actionFontSp,
                                             fontWeight = FontWeight.ExtraBold
                                         )
@@ -739,7 +733,7 @@ fun ServersScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(btnRadius))
-                                        .border(borderStroke, XboxCardBorder, RoundedCornerShape(btnRadius))
+                                        .border(borderStroke, RavnoColors.Line, RoundedCornerShape(btnRadius))
                                         .gamepadActionButton(cornerRadius = btnRadius) {
                                             com.example.ui.components.UnlockFailNoticeDismissal.markDismissed(unlockFailEventKey)
                                             VpnManager.dismissUnlockFailPrompt()
@@ -749,7 +743,7 @@ fun ServersScreen(
                                 ) {
                                     Text(
                                         text = androidx.compose.ui.res.stringResource(R.string.notice_btn_dismiss),
-                                        color = TextSecondary,
+                                        color = RavnoColors.Muted,
                                         fontSize = actionFontSp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -783,10 +777,10 @@ fun ServersScreen(
                 RegionUnlockStatus.WRONG_REGION -> androidx.compose.ui.res.stringResource(R.string.servers_status_wrong_region)
             }
             val currentUnlockColor = when (currentUnlockStatus) {
-                RegionUnlockStatus.UNLOCKED -> XboxNeonGreen
-                RegionUnlockStatus.FAILED -> JapanRed
-                RegionUnlockStatus.UNTESTED -> DirectCyan
-                RegionUnlockStatus.WRONG_REGION -> WarningAmber
+                RegionUnlockStatus.UNLOCKED -> RavnoColors.Accent
+                RegionUnlockStatus.FAILED -> RavnoColors.Danger
+                RegionUnlockStatus.UNTESTED -> RavnoColors.Info
+                RegionUnlockStatus.WRONG_REGION -> RavnoColors.Warning
             }
             val currentPingText = when {
                 isGameActiveOnSelected -> {
@@ -811,8 +805,8 @@ fun ServersScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(headerCardShape)
-                        .background(XboxSurface, headerCardShape)
-                        .border(1.dp, XboxCardBorder, headerCardShape)
+                        .background(RavnoColors.Surface, headerCardShape)
+                        .border(1.dp, RavnoColors.Line, headerCardShape)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -846,7 +840,7 @@ fun ServersScreen(
                     ) {
                         Text(
                             text = currentServer.flag,
-                            color = TextPrimary,
+                            color = RavnoColors.Text,
                             fontSize = 20.sp
                         )
 
@@ -856,7 +850,7 @@ fun ServersScreen(
                         ) {
                             Text(
                                 text = currentServer.name,
-                                color = TextPrimary,
+                                color = RavnoColors.Text,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
@@ -865,7 +859,7 @@ fun ServersScreen(
                             )
                             Text(
                                 text = "$currentUnlockText · $selectionReasonText",
-                                color = TextSecondary,
+                                color = RavnoColors.Muted,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -877,7 +871,7 @@ fun ServersScreen(
                             if (config.enableGlobalpingProbe && activeProbeEstimate != null) {
                                 Text(
                                     text = activeProbeEstimate.formatLabel(isEn),
-                                    color = WarningAmber,
+                                    color = RavnoColors.Warning,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 10.5.sp,
                                     maxLines = 1,
@@ -922,7 +916,7 @@ fun ServersScreen(
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 42.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(XboxNeonGreen, RoundedCornerShape(10.dp))
+                                .background(RavnoColors.Accent, RoundedCornerShape(10.dp))
                                 .gamepadClickable(enabled = !isTestingAll, cornerRadius = 10.dp) {
                                     com.example.data.AppLogger.info("UI", "Servers: Auto-pick best")
                                     testAllServers(
@@ -939,13 +933,13 @@ fun ServersScreen(
                             if (isTestingAll) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(14.dp),
-                                    color = Color(0xFF03140B),
+                                    color = RavnoColors.OnAccent,
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = config.tr("Đang chọn...", "Selecting..."),
-                                    color = Color(0xFF03140B),
+                                    color = RavnoColors.OnAccent,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -956,7 +950,7 @@ fun ServersScreen(
                             } else {
                                 Text(
                                     text = config.tr("Chọn tối ưu", "Auto Best"),
-                                    color = Color(0xFF03140B),
+                                    color = RavnoColors.OnAccent,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -972,8 +966,8 @@ fun ServersScreen(
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 42.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(XboxSurfaceVariant, RoundedCornerShape(10.dp))
-                                .border(1.dp, XboxCardBorder, RoundedCornerShape(10.dp))
+                                .background(RavnoColors.Surface2, RoundedCornerShape(10.dp))
+                                .border(1.dp, RavnoColors.Line, RoundedCornerShape(10.dp))
                                 .gamepadClickable(enabled = !isTestingAll, cornerRadius = 10.dp) {
                                     com.example.data.AppLogger.info("UI", "Servers: Ping test")
                                     testAllServers(
@@ -990,13 +984,13 @@ fun ServersScreen(
                             if (isTestingAll) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(14.dp),
-                                    color = TextPrimary,
+                                    color = RavnoColors.Text,
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = config.tr("Đang đo...", "Pinging..."),
-                                    color = TextPrimary,
+                                    color = RavnoColors.Text,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1007,7 +1001,7 @@ fun ServersScreen(
                             } else {
                                 Text(
                                     text = config.tr("Đo ping", "Ping Test"),
-                                    color = TextPrimary,
+                                    color = RavnoColors.Text,
                                     fontFamily = SpaceGroteskFontFamily,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1025,8 +1019,8 @@ fun ServersScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(XboxSurface, RoundedCornerShape(8.dp))
-                        .border(1.dp, XboxCardBorder, RoundedCornerShape(8.dp))
+                        .background(RavnoColors.Surface, RoundedCornerShape(8.dp))
+                        .border(1.dp, RavnoColors.Line, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                         .testTag("vpn_mode_security_note"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1035,12 +1029,12 @@ fun ServersScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF16352A), RoundedCornerShape(6.dp))
+                            .background(RavnoColors.Selected, RoundedCornerShape(6.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.vpn_mode_bypass),
-                            color = XboxNeonGreen,
+                            color = RavnoColors.Accent,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1050,7 +1044,7 @@ fun ServersScreen(
                     }
                     Text(
                         text = stringResource(R.string.vpn_mode_bypass_desc),
-                        color = TextSecondary,
+                        color = RavnoColors.Muted,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -1076,33 +1070,11 @@ fun ServersScreen(
 
                 items(categories) { (code, title) ->
                     val isSelected = selectedCategory == code
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (isSelected) Color(0xFF0F2C1D) else XboxSurface,
-                                RoundedCornerShape(999.dp)
-                            )
-                            .border(
-                                1.dp,
-                                if (isSelected) XboxNeonGreen else XboxCardBorder,
-                                RoundedCornerShape(999.dp)
-                            )
-                            .gamepadClickable(cornerRadius = 999.dp) { selectedCategory = code }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = title,
-                            color = if (isSelected) XboxNeonGreen else TextSecondary,
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    RavnoSelectableChip(
+                        label = title,
+                        selected = isSelected,
+                        onClick = { selectedCategory = code }
+                    )
                 }
 
                 item(key = "manual_sync_public_proxies_chip") {
@@ -1111,8 +1083,8 @@ fun ServersScreen(
                         modifier = Modifier
                             .defaultMinSize(minHeight = 36.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(XboxSurface, RoundedCornerShape(999.dp))
-                            .border(1.dp, XboxCardBorder, RoundedCornerShape(999.dp))
+                            .background(RavnoColors.Surface2, RoundedCornerShape(999.dp))
+                            .border(1.dp, RavnoColors.Line, RoundedCornerShape(999.dp))
                             .gamepadClickable(
                                 enabled = !isBusy,
                                 cornerRadius = 999.dp
@@ -1132,7 +1104,7 @@ fun ServersScreen(
                         Icon(
                             imageVector = Icons.Default.CloudDownload,
                             contentDescription = null,
-                            tint = XboxNeonGreen,
+                            tint = RavnoColors.Accent,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
@@ -1141,7 +1113,7 @@ fun ServersScreen(
                             } else {
                                 stringResource(R.string.vpn_github_sync_btn)
                             },
-                            color = XboxNeonGreen,
+                            color = RavnoColors.Accent,
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
@@ -1188,7 +1160,7 @@ fun ServersScreen(
             ) {
                 Text(
                     text = stringResource(R.string.server_catalog_updated_meta, relativeTimeText, sourceText),
-                    color = if (isOutdatedCatalog) Color(0xFFE3B341) else TextSecondary,
+                    color = if (isOutdatedCatalog) RavnoColors.Warning else RavnoColors.Muted,
                     fontFamily = SpaceGroteskFontFamily,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -1208,7 +1180,7 @@ fun ServersScreen(
                     }
                     Text(
                         text = diffLine,
-                        color = if (syncDiff.hasChanges) XboxNeonGreen else TextSecondary,
+                        color = if (syncDiff.hasChanges) RavnoColors.Accent else RavnoColors.Muted,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -1219,7 +1191,7 @@ fun ServersScreen(
                 if (isOutdatedCatalog) {
                     Text(
                         text = stringResource(R.string.server_catalog_outdated_hint),
-                        color = Color(0xFFE3B341),
+                        color = RavnoColors.Warning,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,

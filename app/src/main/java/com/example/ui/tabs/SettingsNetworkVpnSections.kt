@@ -1,12 +1,12 @@
 package com.example.ui.tabs
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -26,7 +25,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -46,28 +44,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import com.example.R
 import com.example.data.AppConfig
 import com.example.data.AppLanguage
 import com.example.data.POPULAR_XBOX_LANGUAGES
 import com.example.data.SettingsRepository
 import com.example.ui.components.PopupButtonVariant
+import com.example.ui.components.RavnoSelectableDefaults
+import com.example.ui.components.RavnoSelectableOptionCard
+import com.example.ui.components.RavnoSelectableSegment
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
-import com.example.ui.components.gamepadControllerScope
-import com.example.ui.theme.DirectCyan
-import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxNeonGreen
-import com.example.ui.theme.XboxSurface
-import com.example.ui.theme.XboxSurfaceVariant
+import com.example.ui.theme.RavnoColors
 import com.example.vpn.VpnConnectionState
-import com.example.vpn.VpnEngine
-import com.example.vpn.VpnManager
 
 /**
  * Tầng 1 (Cơ bản) — Mạng & Mở khóa vùng:
@@ -110,8 +99,8 @@ internal fun SettingsNetworkVpnSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF16352A), RoundedCornerShape(10.dp))
-                    .border(1.dp, XboxNeonGreen, RoundedCornerShape(10.dp))
+                    .background(RavnoColors.Selected, RoundedCornerShape(10.dp))
+                    .border(1.dp, RavnoColors.OkBorder, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("settings_mode_bypass_status"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -120,21 +109,22 @@ internal fun SettingsNetworkVpnSection(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = XboxNeonGreen,
+                    tint = RavnoColors.Accent,
                     modifier = Modifier.size(16.dp)
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_mode_bypass),
-                        color = XboxNeonGreen,
+                        color = RavnoColors.Accent,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
                         maxLines = 1
                     )
                     Text(
                         text = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_mode_bypass_desc),
-                        color = TextSecondary,
-                        fontSize = 11.sp
+                        color = RavnoColors.Muted,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
                     )
                 }
             }
@@ -180,8 +170,8 @@ internal fun SettingsLanguageBasicSection(
 
             Text(
                 text = config.tr("Ngôn ngữ dịch giao diện Xbox:", "Translation Target Language:"),
-                color = TextSecondary,
-                fontSize = 11.sp,
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
             )
 
@@ -210,35 +200,17 @@ internal fun SettingsLanguageBasicSection(
                         } else {
                             config.isEffectiveTranslateEnabled() && config.getTargetTranslateLanguageCode().equals(code, ignoreCase = true)
                         }
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    1.dp,
-                                    if (isSelected) DirectCyan else XboxCardBorder.copy(alpha = 0.6f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .gamepadClickable(cornerRadius = 8.dp) {
-                                    SettingsRepository.updateTranslateLanguage(code)
-                                }
-                                .testTag(tag),
-                            color = if (isSelected) DirectCyan.copy(alpha = 0.16f) else XboxSurfaceVariant.copy(alpha = 0.4f)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (isSelected) DirectCyan else TextPrimary,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 10.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        RavnoSelectableSegment(
+                            label = label,
+                            selected = isSelected,
+                            onClick = { SettingsRepository.updateTranslateLanguage(code) },
+                            cornerRadius = 8.dp,
+                            minHeight = 38.dp,
+                            fontSize = 11.5.sp,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
+                            testTagName = tag,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -250,17 +222,17 @@ internal fun SettingsLanguageBasicSection(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(8.dp),
-                    color = DirectCyan.copy(alpha = 0.12f),
-                    border = androidx.compose.foundation.BorderStroke(0.8.dp, DirectCyan.copy(alpha = 0.45f))
+                    color = RavnoColors.InfoSurface,
+                    border = BorderStroke(1.dp, RavnoColors.InfoBorder)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "${config.tr("✓ Đang dùng", "✓ Active")}: ${config.appLanguage.effectiveFlag()} ${config.appLanguage.title} (${config.appLanguage.effectiveShortBadge()})",
-                            color = DirectCyan,
-                            fontSize = 11.sp,
+                            color = RavnoColors.Info,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -275,36 +247,17 @@ internal fun SettingsLanguageBasicSection(
                         Triple(AppLanguage.VIETNAMESE, "🇻🇳 Tiếng Việt", "app_lang_vi_button"),
                         Triple(AppLanguage.ENGLISH, "🇺🇸 English", "app_lang_en_button")
                     ).forEach { (lang, label, tag) ->
-                        val isSelected = config.appLanguage == lang
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(
-                                    1.dp,
-                                    if (isSelected) XboxNeonGreen else XboxCardBorder,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .gamepadClickable(cornerRadius = 10.dp) {
-                                    SettingsRepository.updateAppLanguage(lang)
-                                }
-                                .testTag(tag),
-                            color = if (isSelected) XboxNeonGreen.copy(alpha = 0.14f) else XboxSurfaceVariant.copy(alpha = 0.55f)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (isSelected) XboxNeonGreen else TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        RavnoSelectableSegment(
+                            label = label,
+                            selected = config.appLanguage == lang,
+                            onClick = { SettingsRepository.updateAppLanguage(lang) },
+                            cornerRadius = 10.dp,
+                            minHeight = 40.dp,
+                            fontSize = 12.sp,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                            testTagName = tag,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
 
@@ -327,23 +280,16 @@ internal fun SettingsLanguageBasicSection(
                     ) {
                         rowLangs.forEach { lang ->
                             val isSelected = config.appLanguage == lang
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) XboxNeonGreen else XboxCardBorder.copy(alpha = 0.7f),
-                                        RoundedCornerShape(10.dp)
-                                    )
-                                    .gamepadClickable(cornerRadius = 10.dp) {
-                                        SettingsRepository.updateAppLanguage(lang)
-                                    }
-                                    .testTag("app_lang_${lang.shortBadge.lowercase()}_button"),
-                                color = if (isSelected) XboxNeonGreen.copy(alpha = 0.14f) else XboxSurfaceVariant.copy(alpha = 0.4f)
+                            RavnoSelectableOptionCard(
+                                selected = isSelected,
+                                onClick = { SettingsRepository.updateAppLanguage(lang) },
+                                cornerRadius = 10.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                testTagName = "app_lang_${lang.shortBadge.lowercase()}_button",
+                                modifier = Modifier.weight(1f)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -355,17 +301,17 @@ internal fun SettingsLanguageBasicSection(
                                         Text(text = lang.flag, fontSize = 13.sp)
                                         Text(
                                             text = lang.title,
-                                            color = if (isSelected) XboxNeonGreen else TextPrimary,
+                                            color = RavnoSelectableDefaults.contentColor(isSelected, RavnoColors.Text),
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Text(
                                         text = lang.shortBadge,
-                                        color = if (isSelected) XboxNeonGreen else TextSecondary,
-                                        fontSize = 9.5.sp,
+                                        color = RavnoSelectableDefaults.contentColor(isSelected, RavnoColors.Muted),
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
@@ -439,44 +385,25 @@ internal fun SettingsAdvancedSection(
                         "Tự động nhận biết TV hoặc chuyển thủ công ngay lập tức giữa Điện thoại và TV",
                         "Auto-detect TV or switch immediately between Phone and TV interface"
                     ),
-                    color = TextSecondary,
-                    fontSize = 11.sp
+                    color = RavnoColors.Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     modes.forEach { modeOption ->
-                        val isSelected = config.appUiMode == modeOption
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    1.dp,
-                                    if (isSelected) XboxNeonGreen else XboxCardBorder,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .gamepadClickable(cornerRadius = 8.dp) {
-                                    SettingsRepository.updateAppUiMode(modeOption)
-                                }
-                                .testTag("settings_ui_mode_${modeOption.name.lowercase()}"),
-                            color = if (isSelected) Color(0xFF16352A) else XboxSurfaceVariant
-                        ) {
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = config.tr(modeOption.titleVi, modeOption.titleEn),
-                                    color = if (isSelected) XboxNeonGreen else TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        RavnoSelectableSegment(
+                            label = config.tr(modeOption.titleVi, modeOption.titleEn),
+                            selected = config.appUiMode == modeOption,
+                            onClick = { SettingsRepository.updateAppUiMode(modeOption) },
+                            cornerRadius = 8.dp,
+                            minHeight = 40.dp,
+                            fontSize = 12.5.sp,
+                            testTagName = "settings_ui_mode_${modeOption.name.lowercase()}",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -516,44 +443,41 @@ internal fun SettingsAdvancedSection(
             val effectiveMarket = config.getEffectiveLocale()
             val isDefaultEnUs = effectiveMarket.equals("en-US", ignoreCase = true)
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(
-                        1.dp,
-                        if (isDefaultEnUs) XboxNeonGreen else XboxCardBorder,
-                        RoundedCornerShape(10.dp)
-                    )
-                    .gamepadClickable(cornerRadius = 10.dp) {
-                        SettingsRepository.resetXboxMarketToDefault()
-                    }
-                    .testTag("xbox_market_default_en_us_card"),
-                color = if (isDefaultEnUs) XboxSurfaceVariant else Color.Transparent
+            RavnoSelectableOptionCard(
+                selected = isDefaultEnUs,
+                onClick = { SettingsRepository.resetXboxMarketToDefault() },
+                cornerRadius = 10.dp,
+                contentPadding = PaddingValues(10.dp),
+                testTagName = "xbox_market_default_en_us_card",
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = config.tr("🇺🇸 Thị trường mặc định (en-US • Khuyên dùng)", "🇺🇸 Default Market (en-US • Recommended)"),
-                            color = TextPrimary,
+                            color = RavnoSelectableDefaults.contentColor(isDefaultEnUs, RavnoColors.Text),
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
+                            fontSize = 13.sp
                         )
                         Text(
                             text = config.tr(
                                 "Tách biệt với ngôn ngữ ứng dụng để tránh bị chuyển hướng sang vùng không hỗ trợ xCloud",
                                 "Separated from app UI language to prevent unsupported region redirects"
                             ),
-                            color = TextSecondary,
-                            fontSize = 10.sp
+                            color = RavnoColors.Muted,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
                         )
                     }
                     if (isDefaultEnUs) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = XboxNeonGreen, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Check, contentDescription = null, tint = RavnoColors.Accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -563,8 +487,8 @@ internal fun SettingsAdvancedSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(10.dp)),
-                    color = Color(0x26F59E0B)
+                        .border(1.dp, RavnoColors.WarningBorder, RoundedCornerShape(10.dp)),
+                    color = RavnoColors.WarningSurface
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -576,8 +500,9 @@ internal fun SettingsAdvancedSection(
                             } else {
                                 "! Đang chọn thị trường thủ công ($effectiveMarket). Thị trường khác en-US có thể báo lỗi vùng hoặc không vào được game."
                             },
-                            color = TextPrimary,
-                            fontSize = 11.sp,
+                            color = RavnoColors.Text,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Button(
@@ -591,14 +516,17 @@ internal fun SettingsAdvancedSection(
                                     contentDescription = if (isEn) "Return to en-US market" else "Quay về thị trường en-US"
                                 }
                                 .testTag("settings_reset_xbox_market_en_us_btn"),
-                            colors = ButtonDefaults.buttonColors(containerColor = XboxNeonGreen),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RavnoColors.Accent,
+                                contentColor = RavnoColors.OnAccent
+                            ),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
                                 text = config.tr("Quay về en-US", "Return to en-US"),
-                                color = Color.Black,
+                                color = RavnoColors.OnAccent,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp
+                                fontSize = 13.sp
                             )
                         }
                     }
@@ -609,28 +537,28 @@ internal fun SettingsAdvancedSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, XboxCardBorder.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .border(1.dp, RavnoColors.Line, RoundedCornerShape(8.dp))
                     .gamepadClickable(cornerRadius = 8.dp) {
                         expandManualXboxMarket = !expandManualXboxMarket
                     }
                     .testTag("toggle_advanced_manual_xbox_market_btn"),
-                color = Color.Black.copy(alpha = 0.25f)
+                color = RavnoColors.Surface2
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = config.tr("Tự chọn thị trường Xbox thủ công", "Manual Xbox Market Override"),
-                        color = TextSecondary,
-                        fontSize = 11.sp,
+                        color = RavnoColors.Muted,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (expandManualXboxMarket) "▲" else "▼",
-                        color = DirectCyan,
-                        fontSize = 11.sp,
+                        color = RavnoColors.Info,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -643,29 +571,23 @@ internal fun SettingsAdvancedSection(
                     } else {
                         "Lưu ý: Danh sách trắng ban đầu chỉ gồm en-US. Nếu đổi thị trường làm không vào được game, hãy bấm 'Quay về en-US'."
                     },
-                    color = Color(0xFFFBBF24),
-                    fontSize = 10.5.sp
+                    color = RavnoColors.Warning,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     POPULAR_XBOX_LANGUAGES.forEach { lang ->
                         val isSelected = !config.useSystemLanguage && config.customLocale.equals(lang.code, ignoreCase = true)
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .border(
-                                    1.dp,
-                                    if (isSelected) XboxNeonGreen else XboxCardBorder.copy(alpha = 0.5f),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .gamepadClickable(cornerRadius = 8.dp) {
-                                    SettingsRepository.updateCustomLocale(lang.code)
-                                },
-                            color = if (isSelected) XboxSurfaceVariant else Color.Black.copy(alpha = 0.2f)
+                        RavnoSelectableOptionCard(
+                            selected = isSelected,
+                            onClick = { SettingsRepository.updateCustomLocale(lang.code) },
+                            cornerRadius = 8.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -676,13 +598,13 @@ internal fun SettingsAdvancedSection(
                                     Text(text = lang.flag, fontSize = 15.sp)
                                     Text(
                                         text = lang.localizedName(isEn),
-                                        color = TextPrimary,
+                                        color = RavnoSelectableDefaults.contentColor(isSelected, RavnoColors.Text),
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 12.sp
+                                        fontSize = 13.sp
                                     )
                                 }
                                 if (isSelected) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = XboxNeonGreen, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = RavnoColors.Accent, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -698,7 +620,8 @@ internal fun SettingsAdvancedSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.35f))
+                        .background(RavnoColors.Surface2)
+                        .border(1.dp, RavnoColors.Line, RoundedCornerShape(10.dp))
                         .gamepadClickable(
                             cornerRadius = 10.dp,
                             onStepHorizontal = { dir ->
@@ -712,14 +635,14 @@ internal fun SettingsAdvancedSection(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             text = config.tr("Thời gian chờ tắt VPN", "VPN disconnect delay"),
-                            color = TextSecondary,
-                            fontSize = 11.sp
+                            color = RavnoColors.Muted,
+                            fontSize = 13.sp
                         )
                         Text(
                             text = if (isEn) "${config.autoBypassDelaySeconds}s" else "${config.autoBypassDelaySeconds} giây",
-                            color = DirectCyan,
+                            color = RavnoColors.Info,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontSize = 13.sp
                         )
                     }
                     Slider(
@@ -728,9 +651,9 @@ internal fun SettingsAdvancedSection(
                         valueRange = 1f..8f,
                         steps = 6,
                         colors = SliderDefaults.colors(
-                            thumbColor = DirectCyan,
-                            activeTrackColor = DirectCyan,
-                            inactiveTrackColor = Color.DarkGray
+                            thumbColor = RavnoColors.Info,
+                            activeTrackColor = RavnoColors.Info,
+                            inactiveTrackColor = RavnoColors.Line
                         ),
                         modifier = Modifier.focusProperties { canFocus = false }
                     )
@@ -775,8 +698,9 @@ internal fun SettingsAdvancedSection(
 
             Text(
                 text = "IP geolocation by DB-IP.com (CC-BY 4.0 • https://db-ip.com)",
-                color = TextSecondary,
-                fontSize = 10.sp,
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 modifier = Modifier.testTag("dbip_attribution_text")
             )
 
@@ -801,15 +725,15 @@ internal fun SettingsAdvancedSection(
                         }
                     }
                     .testTag("open_app_log_advanced_btn"),
-                colors = ButtonDefaults.buttonColors(containerColor = XboxSurfaceVariant),
+                colors = ButtonDefaults.buttonColors(containerColor = RavnoColors.Surface2),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = XboxNeonGreen, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = RavnoColors.Accent, modifier = Modifier.size(16.dp))
                     Text(
                         text = config.tr("Nhật ký hệ thống (Log theo dõi App & Trạm đo)", "System Activity Log (Track Probe & App)"),
-                        color = XboxNeonGreen,
-                        fontSize = 12.sp,
+                        color = RavnoColors.Accent,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -862,15 +786,15 @@ internal fun SettingsAdvancedSection(
                         }
                     }
                     .testTag("copy_diagnostic_report_btn"),
-                colors = ButtonDefaults.buttonColors(containerColor = XboxSurfaceVariant),
+                colors = ButtonDefaults.buttonColors(containerColor = RavnoColors.Surface2),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Public, contentDescription = null, tint = DirectCyan, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Public, contentDescription = null, tint = RavnoColors.Info, modifier = Modifier.size(16.dp))
                     Text(
                         text = config.tr("Sao chép báo cáo chẩn đoán", "Copy Diagnostic Report"),
-                        color = DirectCyan,
-                        fontSize = 12.sp,
+                        color = RavnoColors.Info,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -892,12 +816,12 @@ internal fun SettingsAdvancedSection(
                     }
                     .testTag("settings_reset_advanced_defaults_btn"),
                 shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, XboxNeonGreen.copy(alpha = 0.7f))
+                border = BorderStroke(1.dp, RavnoColors.OkBorder)
             ) {
                 Text(
                     text = config.tr("Khôi phục mặc định (Mục Nâng cao)", "Restore Defaults (Advanced Only)"),
-                    color = XboxNeonGreen,
-                    fontSize = 12.sp,
+                    color = RavnoColors.Accent,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
             }

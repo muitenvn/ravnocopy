@@ -34,19 +34,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.RavnoSelectableDefaults
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
-import com.example.ui.theme.DirectCyan
-import com.example.ui.theme.JapanRed
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxGreen
-import com.example.ui.theme.XboxNeonGreen
-import com.example.ui.theme.XboxSurface
 import com.example.vpn.EndpointPingMeasurement
 import com.example.vpn.RegionUnlockStatus
 import com.example.vpn.ServerLocation
@@ -54,9 +47,6 @@ import com.example.vpn.ServerPingStatus
 
 private val SERVER_CARD_SHAPE = RoundedCornerShape(12.dp)
 private val BADGE_SHAPE = RoundedCornerShape(999.dp)
-private val SELECTED_CARD_BG = Color(0xFF0F2C1D)
-private val DEFAULT_CARD_BG = XboxSurface
-private val UNTESTED_BADGE_COLOR = Color(0xFFA5B8AE)
 
 @Composable
 internal fun ServerCard(
@@ -84,11 +74,11 @@ internal fun ServerCard(
     val isServerCurrentlyTesting = measurement?.status == ServerPingStatus.TESTING
     val isUnstablePing = measurement?.isUnstable == true || pingMs >= 1000
     val pingColor = when {
-        pingMs <= 0 -> TextSecondary
-        isFallbackPortOnly || isUnstablePing -> WarningAmber
-        pingMs <= 95 -> XboxNeonGreen
-        pingMs <= 150 -> WarningAmber
-        else -> JapanRed
+        pingMs <= 0 -> RavnoColors.Muted
+        isFallbackPortOnly || isUnstablePing -> RavnoColors.Warning
+        pingMs <= 95 -> RavnoColors.Accent
+        pingMs <= 150 -> RavnoColors.Warning
+        else -> RavnoColors.Danger
     }
 
     val activeBars = when {
@@ -107,22 +97,22 @@ internal fun ServerCard(
         RegionUnlockStatus.WRONG_REGION -> if (isEn) "Wrong Region" else "Sai vùng"
     }
     val unlockBadgeTextColor = when (unlockStatus) {
-        RegionUnlockStatus.UNLOCKED -> XboxNeonGreen
-        RegionUnlockStatus.FAILED -> JapanRed
-        RegionUnlockStatus.UNTESTED -> UNTESTED_BADGE_COLOR
-        RegionUnlockStatus.WRONG_REGION -> WarningAmber
+        RegionUnlockStatus.UNLOCKED -> RavnoColors.Accent
+        RegionUnlockStatus.FAILED -> RavnoColors.Danger
+        RegionUnlockStatus.UNTESTED -> RavnoColors.Muted
+        RegionUnlockStatus.WRONG_REGION -> RavnoColors.Warning
     }
     val unlockBadgeBgColor = when (unlockStatus) {
-        RegionUnlockStatus.UNLOCKED -> Color(0xFF0F2C1D)
-        RegionUnlockStatus.FAILED -> Color(0xFF331A19)
-        RegionUnlockStatus.UNTESTED -> Color(0xFF132019)
-        RegionUnlockStatus.WRONG_REGION -> Color(0xFF2A2208)
+        RegionUnlockStatus.UNLOCKED -> RavnoColors.Selected
+        RegionUnlockStatus.FAILED -> RavnoColors.DangerSurface
+        RegionUnlockStatus.UNTESTED -> RavnoColors.Surface2
+        RegionUnlockStatus.WRONG_REGION -> RavnoColors.WarningSurface
     }
     val unlockBadgeBorderColor = when (unlockStatus) {
-        RegionUnlockStatus.UNLOCKED -> Color(0xFF1E5238)
-        RegionUnlockStatus.FAILED -> Color(0xFF5A2A28)
-        RegionUnlockStatus.UNTESTED -> XboxCardBorder
-        RegionUnlockStatus.WRONG_REGION -> Color(0xFF4A3B0E)
+        RegionUnlockStatus.UNLOCKED -> RavnoColors.OkBorder
+        RegionUnlockStatus.FAILED -> RavnoColors.DangerBorder
+        RegionUnlockStatus.UNTESTED -> RavnoColors.Line
+        RegionUnlockStatus.WRONG_REGION -> RavnoColors.WarningBorder
     }
 
     Row(
@@ -132,18 +122,18 @@ internal fun ServerCard(
             .clip(SERVER_CARD_SHAPE)
             .background(
                 when {
-                    isSecurityBlocked -> Color(0xFF211111)
-                    isSelected -> SELECTED_CARD_BG
-                    else -> DEFAULT_CARD_BG
+                    isSecurityBlocked -> RavnoColors.DangerSurface
+                    isSelected -> RavnoColors.Selected
+                    else -> RavnoColors.Surface
                 },
                 SERVER_CARD_SHAPE
             )
             .border(
-                width = 1.dp,
+                width = if (isSelected && !isSecurityBlocked) RavnoSelectableDefaults.SelectedBorderWidth else RavnoSelectableDefaults.UnselectedBorderWidth,
                 color = when {
-                    isSecurityBlocked -> JapanRed
-                    isSelected -> XboxNeonGreen
-                    else -> XboxCardBorder
+                    isSecurityBlocked -> RavnoColors.Danger
+                    isSelected -> RavnoColors.Accent
+                    else -> RavnoColors.Line
                 },
                 shape = SERVER_CARD_SHAPE
             )
@@ -168,7 +158,7 @@ internal fun ServerCard(
             ) {
                 Text(
                     text = server.name,
-                    color = TextPrimary,
+                    color = if (isSelected && !isSecurityBlocked) RavnoColors.Accent else RavnoColors.Text,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.5.sp,
@@ -184,15 +174,15 @@ internal fun ServerCard(
                     // Protocol pill (HTTP / SOCKS5)
                     Text(
                         text = server.protocol.uppercase(),
-                        color = TextSecondary,
+                        color = RavnoColors.Muted,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         softWrap = false,
                         maxLines = 1,
                         modifier = Modifier
-                            .background(Color(0xFF132019), BADGE_SHAPE)
-                            .border(1.dp, XboxCardBorder, BADGE_SHAPE)
+                            .background(RavnoColors.Surface2, BADGE_SHAPE)
+                            .border(1.dp, RavnoColors.Line, BADGE_SHAPE)
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     )
 
@@ -200,15 +190,15 @@ internal fun ServerCard(
                     if (isSecurityBlocked) {
                         Text(
                             text = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_server_security_blocked_badge),
-                            color = JapanRed,
+                            color = RavnoColors.Danger,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             softWrap = false,
                             maxLines = 1,
                             modifier = Modifier
-                                .background(Color(0xFF331A19), BADGE_SHAPE)
-                                .border(1.dp, JapanRed, BADGE_SHAPE)
+                                .background(RavnoColors.DangerSurface, BADGE_SHAPE)
+                                .border(1.dp, RavnoColors.Danger, BADGE_SHAPE)
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                                 .testTag("server_security_blocked_badge_${server.id}")
                         )
@@ -231,7 +221,7 @@ internal fun ServerCard(
                     if (!isSecurityBlocked && isRecommended) {
                         Text(
                             text = if (isEn) "★ Best" else "★ Tối ưu",
-                            color = XboxNeonGreen,
+                            color = RavnoColors.Accent,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -241,7 +231,7 @@ internal fun ServerCard(
                     } else if (isTooFarForAutoSelect) {
                         Text(
                             text = if (isEn) "Far" else "Xa",
-                            color = WarningAmber,
+                            color = RavnoColors.Warning,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -251,7 +241,7 @@ internal fun ServerCard(
                     } else if (distanceKm != null) {
                         Text(
                             text = "~${distanceKm}km",
-                            color = TextSecondary,
+                            color = RavnoColors.Muted,
                             fontSize = 10.5.sp,
                             softWrap = false,
                             maxLines = 1
@@ -279,7 +269,7 @@ internal fun ServerCard(
                     val x = (bar - 1) * (barWidthPx + gapPx)
                     val y = size.height - barHeightPx
                     drawRoundRect(
-                        color = if (bar <= activeBars) pingColor else Color(0xFF284237),
+                        color = if (bar <= activeBars) pingColor else RavnoColors.Line,
                         topLeft = Offset(x, y),
                         size = Size(barWidthPx, barHeightPx),
                         cornerRadius = cornerRadius
@@ -296,7 +286,7 @@ internal fun ServerCard(
 
             Text(
                 text = mainPingValueText,
-                color = if (pingMs > 0) pingColor else if (isServerCurrentlyTesting) DirectCyan else TextSecondary,
+                color = if (pingMs > 0) pingColor else if (isServerCurrentlyTesting) RavnoColors.Info else RavnoColors.Muted,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
@@ -307,7 +297,7 @@ internal fun ServerCard(
             if (isSecurityBlocked && onUnblockSecurity != null) {
                 Text(
                     text = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_security_unblock_action),
-                    color = WarningAmber,
+                    color = RavnoColors.Warning,
                     fontFamily = SpaceGroteskFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -315,8 +305,8 @@ internal fun ServerCard(
                     softWrap = false,
                     modifier = Modifier
                         .clip(BADGE_SHAPE)
-                        .background(Color(0xFF2A2208), BADGE_SHAPE)
-                        .border(1.dp, WarningAmber, BADGE_SHAPE)
+                        .background(RavnoColors.WarningSurface, BADGE_SHAPE)
+                        .border(1.dp, RavnoColors.Warning, BADGE_SHAPE)
                         .gamepadClickable(cornerRadius = 999.dp, onClick = onUnblockSecurity)
                         .padding(horizontal = 9.dp, vertical = 5.dp)
                         .testTag("unblock_security_server_${server.id}")
@@ -332,7 +322,7 @@ internal fun ServerCard(
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
                         contentDescription = if (isEn) "Delete custom proxy" else "Xóa proxy tùy chỉnh",
-                        tint = JapanRed,
+                        tint = RavnoColors.Danger,
                         modifier = Modifier.size(18.dp)
                     )
                 }

@@ -1,32 +1,25 @@
 package com.example.ui.tabs
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -43,13 +36,11 @@ import com.example.data.CellularOptimizationMode
 import com.example.data.RecordingCaptureEngine
 import com.example.data.RecordingStreamAspect
 import com.example.data.SettingsRepository
+import com.example.ui.components.RavnoSelectableDefaults
+import com.example.ui.components.RavnoSelectableOptionCard
+import com.example.ui.components.RavnoSelectableSegment
 import com.example.ui.components.gamepadActionButton
-import com.example.ui.components.gamepadClickable
-import com.example.ui.theme.DirectCyan
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxNeonGreen
+import com.example.ui.theme.RavnoColors
 
 @Composable
 internal fun SettingsGraphicsFpsSection(
@@ -76,8 +67,8 @@ internal fun SettingsGraphicsFpsSection(
         SettingsCard(title = "") {
             Text(
                 text = config.tr("Độ phân giải", "Resolution"),
-                color = TextSecondary,
-                fontSize = 12.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -95,38 +86,17 @@ internal fun SettingsGraphicsFpsSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 resolutionItems.forEach { (mode, label, tag) ->
-                    val isSelected = selectedMode == mode
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .border(
-                                1.dp,
-                                if (isSelected) XboxNeonGreen else XboxCardBorder,
-                                RoundedCornerShape(999.dp)
-                            )
-                            .gamepadClickable(cornerRadius = 999.dp) {
-                                SettingsRepository.updateCellularMode(mode)
-                            }
-                            .testTag(tag),
-                        color = if (isSelected) Color(0xFF0F2C1D) else Color(0xFF132019)
-                    ) {
-                        androidx.compose.foundation.layout.Box(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (isSelected) XboxNeonGreen else TextSecondary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    RavnoSelectableSegment(
+                        label = label,
+                        selected = selectedMode == mode,
+                        onClick = { SettingsRepository.updateCellularMode(mode) },
+                        cornerRadius = 999.dp,
+                        minHeight = 38.dp,
+                        fontSize = 11.5.sp,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        testTagName = tag,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -135,56 +105,33 @@ internal fun SettingsGraphicsFpsSection(
                     "Tự động giữ ổn định khi mạng yếu.",
                     "Auto keeps stream stable on weak networks."
                 ),
-                color = TextSecondary,
-                fontSize = 12.sp
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
 
             Text(
                 text = config.tr("Tốc độ khung hình (FPS)", "Frame Rate (FPS)"),
-                color = TextSecondary,
-                fontSize = 12.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp)),
-                color = Color(0xFF132019)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    com.example.data.StreamFpsCap.entries.forEach { fpsCap ->
-                        val isSelected = config.streamFpsCap == fpsCap
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 38.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .gamepadClickable(cornerRadius = 9.dp) {
-                                    SettingsRepository.updateStreamFpsCap(fpsCap)
-                                }
-                                .testTag("settings_fps_cap_${fpsCap.fps}"),
-                            color = if (isSelected) XboxNeonGreen else Color.Transparent
-                        ) {
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${fpsCap.fps}",
-                                    color = if (isSelected) Color(0xFF03140B) else TextSecondary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
+                com.example.data.StreamFpsCap.entries.forEach { fpsCap ->
+                    RavnoSelectableSegment(
+                        label = "${fpsCap.fps}",
+                        selected = config.streamFpsCap == fpsCap,
+                        onClick = { SettingsRepository.updateStreamFpsCap(fpsCap) },
+                        cornerRadius = 10.dp,
+                        minHeight = 40.dp,
+                        fontSize = 13.sp,
+                        testTagName = "settings_fps_cap_${fpsCap.fps}",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -214,61 +161,35 @@ internal fun SettingsGraphicsFpsSection(
 
             Text(
                 text = config.tr("Giao diện web Xbox", "Xbox Web Interface"),
-                color = TextSecondary,
-                fontSize = 12.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
             )
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp)),
-                color = Color(0xFF132019)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
-                        val isSelected = config.xboxWebUiMode == uiMode
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 38.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .gamepadClickable(cornerRadius = 9.dp) {
-                                    SettingsRepository.updateXboxWebUiMode(uiMode)
-                                }
-                                .testTag("settings_xbox_ui_mode_${uiMode.id}"),
-                            color = if (isSelected) XboxNeonGreen else Color.Transparent
-                        ) {
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = config.tr(uiMode.shortVi, uiMode.shortEn),
-                                    color = if (isSelected) Color(0xFF03140B) else TextSecondary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
+                    RavnoSelectableSegment(
+                        label = config.tr(uiMode.shortVi, uiMode.shortEn),
+                        selected = config.xboxWebUiMode == uiMode,
+                        onClick = { SettingsRepository.updateXboxWebUiMode(uiMode) },
+                        cornerRadius = 10.dp,
+                        minHeight = 40.dp,
+                        fontSize = 12.5.sp,
+                        testTagName = "settings_xbox_ui_mode_${uiMode.id}",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
             Text(
                 text = config.tr(config.xboxWebUiMode.descVi, config.xboxWebUiMode.descEn),
-                color = TextSecondary,
-                fontSize = 11.5.sp
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
 
             SettingToggleRow(
@@ -304,7 +225,8 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color.Black.copy(alpha = 0.35f))
+                .background(RavnoColors.Surface2)
+                .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -314,7 +236,7 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
                 value = config.videoContrast.toFloat(),
                 onValueChange = { SettingsRepository.updateVideoContrast(it.toInt()) },
                 valueRange = 80f..140f,
-                accentColor = XboxNeonGreen
+                accentColor = RavnoColors.Accent
             )
             LabeledSlider(
                 label = config.tr("Độ tươi màu", "Color Saturation"),
@@ -322,7 +244,7 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
                 value = config.videoSaturation.toFloat(),
                 onValueChange = { SettingsRepository.updateVideoSaturation(it.toInt()) },
                 valueRange = 80f..150f,
-                accentColor = DirectCyan
+                accentColor = RavnoColors.Info
             )
             LabeledSlider(
                 label = config.tr("Độ sáng", "Brightness"),
@@ -330,7 +252,7 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
                 value = config.videoBrightness.toFloat(),
                 onValueChange = { SettingsRepository.updateVideoBrightness(it.toInt()) },
                 valueRange = 80f..130f,
-                accentColor = XboxNeonGreen
+                accentColor = RavnoColors.Accent
             )
         }
 
@@ -343,12 +265,13 @@ internal fun SettingsAdvancedVideoColorsAndPerfCard(
                     contentDescription = resetColorsBtnLabel
                 }
                 .testTag("advanced_reset_video_defaults_btn"),
-            shape = RoundedCornerShape(10.dp)
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, RavnoColors.Line)
         ) {
             Text(
                 text = resetColorsBtnLabel,
-                color = DirectCyan,
-                fontSize = 11.5.sp,
+                color = RavnoColors.Info,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -410,39 +333,28 @@ internal fun SettingsScreenRecordingSection(
                 )
                 modes.forEach { (engine, title, desc) ->
                     val isSelected = config.recordingCaptureEngine == engine
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(
-                                1.dp,
-                                if (isSelected) XboxNeonGreen else XboxCardBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .gamepadClickable(cornerRadius = 10.dp) {
-                                SettingsRepository.updateRecordingCaptureEngine(engine)
-                            }
-                            .testTag("settings_record_mode_${engine.id}"),
-                        color = if (isSelected) Color(0xFF16352A) else Color(0xFF0F1813)
+                    RavnoSelectableOptionCard(
+                        selected = isSelected,
+                        onClick = { SettingsRepository.updateRecordingCaptureEngine(engine) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        testTagName = "settings_record_mode_${engine.id}",
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = title,
-                                color = if (isSelected) XboxNeonGreen else TextPrimary,
-                                fontSize = 12.sp,
+                                color = RavnoSelectableDefaults.contentColor(isSelected, RavnoColors.Text),
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = desc,
-                                color = TextSecondary,
-                                fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                maxLines = 3,
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 4,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -463,45 +375,25 @@ internal fun SettingsScreenRecordingSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     aspects.forEach { (aspect, label) ->
-                        val isSelected = config.recordingStreamAspect == aspect
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(
-                                    1.dp,
-                                    if (isSelected) DirectCyan else XboxCardBorder,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .gamepadClickable(cornerRadius = 10.dp) {
-                                    SettingsRepository.updateRecordingStreamAspect(aspect)
-                                }
-                                .testTag("settings_record_aspect_${aspect.id}"),
-                            color = if (isSelected) Color(0xFF0F2327) else Color(0xFF0F1813)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (isSelected) DirectCyan else TextPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        RavnoSelectableSegment(
+                            label = label,
+                            selected = config.recordingStreamAspect == aspect,
+                            onClick = { SettingsRepository.updateRecordingStreamAspect(aspect) },
+                            cornerRadius = 10.dp,
+                            minHeight = 48.dp,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                            testTagName = "settings_record_aspect_${aspect.id}",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 Text(
                     text = stringResource(R.string.record_aspect_note),
-                    color = TextSecondary,
-                    fontSize = 10.5.sp
+                    color = RavnoColors.Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
             }
         }
@@ -513,30 +405,22 @@ internal fun SettingsScreenRecordingSection(
             ) {
                 com.example.data.ScreenRecordQuality.entries.forEach { recQuality ->
                     val isSelected = config.screenRecordQuality == recQuality
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(
-                                1.dp,
-                                if (isSelected) DirectCyan else XboxCardBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .gamepadClickable(cornerRadius = 10.dp) {
-                                SettingsRepository.updateScreenRecordQuality(recQuality)
-                            }
-                            .testTag("settings_record_quality_${recQuality.id}"),
-                        color = if (isSelected) Color(0xFF0F2327) else Color(0xFF0F1813)
+                    RavnoSelectableOptionCard(
+                        selected = isSelected,
+                        onClick = { SettingsRepository.updateScreenRecordQuality(recQuality) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        testTagName = "settings_record_quality_${recQuality.id}",
+                        modifier = Modifier.weight(1f)
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
                                 text = recQuality.localizedTitle(isEn),
-                                color = if (isSelected) DirectCyan else TextPrimary,
-                                fontSize = 11.sp,
+                                color = RavnoSelectableDefaults.contentColor(isSelected, RavnoColors.Text),
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
@@ -544,10 +428,11 @@ internal fun SettingsScreenRecordingSection(
                             )
                             Text(
                                 text = config.tr(recQuality.descVi, recQuality.descEn),
-                                color = TextSecondary,
-                                fontSize = 9.5.sp,
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
                                 textAlign = TextAlign.Center,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -560,8 +445,9 @@ internal fun SettingsScreenRecordingSection(
                     "Tạm giảm hiệu ứng chuyển động nền khi đang quay để đỡ nặng máy.",
                     "Reduces background animations while recording to save battery."
                 ),
-                color = TextSecondary,
-                fontSize = 10.5.sp
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
         }
     }

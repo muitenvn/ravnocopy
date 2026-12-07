@@ -5,39 +5,26 @@ import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
 import android.view.InputDevice
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.EaseInOutSine
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,7 +33,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,10 +55,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -85,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -92,17 +74,9 @@ import coil.size.Scale
 import com.example.R
 import com.example.data.GameOptimizationProfile
 import com.example.data.GameOptimizationRepository
-import com.example.ui.theme.DirectCyan
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.WarningAmber
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxDark
-import com.example.ui.theme.XboxNeonGreen
-import com.example.ui.theme.XboxSurface
-import com.example.ui.theme.XboxSurfaceElevated
-import com.example.ui.theme.XboxSurfaceVariant
 import com.example.ui.theme.rememberXboxMotionEnabled
 
 private val ProgressSmoothEasing = CubicBezierEasing(0.3f, 0.6f, 0.3f, 1f)
@@ -131,8 +105,8 @@ fun InGameLoadingOverlay(
 
     AnimatedVisibility(
         visible = isLoading,
-        enter = fadeIn(tween(if (motionEnabled) 180 else 0)),
-        exit = fadeOut(tween(if (motionEnabled) 200 else 0)),
+        enter = fadeIn(tween(if (motionEnabled) 150 else 0)),
+        exit = fadeOut(tween(if (motionEnabled) 160 else 0)),
         modifier = modifier
     ) {
         val hubTitle = stringResource(R.string.loading_hub_title)
@@ -165,7 +139,6 @@ fun InGameLoadingOverlay(
             else -> stringResource(R.string.loading_phase_ready)
         }
 
-        // Compact metadata line: "<server> · <ping> ms · <control>" (omit any unavailable segment)
         val hasExternalKbMouse = rememberHasExternalKeyboardOrMouse(enabled = isLoading)
         val controlLabel = when {
             hasGamepad || isPhysicalGamepadConnectedNow() -> stringResource(R.string.loading_ctrl_gamepad)
@@ -201,7 +174,7 @@ fun InGameLoadingOverlay(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(XboxDark)
+                    .background(RavnoColors.Bg)
                     .testTag("ingame_loading_overlay")
             ) {
                 val density = LocalDensity.current
@@ -209,9 +182,6 @@ fun InGameLoadingOverlay(
                 val isLandscapeOrWide = isTvUiMode || (maxWidth > maxHeight)
                 val viewportWidthPx = remember(maxWidth, density) {
                     with(density) { maxWidth.roundToPx().coerceAtLeast(360) }
-                }
-                val viewportHeightPx = remember(maxHeight, density) {
-                    with(density) { maxHeight.roundToPx().coerceAtLeast(360) }
                 }
                 val scope = remember(maxWidth, maxHeight, isTvUiMode, isLandscapeOrWide, density) {
                     AdaptivePopupScope(
@@ -224,70 +194,24 @@ fun InGameLoadingOverlay(
                     )
                 }
 
-                // Pick orientation-matched artwork and upgrade Microsoft Store CDN sizing for crisp full-bleed display
-                val baseArtworkUrl = remember(resolvedLandscapeUrl, resolvedPortraitUrl, isLandscapeOrWide) {
-                    if (isLandscapeOrWide) {
-                        resolvedLandscapeUrl ?: resolvedPortraitUrl
-                    } else {
-                        resolvedPortraitUrl ?: resolvedLandscapeUrl
-                    }
+                // Prefer landscape cover art for the 16:9 static cover box, fallback to portrait art
+                val baseArtworkUrl = remember(resolvedLandscapeUrl, resolvedPortraitUrl) {
+                    resolvedLandscapeUrl ?: resolvedPortraitUrl
                 }
-                val isDedicatedPortraitArt = !isLandscapeOrWide &&
-                    resolvedPortraitUrl != null &&
-                    resolvedPortraitUrl != resolvedLandscapeUrl
-                val highResArtworkUrl = remember(
-                    baseArtworkUrl,
-                    viewportWidthPx,
-                    viewportHeightPx,
-                    isLandscapeOrWide,
-                    isDedicatedPortraitArt,
-                    lowEndDeviceMode
-                ) {
+                val coverArtworkUrl = remember(baseArtworkUrl, viewportWidthPx, lowEndDeviceMode) {
                     baseArtworkUrl?.let { rawUrl ->
-                        val targetWidthPx = when {
-                            lowEndDeviceMode -> if (isLandscapeOrWide) 960 else 720
-                            isLandscapeOrWide -> viewportWidthPx.coerceIn(1280, 1920)
-                            isDedicatedPortraitArt -> viewportWidthPx.coerceIn(900, 1280)
-                            else -> ((viewportHeightPx * 16) / 9).coerceIn(1440, 1920)
-                        }
-                        val targetQuality = if (lowEndDeviceMode) 80 else 88
+                        val targetWidthPx = if (lowEndDeviceMode) 720 else viewportWidthPx.coerceIn(720, 1280)
+                        val targetQuality = if (lowEndDeviceMode) 80 else 86
                         upgradeMicrosoftStoreArtworkUrl(rawUrl, targetWidthPx, targetQuality)
                     }
                 }
 
-                // Full-bleed cover artwork with slow GPU-only drift (or tonal gradient fallback)
-                DriftingBackdropArt(
-                    artworkUrl = highResArtworkUrl,
-                    title = resolvedTitle,
-                    viewportWidthPx = viewportWidthPx,
-                    viewportHeightPx = viewportHeightPx,
-                    maxZoomDelta = if (!isLandscapeOrWide && !isDedicatedPortraitArt) 0.035f else 0.06f,
-                    motionEnabled = motionEnabled,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Strong vertical readability scrim so text stays legible on bright/busy artwork
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.00f to XboxDark.copy(alpha = 0.44f),
-                                0.28f to XboxDark.copy(alpha = 0.08f),
-                                0.54f to XboxDark.copy(alpha = 0.58f),
-                                0.78f to XboxDark.copy(alpha = 0.88f),
-                                1.00f to XboxDark.copy(alpha = 0.96f)
-                            )
-                        )
-                )
-
-                // Safe-area interactive overlay content
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                 ) {
-                    // Top-left icon-only back button
+                    // Top-left flat icon-only back button
                     BackIconButton(
                         scope = scope,
                         focusRequester = backFocusRequester,
@@ -301,92 +225,395 @@ fun InGameLoadingOverlay(
                             )
                     )
 
-                    // Bottom hero block (landscape: left title+status / right button; portrait: stacked full-width)
-                    val bottomPadding = scope.rDp(if (isLandscapeOrWide) 26f else 30f)
-                    val sidePadding = scope.rDp(if (isLandscapeOrWide) 28f else 22f)
+                    val cardShape = RoundedCornerShape(scope.rDp(16f))
+                    val outerPadH = scope.rDp(if (isLandscapeOrWide) 28f else 20f)
+                    val cardPad = scope.rDp(if (isLandscapeOrWide) 20f else 18f)
 
                     if (isLandscapeOrWide) {
-                        Row(
+                        Surface(
+                            shape = cardShape,
+                            color = RavnoColors.Surface,
+                            border = BorderStroke(1.dp, RavnoColors.Line),
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(
-                                    start = sidePadding,
-                                    end = sidePadding,
-                                    bottom = bottomPadding
-                                ),
-                            horizontalArrangement = Arrangement.spacedBy(scope.rDp(20f)),
-                            verticalAlignment = Alignment.Bottom
+                                .align(Alignment.Center)
+                                .padding(horizontal = outerPadH, vertical = scope.rDp(16f))
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth(0.88f)
                         ) {
-                            TitleAndStatusBlock(
-                                scope = scope,
-                                title = resolvedTitle,
-                                statusText = phaseStatusText,
-                                metaInfoLine = metaInfoLine,
-                                isReady = isNearlyReady,
-                                highPingWarning = highPingWarning,
-                                motionEnabled = motionEnabled,
-                                isLandscape = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            LaunchPrimaryButton(
-                                scope = scope,
-                                isReady = isNearlyReady,
-                                motionEnabled = motionEnabled,
-                                focusRequester = skipFocusRequester,
-                                backFocusRequester = backFocusRequester,
-                                fullWidth = false,
-                                onClick = onSkip
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(cardPad),
+                                horizontalArrangement = Arrangement.spacedBy(scope.rDp(20f)),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StaticCoverArtFrame(
+                                    artworkUrl = coverArtworkUrl,
+                                    title = resolvedTitle,
+                                    cornerRadius = scope.rDp(12f),
+                                    modifier = Modifier
+                                        .weight(0.46f)
+                                        .aspectRatio(16f / 9f)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(0.54f),
+                                    verticalArrangement = Arrangement.spacedBy(scope.rDp(12f))
+                                ) {
+                                    FlatLoadingDetailsBlock(
+                                        scope = scope,
+                                        title = resolvedTitle,
+                                        progress = clampedProgress,
+                                        statusText = phaseStatusText,
+                                        metaInfoLine = metaInfoLine,
+                                        isReady = isNearlyReady,
+                                        highPingWarning = highPingWarning,
+                                        motionEnabled = motionEnabled,
+                                        isLandscape = true
+                                    )
+                                    LaunchPrimaryButton(
+                                        scope = scope,
+                                        isReady = isNearlyReady,
+                                        focusRequester = skipFocusRequester,
+                                        backFocusRequester = backFocusRequester,
+                                        fullWidth = true,
+                                        onClick = onSkip
+                                    )
+                                }
+                            }
                         }
                     } else {
-                        Column(
+                        Surface(
+                            shape = cardShape,
+                            color = RavnoColors.Surface,
+                            border = BorderStroke(1.dp, RavnoColors.Line),
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .align(Alignment.Center)
+                                .padding(horizontal = outerPadH)
+                                .widthIn(max = 460.dp)
                                 .fillMaxWidth()
-                                .padding(
-                                    start = sidePadding,
-                                    end = sidePadding,
-                                    bottom = bottomPadding
-                                ),
-                            verticalArrangement = Arrangement.spacedBy(scope.rDp(20f))
                         ) {
-                            TitleAndStatusBlock(
-                                scope = scope,
-                                title = resolvedTitle,
-                                statusText = phaseStatusText,
-                                metaInfoLine = metaInfoLine,
-                                isReady = isNearlyReady,
-                                highPingWarning = highPingWarning,
-                                motionEnabled = motionEnabled,
-                                isLandscape = false,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            LaunchPrimaryButton(
-                                scope = scope,
-                                isReady = isNearlyReady,
-                                motionEnabled = motionEnabled,
-                                focusRequester = skipFocusRequester,
-                                backFocusRequester = backFocusRequester,
-                                fullWidth = true,
-                                onClick = onSkip
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(cardPad),
+                                verticalArrangement = Arrangement.spacedBy(scope.rDp(14f))
+                            ) {
+                                StaticCoverArtFrame(
+                                    artworkUrl = coverArtworkUrl,
+                                    title = resolvedTitle,
+                                    cornerRadius = scope.rDp(12f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
+                                )
+                                FlatLoadingDetailsBlock(
+                                    scope = scope,
+                                    title = resolvedTitle,
+                                    progress = clampedProgress,
+                                    statusText = phaseStatusText,
+                                    metaInfoLine = metaInfoLine,
+                                    isReady = isNearlyReady,
+                                    highPingWarning = highPingWarning,
+                                    motionEnabled = motionEnabled,
+                                    isLandscape = false
+                                )
+                                LaunchPrimaryButton(
+                                    scope = scope,
+                                    isReady = isNearlyReady,
+                                    focusRequester = skipFocusRequester,
+                                    backFocusRequester = backFocusRequester,
+                                    fullWidth = true,
+                                    onClick = onSkip
+                                )
+                            }
                         }
                     }
                 }
-
-                // 4-segment thin bottom-edge progress bar (Connecting, Routing, Syncing, Ready)
-                FourSegmentProgressBar(
-                    progress = clampedProgress,
-                    motionEnabled = motionEnabled,
-                    trackHeight = scope.rDp(3.5f),
-                    segmentGap = scope.rDp(3f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                )
             }
         }
+    }
+}
+
+@Composable
+private fun StaticCoverArtFrame(
+    artworkUrl: String?,
+    title: String,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val monogram = remember(title) {
+        title.trim()
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .joinToString("")
+            .ifBlank { "RV" }
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(RavnoColors.Surface2, shape)
+            .border(1.dp, RavnoColors.Line, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = monogram,
+            color = RavnoColors.Muted,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold
+        )
+        if (artworkUrl != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(artworkUrl)
+                    .scale(Scale.FILL)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build(),
+                contentDescription = stringResource(R.string.loading_artwork_cd, title),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlatLoadingDetailsBlock(
+    scope: AdaptivePopupScope,
+    title: String,
+    progress: Float,
+    statusText: String,
+    metaInfoLine: String,
+    isReady: Boolean,
+    highPingWarning: String?,
+    motionEnabled: Boolean,
+    isLandscape: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val percentValue = (progress * 100f).toInt().coerceIn(0, 100)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(scope.rDp(8f))
+    ) {
+        Text(
+            text = title,
+            color = RavnoColors.Text,
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = scope.rSp(if (isLandscape) 20f else 22f),
+            lineHeight = scope.rSp(if (isLandscape) 25f else 27f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        FlatSingleProgressBar(
+            progress = progress,
+            motionEnabled = motionEnabled,
+            trackHeight = scope.rDp(6f),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = statusText,
+                color = if (isReady) RavnoColors.Accent else RavnoColors.Text,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = if (isReady) FontWeight.Bold else FontWeight.Medium,
+                fontSize = scope.rSp(13.5f),
+                lineHeight = scope.rSp(18f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = scope.rDp(8f))
+            )
+            Text(
+                text = "$percentValue%",
+                color = if (isReady) RavnoColors.Accent else RavnoColors.Muted,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = scope.rSp(12.5f),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        if (metaInfoLine.isNotEmpty()) {
+            Text(
+                text = metaInfoLine,
+                color = RavnoColors.Muted,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = scope.rSp(13f),
+                lineHeight = scope.rSp(18f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (highPingWarning != null) {
+            Text(
+                text = highPingWarning,
+                color = RavnoColors.Warning,
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = scope.rSp(13f),
+                lineHeight = scope.rSp(18f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun FlatSingleProgressBar(
+    progress: Float,
+    motionEnabled: Boolean,
+    trackHeight: Dp,
+    modifier: Modifier = Modifier
+) {
+    val targetFraction = progress.coerceIn(0f, 1f)
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = if (motionEnabled) {
+            tween(durationMillis = 280, easing = ProgressSmoothEasing)
+        } else {
+            snap()
+        },
+        label = "flat_loading_progress"
+    )
+    val shape = RoundedCornerShape(999.dp)
+
+    Box(
+        modifier = modifier
+            .height(trackHeight)
+            .clip(shape)
+            .background(RavnoColors.Surface2, shape)
+            .border(1.dp, RavnoColors.Line, shape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(animatedFill)
+                .background(RavnoColors.Accent, shape)
+        )
+    }
+}
+
+@Composable
+private fun BackIconButton(
+    scope: AdaptivePopupScope,
+    focusRequester: FocusRequester,
+    nextFocusRequester: FocusRequester,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(scope.rDp(12f))
+
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = if (isFocused) RavnoColors.Selected else RavnoColors.Surface,
+        border = if (isFocused) {
+            BorderStroke(scope.borderFocus, RavnoColors.Accent)
+        } else {
+            BorderStroke(1.dp, RavnoColors.Line)
+        },
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(scope.rDp(48f))
+            .focusRequester(focusRequester)
+            .focusProperties {
+                down = nextFocusRequester
+                right = nextFocusRequester
+            }
+            .onFocusChanged { isFocused = it.isFocused }
+            .testTag("loading_home_button")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.loading_home_btn),
+                tint = if (isFocused) RavnoColors.Accent else RavnoColors.Text,
+                modifier = Modifier.size(scope.rDp(22f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun LaunchPrimaryButton(
+    scope: AdaptivePopupScope,
+    isReady: Boolean,
+    focusRequester: FocusRequester,
+    backFocusRequester: FocusRequester,
+    fullWidth: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val containerColor = if (isReady) RavnoColors.Accent else RavnoColors.Surface2
+    val contentColor = if (isReady) RavnoColors.OnAccent else RavnoColors.Text
+    val borderStroke = when {
+        isFocused && isReady -> BorderStroke(scope.borderFocus, RavnoColors.Text)
+        isFocused -> BorderStroke(scope.borderFocus, RavnoColors.Accent)
+        !isReady -> BorderStroke(1.dp, RavnoColors.Line)
+        else -> null
+    }
+
+    val buttonModifier = Modifier
+        .then(
+            if (fullWidth) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier.widthIn(min = scope.rDp(156f))
+            }
+        )
+        .minimumInteractiveComponentSize()
+        .defaultMinSize(minHeight = scope.rDp(48f))
+        .focusRequester(focusRequester)
+        .focusProperties {
+            up = backFocusRequester
+            left = backFocusRequester
+        }
+        .onFocusChanged { isFocused = it.isFocused }
+        .testTag("loading_skip_button")
+
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(scope.rDp(12f)),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        ),
+        border = borderStroke,
+        contentPadding = PaddingValues(
+            horizontal = scope.rDp(20f),
+            vertical = scope.rDp(12f)
+        ),
+        modifier = buttonModifier
+    ) {
+        Text(
+            text = stringResource(if (isReady) R.string.loading_enter_now else R.string.loading_skip_wait),
+            fontFamily = SpaceGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = scope.rSp(14.5f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -486,459 +713,4 @@ private fun upgradeMicrosoftStoreArtworkUrl(
             .build()
             .toString()
     }.getOrDefault(url)
-}
-
-@Composable
-private fun DriftingBackdropArt(
-    artworkUrl: String?,
-    title: String,
-    viewportWidthPx: Int,
-    viewportHeightPx: Int,
-    maxZoomDelta: Float,
-    motionEnabled: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        XboxSurfaceElevated,
-                        XboxSurfaceVariant,
-                        XboxDark
-                    )
-                )
-            )
-    ) {
-        // Subtle flat tonal cyan/green corner wash for no-image fallback (no blur, no glow)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to DirectCyan.copy(alpha = 0.14f),
-                        0.45f to XboxNeonGreen.copy(alpha = 0.08f),
-                        1.0f to Color.Transparent
-                    )
-                )
-        )
-
-        if (artworkUrl != null) {
-            val driftModifier = if (motionEnabled) {
-                val infiniteTransition = rememberInfiniteTransition(label = "backdrop_drift")
-                val driftState = infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 12_000, easing = EaseInOutSine),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "backdrop_drift_progress"
-                )
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val t = driftState.value
-                        val scale = 1f + maxZoomDelta * t
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = -size.width * 0.01f * t
-                        translationY = -size.height * 0.008f * t
-                    }
-            } else {
-                Modifier.fillMaxSize()
-            }
-
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(artworkUrl)
-                    .size(viewportWidthPx, viewportHeightPx)
-                    .scale(Scale.FILL)
-                    .precision(Precision.INEXACT)
-                    .crossfade(if (motionEnabled) 220 else 0)
-                    .build(),
-                contentDescription = stringResource(R.string.loading_artwork_cd, title),
-                contentScale = ContentScale.Crop,
-                modifier = driftModifier
-            )
-        }
-    }
-}
-
-@Composable
-private fun BackIconButton(
-    scope: AdaptivePopupScope,
-    focusRequester: FocusRequester,
-    nextFocusRequester: FocusRequester,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(scope.rDp(14f))
-
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = if (isFocused) XboxSurfaceElevated else XboxSurface.copy(alpha = 0.72f),
-        border = if (isFocused) {
-            BorderStroke(scope.borderFocus, XboxNeonGreen)
-        } else {
-            BorderStroke(scope.borderThin, XboxCardBorder.copy(alpha = 0.6f))
-        },
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .size(scope.rDp(48f))
-            .focusRequester(focusRequester)
-            .focusProperties {
-                down = nextFocusRequester
-                right = nextFocusRequester
-            }
-            .onFocusChanged { isFocused = it.isFocused }
-            .testTag("loading_home_button")
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.loading_home_btn),
-                tint = TextPrimary,
-                modifier = Modifier.size(scope.rDp(22f))
-            )
-        }
-    }
-}
-
-@Composable
-private fun TitleAndStatusBlock(
-    scope: AdaptivePopupScope,
-    title: String,
-    statusText: String,
-    metaInfoLine: String,
-    isReady: Boolean,
-    highPingWarning: String?,
-    motionEnabled: Boolean,
-    isLandscape: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val density = LocalDensity.current
-    val slideOffsetPx = remember(density, scope) {
-        with(density) { scope.rDp(6f).roundToPx() }
-    }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(scope.rDp(6f))
-    ) {
-        Text(
-            text = title,
-            color = TextPrimary,
-            fontFamily = SpaceGroteskFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = scope.rSp(if (isLandscape) 28f else 31f),
-            lineHeight = scope.rSp(if (isLandscape) 32f else 35f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(scope.rDp(8f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { liveRegion = LiveRegionMode.Polite }
-        ) {
-            StatusIndicatorDot(
-                isReady = isReady,
-                motionEnabled = motionEnabled,
-                dotSize = scope.rDp(7.5f)
-            )
-            AnimatedContent(
-                targetState = statusText,
-                transitionSpec = {
-                    if (motionEnabled) {
-                        (slideInVertically(
-                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-                            initialOffsetY = { slideOffsetPx }
-                        ) + fadeIn(animationSpec = tween(durationMillis = 220))) togetherWith
-                            (slideOutVertically(
-                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                                targetOffsetY = { -slideOffsetPx }
-                            ) + fadeOut(animationSpec = tween(durationMillis = 160)))
-                    } else {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    }.using(SizeTransform(clip = false))
-                },
-                label = "loading_phase_status",
-                modifier = Modifier.weight(1f)
-            ) { currentText ->
-                Text(
-                    text = currentText,
-                    color = if (isReady) TextPrimary else TextSecondary,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = if (isReady) FontWeight.Medium else FontWeight.Normal,
-                    fontSize = scope.rSp(14.5f),
-                    lineHeight = scope.rSp(19f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        if (metaInfoLine.isNotEmpty()) {
-            AnimatedContent(
-                targetState = metaInfoLine,
-                transitionSpec = {
-                    if (motionEnabled) {
-                        fadeIn(animationSpec = tween(durationMillis = 220)) togetherWith
-                            fadeOut(animationSpec = tween(durationMillis = 160))
-                    } else {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    }.using(SizeTransform(clip = false))
-                },
-                label = "loading_meta_info",
-                modifier = Modifier.fillMaxWidth()
-            ) { line ->
-                Text(
-                    text = line,
-                    color = TextSecondary.copy(alpha = 0.78f),
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = scope.rSp(12.5f),
-                    lineHeight = scope.rSp(16f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        if (highPingWarning != null) {
-            Text(
-                text = highPingWarning,
-                color = WarningAmber,
-                fontFamily = SpaceGroteskFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = scope.rSp(12.5f),
-                lineHeight = scope.rSp(16f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatusIndicatorDot(
-    isReady: Boolean,
-    motionEnabled: Boolean,
-    dotSize: Dp
-) {
-    val dotColor by animateColorAsState(
-        targetValue = if (isReady) XboxNeonGreen else DirectCyan,
-        animationSpec = if (motionEnabled) tween(260) else snap(),
-        label = "status_dot_color"
-    )
-
-    val pulseModifier = if (!isReady && motionEnabled) {
-        val infiniteTransition = rememberInfiniteTransition(label = "status_dot_pulse")
-        val alphaState = infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1_200, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "status_dot_alpha"
-        )
-        Modifier.graphicsLayer { alpha = alphaState.value }
-    } else {
-        Modifier
-    }
-
-    Box(
-        modifier = Modifier
-            .size(dotSize)
-            .then(pulseModifier)
-            .clip(CircleShape)
-            .background(dotColor)
-    )
-}
-
-@Composable
-private fun LaunchPrimaryButton(
-    scope: AdaptivePopupScope,
-    isReady: Boolean,
-    motionEnabled: Boolean,
-    focusRequester: FocusRequester,
-    backFocusRequester: FocusRequester,
-    fullWidth: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    val containerColor by animateColorAsState(
-        targetValue = if (isReady) XboxNeonGreen else XboxSurfaceVariant.copy(alpha = 0.88f),
-        animationSpec = if (motionEnabled) {
-            tween(durationMillis = 320, easing = FastOutSlowInEasing)
-        } else {
-            snap()
-        },
-        label = "cta_container_color"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isReady) XboxDark else TextSecondary,
-        animationSpec = if (motionEnabled) {
-            tween(durationMillis = 320, easing = FastOutSlowInEasing)
-        } else {
-            snap()
-        },
-        label = "cta_content_color"
-    )
-
-    val readyScale = remember { Animatable(1f) }
-    LaunchedEffect(isReady, motionEnabled) {
-        if (isReady && motionEnabled) {
-            readyScale.snapTo(1f)
-            readyScale.animateTo(
-                targetValue = 1.03f,
-                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
-            )
-            readyScale.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-            )
-        } else {
-            readyScale.snapTo(1f)
-        }
-    }
-
-    val borderStroke = when {
-        isFocused && isReady -> BorderStroke(scope.borderFocus, TextPrimary)
-        isFocused -> BorderStroke(scope.borderFocus, XboxNeonGreen)
-        !isReady -> BorderStroke(scope.borderThin, XboxCardBorder)
-        else -> null
-    }
-
-    val buttonModifier = Modifier
-        .then(
-            if (fullWidth) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier.widthIn(min = scope.rDp(156f))
-            }
-        )
-        .minimumInteractiveComponentSize()
-        .defaultMinSize(minHeight = scope.rDp(52f))
-        .graphicsLayer {
-            val s = readyScale.value
-            scaleX = s
-            scaleY = s
-        }
-        .focusRequester(focusRequester)
-        .focusProperties {
-            up = backFocusRequester
-            left = backFocusRequester
-        }
-        .onFocusChanged { isFocused = it.isFocused }
-        .testTag("loading_skip_button")
-
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(scope.rDp(16f)),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = contentColor
-        ),
-        border = borderStroke,
-        contentPadding = PaddingValues(
-            horizontal = scope.rDp(28f),
-            vertical = scope.rDp(14f)
-        ),
-        modifier = buttonModifier
-    ) {
-        Text(
-            text = stringResource(if (isReady) R.string.loading_enter_now else R.string.loading_skip_wait),
-            fontFamily = SpaceGroteskFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = scope.rSp(15.5f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun FourSegmentProgressBar(
-    progress: Float,
-    motionEnabled: Boolean,
-    trackHeight: Dp,
-    segmentGap: Dp,
-    modifier: Modifier = Modifier
-) {
-    val seg0Target = (progress / 0.28f).coerceIn(0f, 1f)
-    val seg1Target = ((progress - 0.28f) / 0.30f).coerceIn(0f, 1f)
-    val seg2Target = ((progress - 0.58f) / 0.27f).coerceIn(0f, 1f)
-    val seg3Target = ((progress - 0.85f) / 0.15f).coerceIn(0f, 1f)
-
-    Row(
-        modifier = modifier.height(trackHeight),
-        horizontalArrangement = Arrangement.spacedBy(segmentGap)
-    ) {
-        ProgressSegment(
-            targetFraction = seg0Target,
-            motionEnabled = motionEnabled,
-            label = "loading_seg_0",
-            modifier = Modifier.weight(1f)
-        )
-        ProgressSegment(
-            targetFraction = seg1Target,
-            motionEnabled = motionEnabled,
-            label = "loading_seg_1",
-            modifier = Modifier.weight(1f)
-        )
-        ProgressSegment(
-            targetFraction = seg2Target,
-            motionEnabled = motionEnabled,
-            label = "loading_seg_2",
-            modifier = Modifier.weight(1f)
-        )
-        ProgressSegment(
-            targetFraction = seg3Target,
-            motionEnabled = motionEnabled,
-            label = "loading_seg_3",
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun ProgressSegment(
-    targetFraction: Float,
-    motionEnabled: Boolean,
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    val animatedFillState = animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = if (motionEnabled) {
-            tween(durationMillis = 420, easing = ProgressSmoothEasing)
-        } else {
-            snap()
-        },
-        label = label
-    )
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(TextPrimary.copy(alpha = 0.14f))
-    ) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = animatedFillState.value
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                }
-                .background(XboxNeonGreen)
-        )
-    }
 }

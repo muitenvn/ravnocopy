@@ -6,12 +6,13 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,12 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Gamepad
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,8 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,18 +53,13 @@ import com.example.data.GamepadHapticLevel
 import com.example.data.GamepadLayoutMode
 import com.example.data.GamepadLayoutPreset
 import com.example.data.SettingsRepository
+import com.example.ui.components.RavnoSelectableDefaults
+import com.example.ui.components.RavnoSelectableOptionCard
+import com.example.ui.components.RavnoSelectableSegment
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
-import com.example.ui.components.gamepadControllerScope
-import com.example.ui.theme.DirectCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxNeonGreen
-import com.example.ui.theme.XboxSurface
-import com.example.ui.theme.XboxSurfaceVariant
+import com.example.ui.theme.RavnoColors
 
 @Composable
 internal fun SettingsGamepadTouchSection(
@@ -157,10 +149,10 @@ internal fun SettingsGamepadTouchSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(XboxSurface)
+                    .background(RavnoColors.Surface2)
                     .border(
                         1.dp,
-                        if (gamepadStatus.hasPhysicalController) XboxNeonGreen else XboxCardBorder,
+                        if (gamepadStatus.hasPhysicalController) RavnoColors.Accent else RavnoColors.Line,
                         RoundedCornerShape(12.dp)
                     )
                     .padding(12.dp),
@@ -168,7 +160,7 @@ internal fun SettingsGamepadTouchSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -176,7 +168,7 @@ internal fun SettingsGamepadTouchSection(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(if (gamepadStatus.hasPhysicalController) XboxNeonGreen else TextSecondary)
+                            .background(if (gamepadStatus.hasPhysicalController) RavnoColors.Accent else RavnoColors.Muted)
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -185,8 +177,8 @@ internal fun SettingsGamepadTouchSection(
                             } else {
                                 if (isEn) "No physical controller detected" else "Chưa kết nối tay cầm Bluetooth / USB"
                             },
-                            color = if (gamepadStatus.hasPhysicalController) XboxNeonGreen else TextPrimary,
-                            fontSize = 12.sp,
+                            color = if (gamepadStatus.hasPhysicalController) RavnoColors.Accent else RavnoColors.Text,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
@@ -205,8 +197,9 @@ internal fun SettingsGamepadTouchSection(
                                     "Hỗ trợ tự nhận diện Xbox, PlayStation, Nintendo, Razer Kishi, Backbone, GameSir, 8BitDo"
                                 }
                             },
-                            color = TextSecondary,
-                            fontSize = 10.sp,
+                            color = RavnoColors.Muted,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             fontFamily = if (gamepadStatus.hasPhysicalController) JetBrainsMonoFontFamily else null
                         )
                     }
@@ -214,8 +207,8 @@ internal fun SettingsGamepadTouchSection(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFF16352A),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, XboxNeonGreen),
+                    color = RavnoColors.Selected,
+                    border = BorderStroke(1.dp, RavnoColors.OkBorder),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .gamepadClickable(cornerRadius = 8.dp) {
@@ -226,10 +219,10 @@ internal fun SettingsGamepadTouchSection(
                 ) {
                     Text(
                         text = config.tr("Thử rung", "Test Rumble"),
-                        color = XboxNeonGreen,
-                        fontSize = 10.5.sp,
+                        color = RavnoColors.Accent,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
             }
@@ -254,12 +247,12 @@ internal fun SettingsGamepadTouchSection(
                     }
                     .testTag("settings_open_visual_controller_mapper_btn"),
                 shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.2.dp,
-                    if (remappedCount > 0) XboxNeonGreen else DirectCyan
+                border = BorderStroke(
+                    1.dp,
+                    if (remappedCount > 0) RavnoColors.Accent else RavnoColors.InfoBorder
                 ),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (remappedCount > 0) Color(0xFF16352A) else Color(0xFF10313A)
+                    containerColor = if (remappedCount > 0) RavnoColors.Selected else RavnoColors.InfoSurface
                 )
             ) {
                 Text(
@@ -268,8 +261,8 @@ internal fun SettingsGamepadTouchSection(
                     } else {
                         config.tr("Sơ đồ chỉnh nút tay cầm (Nút & Cần L/R)", "Controller Button Mapper (Buttons & L/R Sticks)")
                     },
-                    color = if (remappedCount > 0) XboxNeonGreen else DirectCyan,
-                    fontSize = 11.5.sp,
+                    color = if (remappedCount > 0) RavnoColors.Accent else RavnoColors.Info,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center
                 )
@@ -296,51 +289,44 @@ internal fun SettingsGamepadTouchSection(
                         com.example.cloudplay.GyroscopeController.requestRecenterNow()
                     }
                 },
-                activeColor = XboxNeonGreen,
+                activeColor = RavnoColors.Accent,
                 switchTestTag = "settings_switch_gyro_enabled"
             )
 
             if (config.gyroEnabled) {
                 Text(
                     text = config.tr("Chế độ con quay hồi chuyển", "Gyroscope Mode"),
-                    color = TextPrimary,
-                    fontSize = 12.sp,
+                    color = RavnoColors.Muted,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     com.example.data.GyroControlMode.entries.forEach { mode ->
                         val selected = config.gyroMode == mode
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .gamepadClickable(cornerRadius = 10.dp) {
-                                    SettingsRepository.updateGyroMode(mode)
-                                    if (mode == com.example.data.GyroControlMode.RACING_STEER) {
-                                        com.example.cloudplay.GyroscopeController.requestRecenterNow()
-                                    }
+                        RavnoSelectableOptionCard(
+                            selected = selected,
+                            onClick = {
+                                SettingsRepository.updateGyroMode(mode)
+                                if (mode == com.example.data.GyroControlMode.RACING_STEER) {
+                                    com.example.cloudplay.GyroscopeController.requestRecenterNow()
                                 }
-                                .testTag("settings_gyro_mode_${mode.name.lowercase()}_btn"),
-                            color = if (selected) Color(0xFF16352A) else XboxSurface,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (selected) XboxNeonGreen else XboxCardBorder
-                            )
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            testTagName = "settings_gyro_mode_${mode.name.lowercase()}_btn",
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = config.tr(mode.titleVi, mode.titleEn),
-                                    color = if (selected) XboxNeonGreen else TextPrimary,
-                                    fontSize = 12.sp,
+                                    color = RavnoSelectableDefaults.contentColor(selected, RavnoColors.Text),
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = config.tr(mode.descVi, mode.descEn),
-                                    color = TextSecondary,
-                                    fontSize = 10.5.sp
+                                    color = RavnoColors.Muted,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
                                 )
                             }
                         }
@@ -364,8 +350,8 @@ internal fun SettingsGamepadTouchSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(XboxSurface)
-                                .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                                .background(RavnoColors.Surface2)
+                                .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -375,7 +361,7 @@ internal fun SettingsGamepadTouchSection(
                                 value = config.gyroSensitivityX,
                                 onValueChange = { SettingsRepository.updateGyroSensitivityX(it) },
                                 valueRange = 0.10f..3.00f,
-                                accentColor = XboxNeonGreen
+                                accentColor = RavnoColors.Accent
                             )
 
                             LabeledSlider(
@@ -384,7 +370,7 @@ internal fun SettingsGamepadTouchSection(
                                 value = config.gyroSensitivityY,
                                 onValueChange = { SettingsRepository.updateGyroSensitivityY(it) },
                                 valueRange = 0.10f..3.00f,
-                                accentColor = XboxNeonGreen
+                                accentColor = RavnoColors.Accent
                             )
 
                             LabeledSlider(
@@ -393,7 +379,7 @@ internal fun SettingsGamepadTouchSection(
                                 value = config.gyroDeadzone,
                                 onValueChange = { SettingsRepository.updateGyroDeadzone(it) },
                                 valueRange = 0.00f..0.20f,
-                                accentColor = XboxNeonGreen
+                                accentColor = RavnoColors.Accent
                             )
                         }
 
@@ -419,8 +405,8 @@ internal fun SettingsGamepadTouchSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(XboxSurface)
-                                .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                                .background(RavnoColors.Surface2)
+                                .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -430,7 +416,7 @@ internal fun SettingsGamepadTouchSection(
                                 value = config.gyroSensitivityX,
                                 onValueChange = { SettingsRepository.updateGyroSensitivityX(it) },
                                 valueRange = 0.10f..3.00f,
-                                accentColor = XboxNeonGreen
+                                accentColor = RavnoColors.Accent
                             )
 
                             LabeledSlider(
@@ -439,7 +425,7 @@ internal fun SettingsGamepadTouchSection(
                                 value = config.gyroDeadzone,
                                 onValueChange = { SettingsRepository.updateGyroDeadzone(it) },
                                 valueRange = 0.00f..0.20f,
-                                accentColor = XboxNeonGreen
+                                accentColor = RavnoColors.Accent
                             )
                         }
 
@@ -464,15 +450,15 @@ internal fun SettingsGamepadTouchSection(
                                 .gamepadActionButton(cornerRadius = 10.dp, onClick = recenterGyroAction)
                                 .testTag("settings_gyro_recenter_btn"),
                             shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, XboxNeonGreen),
+                            border = BorderStroke(1.dp, RavnoColors.Accent),
                             colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color(0xFF16352A)
+                                containerColor = RavnoColors.Selected
                             )
                         ) {
                             Text(
                                 text = config.tr("Đặt lại tâm con quay hồi chuyển (0°)", "Recenter Gyroscope Neutral Pose (0°)"),
-                                color = XboxNeonGreen,
-                                fontSize = 11.5.sp,
+                                color = RavnoColors.Accent,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
@@ -484,8 +470,8 @@ internal fun SettingsGamepadTouchSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(XboxSurface)
-                                .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                                .background(RavnoColors.Surface2)
+                                .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -494,8 +480,9 @@ internal fun SettingsGamepadTouchSection(
                                     "Chỉ dùng cảm biến gốc nếu tựa game hỗ trợ; không giả lập cần tay cầm.",
                                     "Only uses native sensors when the game supports it; no stick emulation."
                                 ),
-                                color = TextSecondary,
-                                fontSize = 11.sp
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
                     }
@@ -517,7 +504,7 @@ internal fun SettingsGamepadTouchSection(
                 subtitle = if (isEn) "Automatically hide on-screen buttons when a Bluetooth/USB controller is connected" else "Tự động ẩn nút cảm ứng trên màn hình khi phát hiện tay cầm Bluetooth/USB",
                 checked = config.autoHideVirtualOnPhysicalController,
                 onCheckedChange = { SettingsRepository.updateAutoHideVirtualOnPhysicalController(it) },
-                activeColor = DirectCyan,
+                activeColor = RavnoColors.Accent,
                 switchTestTag = "settings_switch_auto_hide_virtual_pad"
             )
 
@@ -540,15 +527,15 @@ internal fun SettingsGamepadTouchSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(XboxSurface)
-                    .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                    .background(RavnoColors.Surface2)
+                    .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = stringResource(R.string.gamepad_layout_mode_title),
-                    color = TextPrimary,
-                    fontSize = 12.sp,
+                    color = RavnoColors.Text,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Row(
@@ -561,49 +548,29 @@ internal fun SettingsGamepadTouchSection(
                         Triple(GamepadLayoutMode.PER_GAME, modePerGameLabel, modeAppliedPerGame)
                     )
                     modeItems.forEach { (mode, label, toastMsg) ->
-                        val isSelected = config.gamepadLayoutMode == mode
-                        val accentColor = if (mode == GamepadLayoutMode.AUTO_BY_GAME) DirectCyan else XboxNeonGreen
-                        val selectAction = {
-                            SettingsRepository.updateGamepadLayoutMode(mode)
-                            com.example.ui.components.NoticeCenter.success(toastMsg)
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(
-                                    width = if (isSelected) 1.4.dp else 1.dp,
-                                    color = if (isSelected) accentColor else XboxCardBorder,
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                                .gamepadClickable(cornerRadius = 10.dp) { selectAction() }
-                                .semantics { contentDescription = label }
-                                .testTag("settings_gamepad_layout_mode_${mode.name.lowercase()}"),
-                            color = if (isSelected) Color(0xFF16352A) else XboxSurfaceVariant
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    color = if (isSelected) accentColor else TextPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+                        RavnoSelectableSegment(
+                            label = label,
+                            selected = config.gamepadLayoutMode == mode,
+                            onClick = {
+                                SettingsRepository.updateGamepadLayoutMode(mode)
+                                com.example.ui.components.NoticeCenter.success(toastMsg)
+                            },
+                            cornerRadius = 10.dp,
+                            minHeight = 42.dp,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                            contentDescriptionOverride = label,
+                            testTagName = "settings_gamepad_layout_mode_${mode.name.lowercase()}",
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
                 Text(
                     text = activeModeDesc,
-                    color = TextSecondary,
-                    fontSize = 10.5.sp
+                    color = RavnoColors.Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
             }
 
@@ -624,9 +591,9 @@ internal fun SettingsGamepadTouchSection(
                     }
                     .testTag("settings_reset_per_game_layouts_btn"),
                 shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, XboxCardBorder),
+                border = BorderStroke(1.dp, RavnoColors.Line),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                    containerColor = XboxSurface
+                    containerColor = RavnoColors.Surface2
                 )
             ) {
                 Text(
@@ -635,8 +602,8 @@ internal fun SettingsGamepadTouchSection(
                     } else {
                         config.tr("Đặt lại bố cục tay cầm", "Reset Gamepad Layouts")
                     },
-                    color = XboxNeonGreen,
-                    fontSize = 11.sp,
+                    color = RavnoColors.Accent,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
@@ -646,8 +613,8 @@ internal fun SettingsGamepadTouchSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(XboxSurface)
-                    .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                    .background(RavnoColors.Surface2)
+                    .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -668,8 +635,8 @@ internal fun SettingsGamepadTouchSection(
                     ) {
                         Text(
                             text = stringResource(R.string.gamepad_button_size_title),
-                            color = TextPrimary,
-                            fontSize = 11.5.sp,
+                            color = RavnoColors.Text,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Row(
@@ -677,40 +644,18 @@ internal fun SettingsGamepadTouchSection(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             tierItems.forEach { (tier, label) ->
-                                val isSelected = config.gamepadGenreSizeTier == tier
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(
-                                            width = if (isSelected) 1.4.dp else 1.dp,
-                                            color = if (isSelected) DirectCyan else XboxCardBorder,
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .gamepadClickable(cornerRadius = 10.dp) {
-                                            SettingsRepository.updateGamepadGenreSizeTier(tier)
-                                        }
-                                        .semantics { contentDescription = label }
-                                        .testTag("settings_gamepad_genre_size_${tier.name.lowercase()}"),
-                                    color = if (isSelected) Color(0xFF16352A) else XboxSurfaceVariant
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 6.dp, vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (isSelected) DirectCyan else TextPrimary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
+                                RavnoSelectableSegment(
+                                    label = label,
+                                    selected = config.gamepadGenreSizeTier == tier,
+                                    onClick = { SettingsRepository.updateGamepadGenreSizeTier(tier) },
+                                    cornerRadius = 10.dp,
+                                    minHeight = 40.dp,
+                                    fontSize = 12.sp,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                                    contentDescriptionOverride = label,
+                                    testTagName = "settings_gamepad_genre_size_${tier.name.lowercase()}",
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
@@ -721,7 +666,7 @@ internal fun SettingsGamepadTouchSection(
                         value = config.gamepadScale,
                         onValueChange = { SettingsRepository.updateGamepadScale(it) },
                         valueRange = 0.75f..1.35f,
-                        accentColor = XboxNeonGreen
+                        accentColor = RavnoColors.Accent
                     )
                 }
                 LabeledSlider(
@@ -730,7 +675,7 @@ internal fun SettingsGamepadTouchSection(
                     value = config.gamepadOpacity,
                     onValueChange = { SettingsRepository.updateGamepadOpacity(it) },
                     valueRange = 0.25f..0.95f,
-                    accentColor = DirectCyan
+                    accentColor = RavnoColors.Info
                 )
                 LabeledSlider(
                     label = if (isEn) "Stick Sensitivity" else "Độ nhạy cần điều khiển",
@@ -738,14 +683,14 @@ internal fun SettingsGamepadTouchSection(
                     value = config.gamepadSensitivity,
                     onValueChange = { SettingsRepository.updateGamepadSensitivity(it) },
                     valueRange = 0.60f..1.60f,
-                    accentColor = XboxNeonGreen
+                    accentColor = RavnoColors.Accent
                 )
             }
 
             Text(
                 text = config.tr("Độ rung khi bấm nút cảm ứng", "Touch Button Vibration"),
-                color = TextPrimary,
-                fontSize = 12.sp,
+                color = RavnoColors.Text,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Row(
@@ -753,39 +698,24 @@ internal fun SettingsGamepadTouchSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 GamepadHapticLevel.entries.forEach { level ->
-                    val selected = config.gamepadHapticLevel == level
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .gamepadClickable(cornerRadius = 8.dp) {
-                                SettingsRepository.updateGamepadHapticLevel(level)
-                            }
-                            .semantics {
-                                contentDescription = if (isEn) "Touch vibration ${level.localizedTitle(true)}" else "Rung khi bấm ${level.localizedTitle(false)}"
-                            },
-                        color = if (selected) Color(0xFF16352A) else XboxSurface,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (selected) XboxNeonGreen else XboxCardBorder
-                        )
-                    ) {
-                        Text(
-                            text = level.localizedTitle(isEn),
-                            color = if (selected) XboxNeonGreen else TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(vertical = 7.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    RavnoSelectableSegment(
+                        label = level.localizedTitle(isEn),
+                        selected = config.gamepadHapticLevel == level,
+                        onClick = { SettingsRepository.updateGamepadHapticLevel(level) },
+                        cornerRadius = 8.dp,
+                        minHeight = 38.dp,
+                        fontSize = 12.sp,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                        contentDescriptionOverride = if (isEn) "Touch vibration ${level.localizedTitle(true)}" else "Rung khi bấm ${level.localizedTitle(false)}",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
             Text(
                 text = if (isEn) "In-Game Rumble to Phone (Virtual Pad Only)" else "Rung phản hồi từ Game sang Điện thoại (Khi dùng tay cầm ảo)",
-                color = TextPrimary,
-                fontSize = 12.sp,
+                color = RavnoColors.Text,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
@@ -794,41 +724,27 @@ internal fun SettingsGamepadTouchSection(
                 } else {
                     "Chuyển lệnh rung của game sang bộ rung điện thoại khi chơi bằng tay cầm ảo (có giới hạn nhịp chống nóng máy). Tay cầm thật giữ nguyên rung gốc."
                 },
-                color = TextSecondary,
-                fontSize = 10.sp
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 GamepadHapticLevel.entries.forEach { level ->
-                    val selected = config.gameRumbleLevel == level
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .gamepadClickable(cornerRadius = 8.dp) {
-                                SettingsRepository.updateGameRumbleLevel(level)
-                            }
-                            .semantics {
-                                contentDescription = if (isEn) "Game rumble ${level.localizedTitle(true)}" else "Rung của game ${level.localizedTitle(false)}"
-                            }
-                            .testTag("settings_game_rumble_${level.name.lowercase()}_btn"),
-                        color = if (selected) Color(0xFF10313A) else XboxSurface,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (selected) DirectCyan else XboxCardBorder
-                        )
-                    ) {
-                        Text(
-                            text = level.localizedTitle(isEn),
-                            color = if (selected) DirectCyan else TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(vertical = 7.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    RavnoSelectableSegment(
+                        label = level.localizedTitle(isEn),
+                        selected = config.gameRumbleLevel == level,
+                        onClick = { SettingsRepository.updateGameRumbleLevel(level) },
+                        cornerRadius = 8.dp,
+                        minHeight = 38.dp,
+                        fontSize = 12.sp,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                        contentDescriptionOverride = if (isEn) "Game rumble ${level.localizedTitle(true)}" else "Rung của game ${level.localizedTitle(false)}",
+                        testTagName = "settings_game_rumble_${level.name.lowercase()}_btn",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -850,15 +766,15 @@ internal fun SettingsGamepadTouchSection(
                         }
                         .testTag("settings_reset_gamepad_positions_btn"),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, XboxCardBorder),
+                    border = BorderStroke(1.dp, RavnoColors.Line),
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                        containerColor = XboxSurface
+                        containerColor = RavnoColors.Surface2
                     )
                 ) {
                     Text(
                         text = if (isEn) "Reset Default Layout" else "Đặt lại bố cục mặc định",
-                        color = DirectCyan,
-                        fontSize = 11.5.sp,
+                        color = RavnoColors.Info,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -895,8 +811,8 @@ internal fun SettingsAdvancedGamepadControlsCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(XboxSurface)
-                .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                .background(RavnoColors.Surface2)
+                .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -907,14 +823,15 @@ internal fun SettingsAdvancedGamepadControlsCard(
             ) {
                 Text(
                     text = config.tr("Vùng chết trong / ngoài (Cần ảo)", "Virtual Stick Inner / Outer Deadzones"),
-                    color = DirectCyan,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    color = RavnoColors.Info,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 Text(
                     text = config.tr("Đặt lại", "Reset"),
-                    color = XboxNeonGreen,
-                    fontSize = 10.5.sp,
+                    color = RavnoColors.Accent,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -934,7 +851,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.leftStickInnerDeadzone,
                 onValueChange = { SettingsRepository.updateLeftStickInnerDeadzone(it) },
                 valueRange = 0.00f..0.30f,
-                accentColor = DirectCyan
+                accentColor = RavnoColors.Info
             )
             LabeledSlider(
                 label = if (isEn) "Left Stick Outer Threshold" else "Cần trái - Ngưỡng ngoài",
@@ -942,7 +859,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.leftStickOuterDeadzone,
                 onValueChange = { SettingsRepository.updateLeftStickOuterDeadzone(it) },
                 valueRange = 0.70f..1.00f,
-                accentColor = XboxNeonGreen
+                accentColor = RavnoColors.Accent
             )
             LabeledSlider(
                 label = if (isEn) "Right Stick Inner Deadzone" else "Cần phải - Vùng chết trong",
@@ -950,7 +867,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.rightStickInnerDeadzone,
                 onValueChange = { SettingsRepository.updateRightStickInnerDeadzone(it) },
                 valueRange = 0.00f..0.30f,
-                accentColor = DirectCyan
+                accentColor = RavnoColors.Info
             )
             LabeledSlider(
                 label = if (isEn) "Right Stick Outer Threshold" else "Cần phải - Ngưỡng ngoài",
@@ -958,7 +875,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.rightStickOuterDeadzone,
                 onValueChange = { SettingsRepository.updateRightStickOuterDeadzone(it) },
                 valueRange = 0.70f..1.00f,
-                accentColor = XboxNeonGreen
+                accentColor = RavnoColors.Accent
             )
         }
 
@@ -967,8 +884,8 @@ internal fun SettingsAdvancedGamepadControlsCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(XboxSurface)
-                .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp))
+                .background(RavnoColors.Surface2)
+                .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp))
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -977,11 +894,11 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = if (isEn) "Physical Stick Inner / Outer Deadzones" else "Vùng chết trong / ngoài (Tay cầm thật)",
-                        color = DirectCyan,
-                        fontSize = 11.5.sp,
+                        color = RavnoColors.Info,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -990,14 +907,15 @@ internal fun SettingsAdvancedGamepadControlsCard(
                         } else {
                             "Mặc định: Trong 0% / Ngoài 100% (giữ nguyên tín hiệu gốc, chỉ lọc khi bạn tự chỉnh)"
                         },
-                        color = TextSecondary,
-                        fontSize = 9.5.sp
+                        color = RavnoColors.Muted,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
                     )
                 }
                 Text(
                     text = if (isEn) "Reset" else "Đặt lại",
-                    color = XboxNeonGreen,
-                    fontSize = 10.5.sp,
+                    color = RavnoColors.Accent,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -1017,7 +935,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.physLeftStickInnerDeadzone,
                 onValueChange = { SettingsRepository.updatePhysLeftStickInnerDeadzone(it) },
                 valueRange = 0.00f..0.30f,
-                accentColor = DirectCyan
+                accentColor = RavnoColors.Info
             )
             LabeledSlider(
                 label = if (isEn) "Physical Left Stick - Outer" else "Cần trái thật - Ngưỡng ngoài",
@@ -1025,7 +943,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.physLeftStickOuterDeadzone,
                 onValueChange = { SettingsRepository.updatePhysLeftStickOuterDeadzone(it) },
                 valueRange = 0.70f..1.00f,
-                accentColor = XboxNeonGreen
+                accentColor = RavnoColors.Accent
             )
             LabeledSlider(
                 label = if (isEn) "Physical Right Stick - Inner" else "Cần phải thật - Vùng chết trong",
@@ -1033,7 +951,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.physRightStickInnerDeadzone,
                 onValueChange = { SettingsRepository.updatePhysRightStickInnerDeadzone(it) },
                 valueRange = 0.00f..0.30f,
-                accentColor = DirectCyan
+                accentColor = RavnoColors.Info
             )
             LabeledSlider(
                 label = if (isEn) "Physical Right Stick - Outer" else "Cần phải thật - Ngưỡng ngoài",
@@ -1041,54 +959,50 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 value = config.physRightStickOuterDeadzone,
                 onValueChange = { SettingsRepository.updatePhysRightStickOuterDeadzone(it) },
                 valueRange = 0.70f..1.00f,
-                accentColor = XboxNeonGreen
+                accentColor = RavnoColors.Accent
             )
         }
 
         // 3. Bố cục nút bấm (Tiêu chuẩn Xbox / Đảo nút A↔B, X↔Y)
         Text(
             text = config.tr("Bố cục nút bấm", "Button Layout"),
-            color = TextPrimary,
-            fontSize = 12.sp,
+            color = RavnoColors.Text,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             GamepadLayoutPreset.entries.forEach { preset ->
                 val isSelected = config.gamepadLayoutPreset == preset
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(
-                            1.dp,
-                            if (isSelected) XboxNeonGreen else XboxCardBorder,
-                            RoundedCornerShape(10.dp)
-                        )
-                        .gamepadClickable(cornerRadius = 10.dp) {
-                            SettingsRepository.updateGamepadLayoutPreset(preset)
-                        },
-                    color = if (isSelected) Color(0xFF16352A) else XboxSurface
+                RavnoSelectableOptionCard(
+                    selected = isSelected,
+                    onClick = { SettingsRepository.updateGamepadLayoutPreset(preset) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = preset.localizedTitle(isEn),
-                                color = if (isSelected) XboxNeonGreen else TextPrimary,
+                                color = RavnoSelectableDefaults.contentColor(isSelected, RavnoColors.Text),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
+                                fontSize = 13.sp
                             )
                             Text(
                                 text = preset.localizedDesc(isEn),
-                                color = TextSecondary,
-                                fontSize = 10.sp
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
                         if (isSelected) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = XboxNeonGreen, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Check, contentDescription = null, tint = RavnoColors.Accent, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1104,11 +1018,11 @@ internal fun SettingsAdvancedGamepadControlsCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
                     text = if (isEn) "Physical Controller Button Remapping" else "Đổi nút cho tay cầm thật (Remap)",
-                    color = TextPrimary,
-                    fontSize = 12.sp,
+                    color = RavnoColors.Text,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -1117,8 +1031,9 @@ internal fun SettingsAdvancedGamepadControlsCard(
                     } else {
                         "Chỉ áp dụng cho đầu vào từ tay cầm thật (Bluetooth/USB), không ảnh hưởng tay cầm ảo."
                     },
-                    color = TextSecondary,
-                    fontSize = 10.sp
+                    color = RavnoColors.Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
             }
             val resetPhysicalRemapAction: () -> Unit = {
@@ -1136,15 +1051,15 @@ internal fun SettingsAdvancedGamepadControlsCard(
                     }
                     .testTag("settings_reset_physical_remap_btn"),
                 shape = RoundedCornerShape(8.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, XboxCardBorder),
+                border = BorderStroke(1.dp, RavnoColors.Line),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                    containerColor = XboxSurface
+                    containerColor = RavnoColors.Surface2
                 )
             ) {
                 Text(
                     text = if (isEn) "Reset" else "Đặt lại",
-                    color = XboxNeonGreen,
-                    fontSize = 10.5.sp,
+                    color = RavnoColors.Accent,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -1159,41 +1074,33 @@ internal fun SettingsAdvancedGamepadControlsCard(
                     val mappedTarget = activeButtonMap[btnIdx] ?: btnIdx
                     val targetLabel = SettingsRepository.getGamepadButtonShortLabel(mappedTarget)
                     val isRemapped = mappedTarget != btnIdx
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .gamepadClickable(cornerRadius = 8.dp) {
-                                activeRemapSourceBtn = btnIdx
-                            }
-                            .semantics {
-                                contentDescription = if (isEn) {
-                                    "Remap physical button $shortName, currently mapped to $targetLabel"
-                                } else {
-                                    "Đổi nút $shortName trên tay cầm thật, đang gán thành $targetLabel"
-                                }
-                            }
-                            .testTag("settings_remap_btn_$btnIdx"),
-                        color = if (isRemapped) Color(0xFF16352A) else XboxSurface,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (isRemapped) XboxNeonGreen else XboxCardBorder
-                        )
+                    RavnoSelectableOptionCard(
+                        selected = isRemapped,
+                        onClick = { activeRemapSourceBtn = btnIdx },
+                        cornerRadius = 8.dp,
+                        contentPadding = PaddingValues(vertical = 7.dp, horizontal = 4.dp),
+                        contentDescriptionOverride = if (isEn) {
+                            "Remap physical button $shortName, currently mapped to $targetLabel"
+                        } else {
+                            "Đổi nút $shortName trên tay cầm thật, đang gán thành $targetLabel"
+                        },
+                        testTagName = "settings_remap_btn_$btnIdx",
+                        modifier = Modifier.weight(1f)
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = shortName,
-                                color = TextSecondary,
-                                fontSize = 9.5.sp,
+                                color = RavnoColors.Muted,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = if (isRemapped) "→ $targetLabel" else targetLabel,
-                                color = if (isRemapped) XboxNeonGreen else TextPrimary,
-                                fontSize = 10.5.sp,
+                                color = RavnoSelectableDefaults.contentColor(isRemapped, RavnoColors.Text),
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1217,7 +1124,7 @@ internal fun SettingsAdvancedGamepadControlsCard(
             },
             checked = config.controllerShortcutsEnabled,
             onCheckedChange = { SettingsRepository.updateControllerShortcutsEnabled(it) },
-            activeColor = XboxNeonGreen,
+            activeColor = RavnoColors.Accent,
             switchTestTag = "settings_switch_controller_shortcuts"
         )
 
@@ -1243,8 +1150,8 @@ internal fun SettingsAdvancedGamepadControlsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(XboxSurface)
-                    .border(1.dp, XboxCardBorder, RoundedCornerShape(10.dp))
+                    .background(RavnoColors.Surface2)
+                    .border(1.dp, RavnoColors.Line, RoundedCornerShape(10.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1257,8 +1164,9 @@ internal fun SettingsAdvancedGamepadControlsCard(
                     ) {
                         Text(
                             text = actionTitle,
-                            color = TextPrimary,
-                            fontSize = 11.sp,
+                            color = RavnoColors.Text,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
@@ -1276,15 +1184,15 @@ internal fun SettingsAdvancedGamepadControlsCard(
                                     }
                                 }
                                 .testTag("settings_shortcut_btn_$actionKey"),
-                            color = Color(0xFF10313A),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, DirectCyan)
+                            color = RavnoColors.InfoSurface,
+                            border = BorderStroke(1.dp, RavnoColors.InfoBorder)
                         ) {
                             Text(
                                 text = "View + $btnShort",
-                                color = DirectCyan,
-                                fontSize = 10.5.sp,
+                                color = RavnoColors.Info,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -1302,15 +1210,15 @@ internal fun SettingsAdvancedGamepadControlsCard(
                         }
                         .testTag("settings_reset_controller_shortcuts_btn"),
                     shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, XboxCardBorder),
+                    border = BorderStroke(1.dp, RavnoColors.Line),
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                        containerColor = XboxSurfaceVariant
+                        containerColor = RavnoColors.Surface
                     )
                 ) {
                     Text(
                         text = if (isEn) "Reset Default Shortcuts" else "Đặt lại phím tắt mặc định",
-                        color = XboxNeonGreen,
-                        fontSize = 11.sp,
+                        color = RavnoColors.Accent,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }

@@ -41,15 +41,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.focusProperties
 import com.example.data.SettingsRepository
 import com.example.ui.components.gamepadClickable
-import com.example.ui.theme.DirectCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.XboxCardBorder
-import com.example.ui.theme.XboxNeonGreen
-import com.example.ui.theme.XboxSurface
-import com.example.ui.theme.XboxSurfaceVariant
 
 @Composable
 internal fun CollapsibleSettingsGroup(
@@ -72,7 +66,7 @@ internal fun CollapsibleSettingsGroup(
                 .clip(RoundedCornerShape(12.dp))
                 .border(
                     1.dp,
-                    if (expanded) XboxNeonGreen else XboxCardBorder,
+                    if (expanded) RavnoColors.Accent else RavnoColors.Line,
                     RoundedCornerShape(12.dp)
                 )
                 .gamepadClickable(cornerRadius = 12.dp) { onToggle() }
@@ -84,7 +78,7 @@ internal fun CollapsibleSettingsGroup(
                     }
                 }
                 .testTag(testTag),
-            color = XboxSurface
+            color = RavnoColors.Surface
         ) {
             Row(
                 modifier = Modifier
@@ -101,12 +95,12 @@ internal fun CollapsibleSettingsGroup(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (expanded) XboxNeonGreen else TextSecondary,
+                        tint = if (expanded) RavnoColors.Accent else RavnoColors.Muted,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = displayTitle,
-                        color = TextPrimary,
+                        color = RavnoColors.Text,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
@@ -122,8 +116,9 @@ internal fun CollapsibleSettingsGroup(
                     if (displaySubtitle.isNotBlank()) {
                         Text(
                             text = displaySubtitle,
-                            color = TextSecondary,
-                            fontSize = 12.sp,
+                            color = RavnoColors.Muted,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -136,7 +131,7 @@ internal fun CollapsibleSettingsGroup(
                         } else {
                             if (isEnGroup) "Expand section" else "Mở rộng nhóm"
                         },
-                        tint = if (expanded) XboxNeonGreen else TextSecondary,
+                        tint = if (expanded) RavnoColors.Accent else RavnoColors.Muted,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -157,7 +152,7 @@ internal fun SettingToggleRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    activeColor: Color = XboxNeonGreen,
+    activeColor: Color = RavnoColors.Accent,
     switchTestTag: String? = null
 ) {
     val config = SettingsRepository.config.value
@@ -170,23 +165,27 @@ internal fun SettingToggleRow(
             .gamepadClickable(cornerRadius = 10.dp) {
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = displayTitle,
-                color = TextPrimary,
-                fontSize = 13.5.sp,
+                color = RavnoColors.Text,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
             if (displaySubtitle.isNotBlank()) {
                 Text(
                     text = displaySubtitle,
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 2,
+                    color = RavnoColors.Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -195,10 +194,11 @@ internal fun SettingToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF03140B),
+                checkedThumbColor = RavnoColors.OnAccent,
                 checkedTrackColor = activeColor,
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = XboxSurfaceVariant
+                uncheckedThumbColor = RavnoColors.Muted,
+                uncheckedTrackColor = RavnoColors.Surface2,
+                uncheckedBorderColor = RavnoColors.Line
             ),
             modifier = Modifier
                 .focusProperties { canFocus = false }
@@ -246,20 +246,31 @@ internal fun LabeledSlider(
             .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text = displayLabel, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = displayLabel,
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
             Text(
                 text = valueText,
                 color = accentColor,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+                fontSize = 13.sp
             )
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
-            colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+            colors = SliderDefaults.colors(
+                thumbColor = accentColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = RavnoColors.Line
+            ),
             modifier = Modifier.focusProperties { canFocus = false }
         )
     }
@@ -276,8 +287,8 @@ internal fun SettingsCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, XboxCardBorder, RoundedCornerShape(12.dp)),
-        colors = CardDefaults.cardColors(containerColor = XboxSurface),
+            .border(1.dp, RavnoColors.Line, RoundedCornerShape(12.dp)),
+        colors = CardDefaults.cardColors(containerColor = RavnoColors.Surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -287,9 +298,10 @@ internal fun SettingsCard(
             if (displayTitle.isNotBlank()) {
                 Text(
                     text = displayTitle,
-                    color = TextSecondary,
+                    color = RavnoColors.Muted,
                     fontFamily = SpaceGroteskFontFamily,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
             }

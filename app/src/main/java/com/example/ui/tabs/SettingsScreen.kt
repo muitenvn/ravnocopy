@@ -56,13 +56,12 @@ import com.example.ui.components.PopupButtonVariant
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
 import com.example.ui.theme.DirectCyan
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.XboxGreen
 import com.example.ui.theme.XboxNeonGreen
 import com.example.ui.theme.XboxSurface
-import com.example.ui.theme.XboxSurfaceVariant
 import com.example.vpn.VpnConnectionState
 
 @Composable
@@ -127,8 +126,8 @@ fun SettingsScreen(
         item {
             Text(
                 text = config.tr("HÌNH ẢNH", "DISPLAY & VIDEO"),
-                color = TextSecondary,
-                fontSize = 11.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
                 modifier = Modifier.padding(top = 4.dp, start = 2.dp)
@@ -158,8 +157,8 @@ fun SettingsScreen(
         item {
             Text(
                 text = config.tr("ĐIỀU KHIỂN", "CONTROLS"),
-                color = TextSecondary,
-                fontSize = 11.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
                 modifier = Modifier.padding(top = 6.dp, start = 2.dp)
@@ -180,8 +179,8 @@ fun SettingsScreen(
         item {
             Text(
                 text = config.tr("MẠNG VÀ ỨNG DỤNG", "NETWORK & APP"),
-                color = TextSecondary,
-                fontSize = 11.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
                 modifier = Modifier.padding(top = 6.dp, start = 2.dp)
@@ -224,8 +223,8 @@ fun SettingsScreen(
         item {
             Text(
                 text = config.tr("THÔNG TIN", "INFORMATION"),
-                color = TextSecondary,
-                fontSize = 11.5.sp,
+                color = RavnoColors.Muted,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,
                 modifier = Modifier.padding(top = 6.dp, start = 2.dp)
@@ -238,9 +237,11 @@ fun SettingsScreen(
             val currentVersionName = remember { com.example.data.UpdateChecker.getCurrentVersionName(context) }
 
             androidx.compose.material3.Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, RavnoColors.Line, RoundedCornerShape(16.dp)),
                 shape = RoundedCornerShape(16.dp),
-                color = XboxSurface
+                color = RavnoColors.Surface
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     // Mục 1: Nhật ký hệ thống
@@ -268,26 +269,27 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = config.tr("Nhật ký hệ thống", "System Activity Log"),
-                                color = TextPrimary,
+                                color = RavnoColors.Text,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Text(
                                 text = config.tr("Theo dõi ứng dụng và trạm đo", "Track app events and server probes"),
-                                color = TextSecondary,
-                                fontSize = 12.sp
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
                         Text(
                             text = "›",
-                            color = TextSecondary,
+                            color = RavnoColors.Muted,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    androidx.compose.material3.HorizontalDivider(color = com.example.ui.theme.XboxCardBorder, thickness = 1.dp)
+                    androidx.compose.material3.HorizontalDivider(color = RavnoColors.Line, thickness = 1.dp)
 
                     // Mục 2: Kiểm tra bản cập nhật
                     com.example.ui.components.UnifiedUpdateStatusRow(
@@ -306,7 +308,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                     )
 
-                    androidx.compose.material3.HorizontalDivider(color = com.example.ui.theme.XboxCardBorder, thickness = 1.dp)
+                    androidx.compose.material3.HorizontalDivider(color = RavnoColors.Line, thickness = 1.dp)
 
                     // Mục 3: Mã QR và chia sẻ
                     Row(
@@ -330,26 +332,27 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = config.tr("Mã QR và chia sẻ", "QR Code & Share"),
-                                color = TextPrimary,
+                                color = RavnoColors.Text,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Text(
                                 text = config.tr("Quét mã hoặc gửi liên kết tải cho bạn bè", "Scan QR code or send download link to friends"),
-                                color = TextSecondary,
-                                fontSize = 12.sp
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
                         Text(
                             text = "›",
-                            color = TextSecondary,
+                            color = RavnoColors.Muted,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    androidx.compose.material3.HorizontalDivider(color = com.example.ui.theme.XboxCardBorder, thickness = 1.dp)
+                    androidx.compose.material3.HorizontalDivider(color = RavnoColors.Line, thickness = 1.dp)
 
                     // Mục 4: Điều khoản và quyền riêng tư
                     Row(
@@ -373,26 +376,27 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = config.tr("Điều khoản và quyền riêng tư", "Terms & Privacy Policy"),
-                                color = TextPrimary,
+                                color = RavnoColors.Text,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Text(
                                 text = config.tr("Đọc đầy đủ 15 mục trong ứng dụng hoặc trên web", "Read all 15 sections in-app or on the web"),
-                                color = TextSecondary,
-                                fontSize = 12.sp
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
                         Text(
                             text = "›",
-                            color = TextSecondary,
+                            color = RavnoColors.Muted,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    androidx.compose.material3.HorizontalDivider(color = com.example.ui.theme.XboxCardBorder, thickness = 1.dp)
+                    androidx.compose.material3.HorizontalDivider(color = RavnoColors.Line, thickness = 1.dp)
 
                     // Mục 5: Xóa phiên và đăng nhập lại Xbox
                     Row(
@@ -416,20 +420,21 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = config.tr("Xóa phiên và đăng nhập lại Xbox", "Sign Out & Clear Xbox Session"),
-                                color = com.example.ui.theme.JapanRed,
+                                color = RavnoColors.Danger,
                                 fontFamily = SpaceGroteskFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Text(
                                 text = config.tr("Làm mới toàn bộ dữ liệu đăng nhập WebView", "Clear all saved WebView cookies and login data"),
-                                color = TextSecondary,
-                                fontSize = 12.sp
+                                color = RavnoColors.Muted,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
                             )
                         }
                         Text(
                             text = "›",
-                            color = TextSecondary,
+                            color = RavnoColors.Muted,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -461,7 +466,7 @@ fun SettingsScreen(
                     },
                     checked = config.autoCheckUpdatesOnLaunch,
                     onCheckedChange = { SettingsRepository.updateAutoCheckUpdatesOnLaunch(it) },
-                    activeColor = XboxNeonGreen,
+                    activeColor = RavnoColors.Accent,
                     switchTestTag = "auto_check_updates_switch"
                 )
 
@@ -482,14 +487,14 @@ fun SettingsScreen(
                         .testTag("settings_reopen_terms_consent_btn"),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = XboxSurfaceVariant,
-                        contentColor = TextPrimary
+                        containerColor = RavnoColors.Surface2,
+                        contentColor = RavnoColors.Text
                     )
                 ) {
                     Text(
                         text = config.tr("Mở lại hộp thoại Đồng ý Điều khoản", "Re-open Terms Consent Dialog"),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp
+                        fontSize = 13.sp
                     )
                 }
             }
