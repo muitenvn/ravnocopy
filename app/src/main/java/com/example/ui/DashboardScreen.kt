@@ -5,15 +5,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -75,6 +80,7 @@ import com.example.ui.tabs.ServersScreen
 import com.example.ui.tabs.SettingsScreen
 import com.example.ui.theme.DirectCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -174,6 +180,127 @@ fun DashboardScreen(
     val isAnyDialogOpen = showGuideDialog || showTranslatorDialog || showWebPortalDialog ||
         showOverflowMenu || showLanguageMenu || showSwitchToTvConfirm
 
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val useSideNavigationRail = maxWidth >= 600.dp || (maxWidth > maxHeight && maxWidth >= 480.dp)
+    val currentTabTitle = when (currentTab) {
+        DashboardTab.HOME -> config.tr("Trang chủ", "Home")
+        DashboardTab.LIBRARY -> config.tr("Thư viện", "Library")
+        DashboardTab.SERVERS -> config.tr("Máy chủ", "Servers")
+        DashboardTab.SETTINGS -> config.tr("Cài đặt", "Settings")
+    }
+
+    val renderTabBody: @Composable (Modifier) -> Unit = { contentModifier ->
+        com.example.ui.components.CyberBackdrop(modifier = contentModifier) {
+            val activePerfScenario = when (currentTab) {
+                DashboardTab.HOME -> com.example.data.PerfScenario.HOME
+                DashboardTab.LIBRARY -> com.example.data.PerfScenario.LIBRARY
+                DashboardTab.SERVERS -> com.example.data.PerfScenario.SERVERS
+                DashboardTab.SETTINGS -> com.example.data.PerfScenario.SETTINGS
+            }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                com.example.data.PerformanceMonitor.setScenario(activePerfScenario)
+            }
+            androidx.compose.runtime.SideEffect {
+                com.example.data.PerformanceMonitor.recordRecomposition(activePerfScenario)
+            }
+
+            val onSelectServerStable = remember(context) {
+                { srv: com.example.vpn.ServerLocation -> VpnManager.selectServer(srv, context) }
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                visitedTabs.forEach { tab ->
+                    androidx.compose.runtime.key(tab) {
+                        val isSelectedTab = (currentTab == tab)
+                        if (isSelectedTab) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                TrackFirstTabComposition(tab) {
+                                    when (tab) {
+                                        DashboardTab.HOME -> {
+                                            HomeScreen(
+                                                vpnState = vpnState,
+                                                gamepadStatus = gamepadStatus,
+                                                featuredGames = allGames,
+                                                onConnectVpn = { handleConnect() },
+                                                onDisconnectVpn = { VpnManager.disconnect(context) },
+                                                onSwitchEngine = { VpnManager.setEngine(it, context) },
+                                                onLaunchGame = {
+                                                    onLaunchUrl(
+                                                        SettingsRepository.formatXboxUrlWithLocale(
+                                                            it,
+                                                            config.getEffectiveLocale(),
+                                                            config.xboxWebUiMode
+                                                        )
+                                                    )
+                                                },
+                                                onOpenXboxCloud = { onLaunchUrl(config.targetRegionUrl) },
+                                                onNavigateToLibrary = { switchTab(DashboardTab.LIBRARY, "from Home") },
+                                                onNavigateToServers = { switchTab(DashboardTab.SERVERS, "from Home") },
+                                                onNavigateToSettings = { switchTab(DashboardTab.SETTINGS, "from Home") },
+                                                onOpenGuide = { section ->
+                                                    guideInitialSection = section
+                                                    com.example.data.AppLogger.info("UI", "Open Guide (${section.name})")
+                                                    showGuideDialog = true
+                                                },
+                                                onOpenTranslator = {
+                                                    com.example.data.AppLogger.info("UI", "Open Translator (Home)")
+                                                    showTranslatorDialog = true
+                                                }
+                                            )
+                                        }
+                                        DashboardTab.LIBRARY -> {
+                                            GameLibraryScreen(
+                                                games = allGames,
+                                                onLaunchGame = {
+                                                    onLaunchUrl(
+                                                        SettingsRepository.formatXboxUrlWithLocale(
+                                                            it,
+                                                            config.getEffectiveLocale(),
+                                                            config.xboxWebUiMode
+                                                        )
+                                                    )
+                                                },
+                                                focusSearchTrigger = librarySearchFocusTick
+                                            )
+                                        }
+                                        DashboardTab.SERVERS -> {
+                                            ServersScreen(
+                                                currentServer = vpnState.currentServer,
+                                                onSelectServer = onSelectServerStable,
+                                                isTabActive = isSelectedTab
+                                            )
+                                        }
+                                        DashboardTab.SETTINGS -> {
+                                            SettingsScreen(
+                                                config = config,
+                                                vpnState = vpnState,
+                                                onOpenGuide = { section ->
+                                                    guideInitialSection = section
+                                                    com.example.data.AppLogger.info("UI", "Open Guide (${section.name})")
+                                                    showGuideDialog = true
+                                                },
+                                                onClearCookies = {
+                                                    com.example.data.AppLogger.info(
+                                                        "RESET",
+                                                        "Clear WebView cookies & storage (src=Settings mode=${config.xboxWebUiMode.name})"
+                                                    )
+                                                    android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                                                    android.webkit.WebStorage.getInstance().deleteAllData()
+                                                    com.example.ui.components.NoticeCenter.success(
+                                                        context.getString(R.string.notice_cleared_xbox_login)
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     GamepadSurfaceController(
         enabled = !isAnyDialogOpen,
         defaultFocusRequester = activeTabFocusRequester,
@@ -228,8 +355,48 @@ fun DashboardScreen(
                 DashboardTab.SETTINGS -> {}
             }
         },
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
     ) {
+        if (useSideNavigationRail) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(RavnoColors.Bg)
+                    .testTag("dashboard_screen")
+            ) {
+                RavnoNavigationRail(
+                    currentTab = currentTab,
+                    gamesCount = allGames.size,
+                    isVpnActive = vpnState.mode != NetworkMode.DISCONNECTED,
+                    logoRequest = topBarLogoRequest,
+                    activeTabFocusRequester = activeTabFocusRequester,
+                    onSelectTab = { switchTab(it) }
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(RavnoColors.Bg)
+                ) {
+                    LandscapeDashboardTopBar(
+                        pageTitle = currentTabTitle,
+                        vpnState = vpnState,
+                        config = config,
+                        onOpenMoreMenu = { showOverflowMenu = true }
+                    )
+                    renderTabBody(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.End
+                                )
+                            )
+                    )
+                }
+            }
+        } else {
         Scaffold(
             modifier = Modifier.testTag("dashboard_screen"),
             containerColor = XboxDark,
@@ -454,120 +621,13 @@ fun DashboardScreen(
             )
         }
     ) { innerPadding ->
-        com.example.ui.components.CyberBackdrop(
-            modifier = Modifier
+        renderTabBody(
+            Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-        ) {
-            val activePerfScenario = when (currentTab) {
-                DashboardTab.HOME -> com.example.data.PerfScenario.HOME
-                DashboardTab.LIBRARY -> com.example.data.PerfScenario.LIBRARY
-                DashboardTab.SERVERS -> com.example.data.PerfScenario.SERVERS
-                DashboardTab.SETTINGS -> com.example.data.PerfScenario.SETTINGS
-            }
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                com.example.data.PerformanceMonitor.setScenario(activePerfScenario)
-            }
-            androidx.compose.runtime.SideEffect {
-                com.example.data.PerformanceMonitor.recordRecomposition(activePerfScenario)
-            }
-
-            val onSelectServerStable = remember(context) {
-                { srv: com.example.vpn.ServerLocation -> VpnManager.selectServer(srv, context) }
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                visitedTabs.forEach { tab ->
-                    androidx.compose.runtime.key(tab) {
-                        val isSelectedTab = (currentTab == tab)
-                        if (isSelectedTab) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                TrackFirstTabComposition(tab) {
-                                when (tab) {
-                                    DashboardTab.HOME -> {
-                                        HomeScreen(
-                                            vpnState = vpnState,
-                                            gamepadStatus = gamepadStatus,
-                                            featuredGames = allGames,
-                                            onConnectVpn = { handleConnect() },
-                                            onDisconnectVpn = { VpnManager.disconnect(context) },
-                                            onSwitchEngine = { VpnManager.setEngine(it, context) },
-                                            onLaunchGame = {
-                                                onLaunchUrl(
-                                                    SettingsRepository.formatXboxUrlWithLocale(
-                                                        it,
-                                                        config.getEffectiveLocale(),
-                                                        config.xboxWebUiMode
-                                                    )
-                                                )
-                                            },
-                                            onOpenXboxCloud = { onLaunchUrl(config.targetRegionUrl) },
-                                            onNavigateToLibrary = { switchTab(DashboardTab.LIBRARY, "from Home") },
-                                            onNavigateToServers = { switchTab(DashboardTab.SERVERS, "from Home") },
-                                            onNavigateToSettings = { switchTab(DashboardTab.SETTINGS, "from Home") },
-                                            onOpenGuide = { section ->
-                                                guideInitialSection = section
-                                                com.example.data.AppLogger.info("UI", "Open Guide (${section.name})")
-                                                showGuideDialog = true
-                                            },
-                                            onOpenTranslator = {
-                                                com.example.data.AppLogger.info("UI", "Open Translator (Home)")
-                                                showTranslatorDialog = true
-                                            }
-                                        )
-                                    }
-                                    DashboardTab.LIBRARY -> {
-                                        GameLibraryScreen(
-                                            games = allGames,
-                                            onLaunchGame = {
-                                                onLaunchUrl(
-                                                    SettingsRepository.formatXboxUrlWithLocale(
-                                                        it,
-                                                        config.getEffectiveLocale(),
-                                                        config.xboxWebUiMode
-                                                    )
-                                                )
-                                            },
-                                            focusSearchTrigger = librarySearchFocusTick
-                                        )
-                                    }
-                                    DashboardTab.SERVERS -> {
-                                        ServersScreen(
-                                            currentServer = vpnState.currentServer,
-                                            onSelectServer = onSelectServerStable,
-                                            isTabActive = isSelectedTab
-                                        )
-                                    }
-                                    DashboardTab.SETTINGS -> {
-                                        SettingsScreen(
-                                            config = config,
-                                            vpnState = vpnState,
-                                            onOpenGuide = { section ->
-                                                guideInitialSection = section
-                                                com.example.data.AppLogger.info("UI", "Open Guide (${section.name})")
-                                                showGuideDialog = true
-                                            },
-                                            onClearCookies = {
-                                                com.example.data.AppLogger.info(
-                                                    "RESET",
-                                                    "Clear WebView cookies & storage (src=Settings mode=${config.xboxWebUiMode.name})"
-                                                )
-                                                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                                                android.webkit.WebStorage.getInstance().deleteAllData()
-                                                com.example.ui.components.NoticeCenter.success(
-                                                    context.getString(R.string.notice_cleared_xbox_login)
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        )
     }
+        }
     }
 
     if (showGuideDialog) {
@@ -609,66 +669,136 @@ fun DashboardScreen(
     if (showOverflowMenu) {
         val overflowTitle = androidx.compose.ui.res.stringResource(com.example.R.string.menu_more_options)
         val switchTvLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_switch_to_tv)
+        val languageLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_app_language_title)
+        val translateLabel = androidx.compose.ui.res.stringResource(com.example.R.string.qs_translate_ui)
+        val activeBadgeLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_item_active)
         val shareQrLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_share_qr)
         val guideLabel = androidx.compose.ui.res.stringResource(com.example.R.string.menu_guide)
-        val overflowOptions = remember(switchTvLabel, shareQrLabel, guideLabel) {
-            listOf(
-                com.example.ui.components.PopupMenuOption(
-                    id = "switch_tv",
-                    label = switchTvLabel,
-                    accentLabel = true,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Tv,
-                            contentDescription = null,
-                            tint = com.example.ui.components.PopupColors.Accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    testTag = "topbar_overflow_switch_tv_button",
-                    onClick = {
-                        showOverflowMenu = false
-                        showSwitchToTvConfirm = true
-                    }
-                ),
-                com.example.ui.components.PopupMenuOption(
-                    id = "share_qr",
-                    label = shareQrLabel,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Public,
-                            contentDescription = null,
-                            tint = com.example.ui.components.PopupColors.Accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    testTag = "topbar_web_portal_button",
-                    onClick = {
-                        showOverflowMenu = false
-                        com.example.data.AppLogger.info("UI", "Open QR/Share dialog")
-                        showWebPortalDialog = true
-                    }
-                ),
-                com.example.ui.components.PopupMenuOption(
-                    id = "guide",
-                    label = guideLabel,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = null,
-                            tint = com.example.ui.components.PopupColors.Cyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    testTag = "topbar_guide_button",
-                    onClick = {
-                        showOverflowMenu = false
-                        guideInitialSection = GuideSection.QUICK_START
-                        com.example.data.AppLogger.info("UI", "Open Guide (${guideInitialSection.name})")
-                        showGuideDialog = true
-                    }
+        val currentLangBadge = config.appLanguage.effectiveShortBadge()
+        val isTranslateOn = config.isEffectiveTranslateEnabled()
+
+        val overflowOptions = remember(
+            useSideNavigationRail,
+            switchTvLabel,
+            languageLabel,
+            translateLabel,
+            activeBadgeLabel,
+            shareQrLabel,
+            guideLabel,
+            currentLangBadge,
+            isTranslateOn
+        ) {
+            buildList {
+                add(
+                    com.example.ui.components.PopupMenuOption(
+                        id = "switch_tv",
+                        label = switchTvLabel,
+                        accentLabel = true,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Tv,
+                                contentDescription = null,
+                                tint = com.example.ui.components.PopupColors.Accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        testTag = "topbar_overflow_switch_tv_button",
+                        onClick = {
+                            showOverflowMenu = false
+                            showSwitchToTvConfirm = true
+                        }
+                    )
                 )
-            )
+                if (useSideNavigationRail) {
+                    add(
+                        com.example.ui.components.PopupMenuOption(
+                            id = "language",
+                            label = languageLabel,
+                            activeBadge = currentLangBadge,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Language,
+                                    contentDescription = null,
+                                    tint = com.example.ui.components.PopupColors.Accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            testTag = "topbar_language_button",
+                            onClick = {
+                                showOverflowMenu = false
+                                showLanguageMenu = true
+                            }
+                        )
+                    )
+                    add(
+                        com.example.ui.components.PopupMenuOption(
+                            id = "translator",
+                            label = translateLabel,
+                            isSelected = isTranslateOn,
+                            activeBadge = if (isTranslateOn) activeBadgeLabel else null,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Translate,
+                                    contentDescription = null,
+                                    tint = if (isTranslateOn) {
+                                        com.example.ui.components.PopupColors.Accent
+                                    } else {
+                                        com.example.ui.components.PopupColors.Cyan
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            testTag = "topbar_translator_button",
+                            onClick = {
+                                showOverflowMenu = false
+                                com.example.data.AppLogger.info("UI", "Open Translator (overflow)")
+                                showTranslatorDialog = true
+                            }
+                        )
+                    )
+                }
+                add(
+                    com.example.ui.components.PopupMenuOption(
+                        id = "share_qr",
+                        label = shareQrLabel,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Public,
+                                contentDescription = null,
+                                tint = com.example.ui.components.PopupColors.Accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        testTag = "topbar_web_portal_button",
+                        onClick = {
+                            showOverflowMenu = false
+                            com.example.data.AppLogger.info("UI", "Open QR/Share dialog")
+                            showWebPortalDialog = true
+                        }
+                    )
+                )
+                add(
+                    com.example.ui.components.PopupMenuOption(
+                        id = "guide",
+                        label = guideLabel,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                contentDescription = null,
+                                tint = com.example.ui.components.PopupColors.Cyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        testTag = "topbar_guide_button",
+                        onClick = {
+                            showOverflowMenu = false
+                            guideInitialSection = GuideSection.QUICK_START
+                            com.example.data.AppLogger.info("UI", "Open Guide (${guideInitialSection.name})")
+                            showGuideDialog = true
+                        }
+                    )
+                )
+            }
         }
         com.example.ui.components.AdaptiveSelectionMenuDialog(
             options = overflowOptions,
@@ -704,6 +834,7 @@ fun DashboardScreen(
                 showWebPortalDialog = false
             }
         )
+    }
     }
 }
 

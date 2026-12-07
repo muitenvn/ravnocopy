@@ -2,16 +2,41 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Xbox Cloud Clean Flat Dark-Green Palette (Bản 4: phân tầng bằng nền, màu theo vai trò, bớt viền)
+// Ravno canonical tonal-flat color tokens (U1/U2+)
+object RavnoColors {
+    val Bg = Color(0xFF070B09)
+    val Surface = Color(0xFF0D1511)
+    val Surface2 = Color(0xFF142019)
+    val Selected = Color(0xFF16352A)
+    val Accent = Color(0xFF27D884)
+    val OnAccent = Color(0xFF04140C)
+    val Info = Color(0xFF3FD8EE)
+    val Warning = Color(0xFFE3B341)
+    val Danger = Color(0xFFF0706B)
+    val Line = Color(0xFF1C2C24)
+    val Text = Color(0xFFF4F9F6)
+    val Muted = Color(0xFFA5B8AE)
+
+    // Flat tonal status containers & borders
+    val OkBorder = Color(0xFF1F5A41)
+    val InfoSurface = Color(0xFF0E2329)
+    val InfoBorder = Color(0xFF1E505C)
+    val WarningSurface = Color(0xFF231D10)
+    val WarningBorder = Color(0xFF5A461C)
+    val DangerSurface = Color(0xFF261314)
+    val DangerBorder = Color(0xFF5C2628)
+}
+
+// Legacy aliases preserved for modules outside U1/U2a scope (TV1, popups, gamepad, etc.)
 val XboxGreen = Color(0xFF107C10)
-val XboxNeonGreen = Color(0xFF27D884)
+val XboxNeonGreen = RavnoColors.Accent
 val XboxGreenLight = Color(0xFF3CCF91)
-val XboxDark = Color(0xFF070B09)
-val XboxSurface = Color(0xFF0D1511)
-val XboxSurfaceVariant = Color(0xFF142019)
-val XboxSurfaceElevated = Color(0xFF16352A)
-val XboxCardBorder = Color(0xFF1C2C24)
-val XboxCardBorderHighlight = Color(0xFF27D884)
+val XboxDark = RavnoColors.Bg
+val XboxSurface = RavnoColors.Surface
+val XboxSurfaceVariant = RavnoColors.Surface2
+val XboxSurfaceElevated = RavnoColors.Selected
+val XboxCardBorder = RavnoColors.Line
+val XboxCardBorderHighlight = RavnoColors.Accent
 
 val JapanRed = Color(0xFFF0706B)
 val DirectCyan = Color(0xFF3FD8EE)
