@@ -278,6 +278,8 @@
     <string name="log_export_subtitle">Full saved logs · No line limit</string>
     <string name="log_export_all_btn">Export All Logs</string>
     <string name="log_export_all_meta">%1$d versions · %2$d sessions · %3$s</string>
+    <string name="log_export_pad_touch_only">PAD-TOUCH only</string>
+    <string name="log_export_pad_touch_only_desc">Virtual gamepad multi-touch diagnostic lines only</string>
     <string name="log_export_tab_version">By Version</string>
     <string name="log_export_tab_session">By Session</string>
     <string name="log_export_version_sessions">%1$d sessions · %2$s</string>

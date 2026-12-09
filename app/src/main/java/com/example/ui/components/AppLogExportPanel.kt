@@ -76,6 +76,7 @@ private enum class LogExportTab {
 
 private sealed class PendingLogExport {
     data object All : PendingLogExport()
+    data object PadTouchOnly : PendingLogExport()
     data class Version(val versionName: String) : PendingLogExport()
     data class Session(val session: StoredLogSession) : PendingLogExport()
 }
@@ -92,6 +93,7 @@ private fun buildDefaultExportFileName(target: PendingLogExport): String {
     val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
     return when (target) {
         is PendingLogExport.All -> "ravno-logs-all-$stamp.txt"
+        is PendingLogExport.PadTouchOnly -> "ravno-pad-touch-$stamp.txt"
         is PendingLogExport.Version -> "ravno-logs-v${target.versionName}-$stamp.txt"
         is PendingLogExport.Session -> {
             val cleanStart = target.session.startedAtLabel
@@ -110,6 +112,7 @@ private fun executeExportToStream(
 ): LogExportResult {
     return when (target) {
         is PendingLogExport.All -> AppLogger.writeAllLogsToStream(output, context)
+        is PendingLogExport.PadTouchOnly -> AppLogger.writePadTouchLogsToStream(output, context)
         is PendingLogExport.Version -> AppLogger.writeVersionLogsToStream(target.versionName, output, context)
         is PendingLogExport.Session -> AppLogger.writeSessionLogsToStream(target.session, output)
     }
@@ -290,6 +293,53 @@ internal fun AdaptivePopupScope.AppLogExportPanel(
                         tint = XboxNeonGreen,
                         modifier = Modifier.size(rDp(16f))
                     )
+                }
+            }
+
+            // 1b. B3: Export PAD-TOUCH only button
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(chipCorner))
+                    .gamepadClickable(cornerRadius = chipCorner) {
+                        triggerExport(PendingLogExport.PadTouchOnly)
+                    }
+                    .testTag("export_pad_touch_logs_btn"),
+                shape = RoundedCornerShape(chipCorner),
+                color = XboxSurface,
+                border = BorderStroke(borderThin, DirectCyan.copy(alpha = 0.65f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = padInner, vertical = rDp(7f)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(gapSmall)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = null,
+                        tint = DirectCyan,
+                        modifier = Modifier.size(rDp(16f))
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.log_export_pad_touch_only),
+                            color = DirectCyan,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = rSp(11.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.log_export_pad_touch_only_desc),
+                            color = TextSecondary,
+                            fontSize = rSp(9.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 

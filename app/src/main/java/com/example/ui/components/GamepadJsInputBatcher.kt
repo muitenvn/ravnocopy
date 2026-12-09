@@ -154,6 +154,12 @@ internal class GamepadJsInputBatcher(
 
     private var useAndroidChoreographer = false
 
+    // B3: Tóm tắt JS_BATCH tối đa 1 dòng/giây cho chuyển động cần/cò liên tục, vẫn ghi ngay khi có nhấn/nhả nút.
+    private var jsBatchLogWinStartMs: Long = 0L
+    private var jsBatchLogTotalInWin: Int = 0
+    private var jsBatchLogStickInWin: Int = 0
+    private var jsBatchLogBtnInWin: Int = 0
+
     fun updateWebView(webView: WebView?) {
         attachedWebView = webView
     }
@@ -212,14 +218,52 @@ internal class GamepadJsInputBatcher(
     private fun dispatchJsWithLog(js: String, immediate: Boolean) {
         if (AppLogger.isDetailedLoggingEnabled()) {
             val t = SystemClock.uptimeMillis()
-            val mode = if (immediate) "NOW" else "VSYNC"
-            AppLogger.detailLazy("PAD-TOUCH") { "node=JS_BATCH act=DISPATCH mode=$mode t=$t js=$js" }
+            val hasButtonEvent = js.contains("__cpBtn(")
+            val hasStickEvent = js.contains("__cpStick(")
+            if (jsBatchLogWinStartMs == 0L) {
+                jsBatchLogWinStartMs = t
+            }
+            jsBatchLogTotalInWin++
+            if (hasStickEvent) jsBatchLogStickInWin++
+            if (hasButtonEvent) jsBatchLogBtnInWin++
+
+            if (hasButtonEvent) {
+                val mode = if (immediate) "NOW" else "VSYNC"
+                AppLogger.detailLazy("PAD-TOUCH") { "node=JS_BATCH act=BTN mode=$mode t=$t js=$js" }
+            }
+            val elapsed = t - jsBatchLogWinStartMs
+            if (elapsed >= 1000L && jsBatchLogTotalInWin > 0) {
+                val tot = jsBatchLogTotalInWin
+                val stk = jsBatchLogStickInWin
+                val btn = jsBatchLogBtnInWin
+                jsBatchLogWinStartMs = t
+                jsBatchLogTotalInWin = 0
+                jsBatchLogStickInWin = 0
+                jsBatchLogBtnInWin = 0
+                AppLogger.detailLazy("PAD-TOUCH") {
+                    "node=JS_BATCH act=SUMMARY winMs=$elapsed total=$tot stick=$stk btn=$btn t=$t"
+                }
+            }
         }
         dispatchJs(js)
     }
 
     fun clearPending() {
         cancelScheduledFrame()
+        if (AppLogger.isDetailedLoggingEnabled() && jsBatchLogTotalInWin > 0) {
+            val t = SystemClock.uptimeMillis()
+            val elapsed = (t - jsBatchLogWinStartMs).coerceAtLeast(0L)
+            val tot = jsBatchLogTotalInWin
+            val stk = jsBatchLogStickInWin
+            val btn = jsBatchLogBtnInWin
+            AppLogger.detailLazy("PAD-TOUCH") {
+                "node=JS_BATCH act=SUMMARY winMs=$elapsed total=$tot stick=$stk btn=$btn t=$t"
+            }
+        }
+        jsBatchLogWinStartMs = 0L
+        jsBatchLogTotalInWin = 0
+        jsBatchLogStickInWin = 0
+        jsBatchLogBtnInWin = 0
         stickPairDirty[0] = false
         stickPairDirty[1] = false
         for (i in 0 until 4) {

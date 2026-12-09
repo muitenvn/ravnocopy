@@ -100,7 +100,9 @@ internal fun padTouchLogDown(
     if (!AppLogger.isDetailedLoggingEnabled()) return
     val t = SystemClock.uptimeMillis()
     val boundsPart = if (bounds != null && bounds.width > 0) {
-        " root=(${bounds.rootX},${bounds.rootY}) size=(${bounds.width}x${bounds.height})"
+        val scrX = bounds.rootX + posX
+        val scrY = bounds.rootY + posY
+        " scr=($scrX,$scrY) bounds=(${bounds.rootX},${bounds.rootY},${bounds.width}x${bounds.height})"
     } else {
         ""
     }

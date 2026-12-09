@@ -288,7 +288,8 @@ fun DashboardScreen(
                                                     com.example.ui.components.NoticeCenter.success(
                                                         context.getString(R.string.notice_cleared_xbox_login)
                                                     )
-                                                }
+                                                },
+                                                useTwoColumnLayout = useSideNavigationRail
                                             )
                                         }
                                     }

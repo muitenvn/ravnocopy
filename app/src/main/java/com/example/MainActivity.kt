@@ -361,15 +361,13 @@ class MainActivity : ComponentActivity() {
             if (act == android.view.MotionEvent.ACTION_DOWN ||
                 act == android.view.MotionEvent.ACTION_POINTER_DOWN ||
                 act == android.view.MotionEvent.ACTION_POINTER_UP ||
-                act == android.view.MotionEvent.ACTION_UP ||
-                act == android.view.MotionEvent.ACTION_CANCEL
+                act == android.view.MotionEvent.ACTION_UP
             ) {
                 val actName = when (act) {
                     android.view.MotionEvent.ACTION_DOWN -> "ACT_DOWN"
                     android.view.MotionEvent.ACTION_POINTER_DOWN -> "ACT_PTR_DOWN"
                     android.view.MotionEvent.ACTION_POINTER_UP -> "ACT_PTR_UP"
-                    android.view.MotionEvent.ACTION_UP -> "ACT_UP"
-                    else -> "ACT_CANCEL"
+                    else -> "ACT_UP"
                 }
                 val ptrCount = ev.pointerCount
                 val idx = ev.actionIndex.coerceIn(0, (ptrCount - 1).coerceAtLeast(0))

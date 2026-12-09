@@ -278,6 +278,8 @@
     <string name="log_export_subtitle">Đầy đủ log đã lưu · Không giới hạn dòng</string>
     <string name="log_export_all_btn">Tải hết tất cả</string>
     <string name="log_export_all_meta">%1$d phiên bản · %2$d phiên mở · %3$s</string>
+    <string name="log_export_pad_touch_only">Chỉ xuất PAD-TOUCH</string>
+    <string name="log_export_pad_touch_only_desc">Chỉ gồm nhật ký đa chạm tay cầm ảo</string>
     <string name="log_export_tab_version">Theo phiên bản</string>
     <string name="log_export_tab_session">Theo phiên mở</string>
     <string name="log_export_version_sessions">%1$d phiên mở · %2$s</string>

@@ -1308,17 +1308,6 @@ fun VirtualGamepadOverlay(
         }
     }
 
-    LaunchedEffect(rootSizePx, rootPosInWindow, effectiveScale, landscapeCollisionDeltaPx) {
-        if (!com.example.data.AppLogger.isDetailedLoggingEnabled()) return@LaunchedEffect
-        if (rootSizePx.width <= 0 || rootSizePx.height <= 0) return@LaunchedEffect
-        val t = SystemClock.uptimeMillis()
-        com.example.data.AppLogger.detailLazy("PAD-TOUCH") {
-            "node=OVERLAY_LAYOUT act=RELAYOUT root=${rootSizePx.width}x${rootSizePx.height} " +
-                "win=(${rootPosInWindow.x.roundToInt()},${rootPosInWindow.y.roundToInt()}) " +
-                "scale=${"%.2f".format(java.util.Locale.US, effectiveScale)} " +
-                "cols=${landscapeCollisionDeltaPx.size} t=$t"
-        }
-    }
 
     Box(
         modifier = modifier

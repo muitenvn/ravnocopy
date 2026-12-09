@@ -86,6 +86,7 @@ object AppLogger {
 
     const val MAX_LOGS = 10_000
     const val MAX_PERF_LOGS = 500
+    const val MAX_PAD_TOUCH_LOGS = 600
     const val MAX_TOTAL_BYTES = 4 * 1024 * 1024 // 4 MB RAM ring buffer for up to 10,000 entries
     const val PERSISTENT_LOG_FILE_NAME = "cloudplay_activity_log.txt"
     const val LOG_SESSIONS_DIR_NAME = "app_logs"
@@ -135,6 +136,7 @@ object AppLogger {
     private val ringBuffer = java.util.ArrayDeque<AppLogEntry>(MAX_LOGS + 16)
     private var ringBufferBytes: Int = 0
     private var ringBufferPerfCount: Int = 0
+    private var ringBufferPadTouchCount: Int = 0
     private val pendingDiskEntries = java.util.ArrayList<AppLogEntry>(64)
     private val workerScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
     private val delayedFlushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -237,12 +239,14 @@ object AppLogger {
         ringBuffer.clear()
         ringBufferBytes = 0
         ringBufferPerfCount = 0
-        val cappedPerf = capPerfEntries(entries).takeLast(MAX_LOGS)
+        ringBufferPadTouchCount = 0
+        val cappedPerf = capPadTouchEntries(capPerfEntries(entries)).takeLast(MAX_LOGS)
         val trimmed = trimEntriesByBytes(cappedPerf)
         for (e in trimmed) {
             ringBuffer.addLast(e)
             ringBufferBytes += entryByteCost(e)
             if (e.tag == "PERF") ringBufferPerfCount++
+            if (e.tag == "PAD-TOUCH") ringBufferPadTouchCount++
         }
     }
 
@@ -257,6 +261,22 @@ object AppLogger {
                         iter.remove()
                         ringBufferBytes = (ringBufferBytes - entryByteCost(old)).coerceAtLeast(0)
                         ringBufferPerfCount = (ringBufferPerfCount - 1).coerceAtLeast(0)
+                        removed = true
+                        break
+                    }
+                }
+                if (!removed) break
+            }
+        } else if (entry.tag == "PAD-TOUCH") {
+            while (ringBufferPadTouchCount >= MAX_PAD_TOUCH_LOGS) {
+                val iter = ringBuffer.iterator()
+                var removed = false
+                while (iter.hasNext()) {
+                    val old = iter.next()
+                    if (old.tag == "PAD-TOUCH") {
+                        iter.remove()
+                        ringBufferBytes = (ringBufferBytes - entryByteCost(old)).coerceAtLeast(0)
+                        ringBufferPadTouchCount = (ringBufferPadTouchCount - 1).coerceAtLeast(0)
                         removed = true
                         break
                     }
@@ -280,6 +300,8 @@ object AppLogger {
             ringBufferBytes = (ringBufferBytes - entryByteCost(removed)).coerceAtLeast(0)
             if (removed.tag == "PERF") {
                 ringBufferPerfCount = (ringBufferPerfCount - 1).coerceAtLeast(0)
+            } else if (removed.tag == "PAD-TOUCH") {
+                ringBufferPadTouchCount = (ringBufferPadTouchCount - 1).coerceAtLeast(0)
             }
         }
 
@@ -288,6 +310,8 @@ object AppLogger {
         ringBufferBytes += cost
         if (entry.tag == "PERF") {
             ringBufferPerfCount++
+        } else if (entry.tag == "PAD-TOUCH") {
+            ringBufferPadTouchCount++
         }
 
         while (ringBufferBytes > MAX_TOTAL_BYTES && ringBuffer.size > 1) {
@@ -305,6 +329,8 @@ object AppLogger {
             ringBufferBytes = (ringBufferBytes - entryByteCost(removed)).coerceAtLeast(0)
             if (removed.tag == "PERF") {
                 ringBufferPerfCount = (ringBufferPerfCount - 1).coerceAtLeast(0)
+            } else if (removed.tag == "PAD-TOUCH") {
+                ringBufferPadTouchCount = (ringBufferPadTouchCount - 1).coerceAtLeast(0)
             }
         }
     }
@@ -630,6 +656,21 @@ object AppLogger {
         return result
     }
 
+    private fun capPadTouchEntries(entries: List<AppLogEntry>): List<AppLogEntry> {
+        val touchCount = entries.count { it.tag == "PAD-TOUCH" }
+        if (touchCount <= MAX_PAD_TOUCH_LOGS) return entries
+        var toRemove = touchCount - MAX_PAD_TOUCH_LOGS
+        val result = ArrayList<AppLogEntry>(entries.size - toRemove)
+        for (entry in entries) {
+            if (entry.tag == "PAD-TOUCH" && toRemove > 0) {
+                toRemove--
+            } else {
+                result.add(entry)
+            }
+        }
+        return result
+    }
+
     private fun scheduleWorkerDrain(flushImmediately: Boolean) {
         if (flushImmediately) {
             try {
@@ -931,6 +972,88 @@ object AppLogger {
             sessions = listOf(session),
             output = output,
             includePerfSummary = includePerfSummary && session.isCurrentSession
+        )
+    }
+
+    /**
+     * B3: Xuất riêng các dòng nhật ký PAD-TOUCH (giới hạn từ vùng đệm vòng/phiên gần nhất), không ghi dữ liệu nhạy cảm.
+     */
+    fun writePadTouchLogsToStream(
+        output: OutputStream,
+        context: Context? = null
+    ): LogExportResult {
+        flushToDiskSync()
+        val sessions = listStoredSessions(context).sortedWith(
+            compareBy<StoredLogSession> { it.startedAtLabel }.thenBy { it.file.name }
+        )
+        var totalLines = 0L
+        var totalBytes = 0L
+        val bos = BufferedOutputStream(output, 16 * 1024)
+        val header = buildString {
+            appendLine("# Ravno PAD-TOUCH Diagnostic Log Export")
+            appendLine("# Scope: PAD-TOUCH ONLY (${sessions.size} sessions)")
+            appendLine("# Current App: v$currentAppVersionName ($currentAppVersionCode)")
+            appendLine("# Exported: ${nowFullDateTimeString()}")
+            appendLine()
+        }.toByteArray(Charsets.UTF_8)
+        bos.write(header)
+        totalBytes += header.size
+
+        var matchedSessions = 0
+        synchronized(fileLock) {
+            for (session in sessions) {
+                val f = session.file
+                if (!f.exists() || !f.isFile) continue
+                val matchedLines = ArrayList<String>(128)
+                f.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        if (line.contains("/PAD-TOUCH ") || line.contains("[PAD-TOUCH]")) {
+                            matchedLines.add(line)
+                        }
+                    }
+                }
+                if (matchedLines.isEmpty()) continue
+                matchedSessions++
+                val sectionHeader = "--- v${session.versionName} (${session.versionCode}) | ${session.startedAtLabel} | PID ${session.pid} ---\n"
+                    .toByteArray(Charsets.UTF_8)
+                bos.write(sectionHeader)
+                totalBytes += sectionHeader.size
+                val keepLines = if (matchedLines.size > MAX_PAD_TOUCH_LOGS) {
+                    matchedLines.takeLast(MAX_PAD_TOUCH_LOGS)
+                } else {
+                    matchedLines
+                }
+                for (line in keepLines) {
+                    val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
+                    bos.write(bytes)
+                    totalBytes += bytes.size
+                    totalLines++
+                }
+                bos.write('\n'.code)
+                totalBytes++
+            }
+        }
+
+        if (totalLines == 0L) {
+            val ramLines = synchronized(bufferLock) {
+                ringBuffer.filter { it.tag == "PAD-TOUCH" }.map { formatEntryCompact(it) }
+            }
+            if (ramLines.isNotEmpty()) {
+                matchedSessions = 1
+                for (line in ramLines) {
+                    val bytes = (line + "\n").toByteArray(Charsets.UTF_8)
+                    bos.write(bytes)
+                    totalBytes += bytes.size
+                    totalLines++
+                }
+            }
+        }
+
+        bos.flush()
+        return LogExportResult(
+            sessionCount = matchedSessions,
+            lineCount = totalLines,
+            byteCount = totalBytes
         )
     }
 

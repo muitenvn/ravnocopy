@@ -244,64 +244,20 @@ fun HomeScreen(
                 }
             }
 
-            if (isWideScreen) {
-                item(key = "home_wide_top_deck") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(modifier = Modifier.weight(1.15f)) {
-                            HeroConsolePlayDeck(
-                                vpnState = vpnState,
-                                gamepadStatus = gamepadStatus,
-                                onOpenXboxCloud = onOpenXboxCloud,
-                                onLaunchFortnite = {
-                                    val fortniteUrl = "https://www.xbox.com/en-US/play/games/fortnite/BT5P2X999VH2"
-                                    onLaunchGame(fortniteUrl)
-                                },
-                                onNavigateToSettings = onNavigateToSettings,
-                                onOpenGuide = { onOpenGuide(GuideSection.QUICK_START) }
-                            )
-                        }
-                        Box(modifier = Modifier.weight(0.85f)) {
-                            QuickNetworkCockpitCard(
-                                vpnState = vpnState,
-                                onConnectVpn = onConnectVpn,
-                                onDisconnectVpn = onDisconnectVpn,
-                                onNavigateToServers = onNavigateToServers
-                            )
-                        }
-                    }
-                }
-            } else {
-                // 1. Banner chính UI 3.0: nút vào Xbox, nút Fortnite, và chuyển nhanh Giao diện cũ / mới
-                item(key = "home_hero_deck") {
-                    HeroConsolePlayDeck(
-                        vpnState = vpnState,
-                        gamepadStatus = gamepadStatus,
-                        onOpenXboxCloud = onOpenXboxCloud,
-                        onLaunchFortnite = {
-                            val fortniteUrl = "https://www.xbox.com/en-US/play/games/fortnite/BT5P2X999VH2"
-                            onLaunchGame(fortniteUrl)
-                        },
-                        onNavigateToSettings = onNavigateToSettings,
-                        onOpenGuide = { onOpenGuide(GuideSection.QUICK_START) }
-                    )
-                }
-
-                // 2. Bảng điều khiển mạng UI 3.0: cột sóng + tên máy chủ + ping + nút bật/tắt VPN & đổi máy chủ
-                item(key = "home_network_cockpit") {
-                    QuickNetworkCockpitCard(
-                        vpnState = vpnState,
-                        onConnectVpn = onConnectVpn,
-                        onDisconnectVpn = onDisconnectVpn,
-                        onNavigateToServers = onNavigateToServers
-                    )
-                }
+            // 1. U3: Thẻ chính gọn (1 nút Chơi ngay + 1 dòng mô tả + chip lối tắt gọn); bỏ lặp trạng thái mạng
+            item(key = "home_hero_deck") {
+                HeroConsolePlayDeck(
+                    vpnState = vpnState,
+                    gamepadStatus = gamepadStatus,
+                    onOpenXboxCloud = onOpenXboxCloud,
+                    onConnectVpn = onConnectVpn,
+                    onDisconnectVpn = onDisconnectVpn,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onOpenGuide = { onOpenGuide(GuideSection.QUICK_START) }
+                )
             }
 
-            // 3. Mục Tiếp tục chơi (danh sách riêng các game đã chơi thật trên Xbox) + Mục Đề xuất
+            // 2. U3: Danh sách "Gần đây" (gồm game vừa chơi + lối tắt Fortnite) + Đề xuất
             item(key = "home_featured_games") {
                 FeaturedGamesSection(
                     featuredGames = sortedFeaturedGames,
@@ -309,6 +265,10 @@ fun HomeScreen(
                     lastPlayedGame = lastPlayedGame,
                     recentGames = recentQuickGames,
                     onLaunchBookmark = launchBookmarkOnly,
+                    onLaunchFortnite = {
+                        val fortniteUrl = "https://www.xbox.com/en-US/play/games/fortnite/BT5P2X999VH2"
+                        onLaunchGame(fortniteUrl)
+                    },
                     onToggleFavorite = { GameLibraryRepository.toggleFavorite(it.id) },
                     onNavigateToLibrary = onNavigateToLibrary,
                     onRemovePlayedGame = { GameLibraryRepository.removePlayedGame(it.id) },

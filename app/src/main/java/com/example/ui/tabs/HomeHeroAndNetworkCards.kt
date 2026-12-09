@@ -50,6 +50,7 @@ import com.example.R
 import com.example.cloudplay.GamepadStatus
 import com.example.data.SessionHistoryRepository
 import com.example.data.SettingsRepository
+import com.example.ui.components.RavnoSelectableChip
 import com.example.ui.components.gamepadActionButton
 import com.example.ui.components.gamepadClickable
 import com.example.ui.theme.DirectCyan
@@ -57,6 +58,7 @@ import com.example.ui.theme.EpicBlue
 import com.example.ui.theme.GoldStar
 import com.example.ui.theme.JapanRed
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
 import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -87,8 +89,9 @@ internal fun HeroConsolePlayDeck(
     vpnState: VpnConnectionState,
     @Suppress("UNUSED_PARAMETER") gamepadStatus: GamepadStatus,
     onOpenXboxCloud: () -> Unit,
-    onLaunchFortnite: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onNavigateToSettings: () -> Unit,
+    onConnectVpn: () -> Unit = {},
+    onDisconnectVpn: () -> Unit = {},
+    onNavigateToSettings: () -> Unit,
     onOpenGuide: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -103,321 +106,166 @@ internal fun HeroConsolePlayDeck(
             .build()
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 196.dp)
-            .clip(HERO_CARD_SHAPE)
-            .background(Color(0xFF0A1D14), HERO_CARD_SHAPE)
-            .border(1.dp, XboxCardBorder, HERO_CARD_SHAPE)
-            .testTag("hero_console_play_deck")
+    val isVpnConnected = vpnState.mode != NetworkMode.DISCONNECTED
+    val xboxUiBarLabel = stringResource(R.string.home_xbox_ui_label)
+    val currentXboxUiLabel = if (config.xboxWebUiMode == com.example.data.XboxWebUiMode.CLASSIC) {
+        stringResource(R.string.home_xbox_ui_classic)
+    } else {
+        stringResource(R.string.home_xbox_ui_new)
+    }
+    val modeShortName = stringResource(R.string.vpn_mode_bypass)
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val effectiveWidthDp = maxWidth.value / fontScale
-        val isNarrow = maxWidth < 340.dp || effectiveWidthDp < 300f
-        val stackUiSwitcher = maxWidth < 420.dp || effectiveWidthDp < 400f
-
-        coil.compose.AsyncImage(
-            model = heroBannerRequest,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alpha = 0.25f,
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .matchParentSize()
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .clip(HERO_CARD_SHAPE)
+                .background(RavnoColors.Surface, HERO_CARD_SHAPE)
+                .border(1.dp, RavnoColors.Line, HERO_CARD_SHAPE)
+                .testTag("hero_console_play_deck")
         ) {
-            // Top Row: Status Pill + Help Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val effectiveWidthDp = maxWidth.value / fontScale
+            val isNarrow = maxWidth < 340.dp || effectiveWidthDp < 300f
+
+            coil.compose.AsyncImage(
+                model = heroBannerRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.20f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .matchParentSize()
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(HERO_BADGE_SHAPE)
-                        .background(Color(0xD9060A08), HERO_BADGE_SHAPE)
-                        .border(1.dp, XboxCardBorder, HERO_BADGE_SHAPE)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    val heroStatusColor = when (vpnState.mode) {
-                        NetworkMode.DIRECT_NETWORK -> DirectCyan
-                        NetworkMode.VPN_JAPAN -> XboxNeonGreen
-                        NetworkMode.DISCONNECTED -> XboxNeonGreen
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = config.tr("Chơi Xbox Cloud", "Play Xbox Cloud"),
+                            color = RavnoColors.Text,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = if (isNarrow) 20.sp else 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = config.tr(
+                                "Hàng trăm game console, mở chơi ngay trên thiết bị.",
+                                "Hundreds of console games, ready to play instantly."
+                            ),
+                            color = RavnoColors.Muted,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(heroStatusColor)
-                    )
-                    HeroStatusPillText(
-                        vpnState = vpnState,
-                        readyLabel = config.tr("Sẵn sàng", "Ready"),
-                        directLabel = config.tr("Mạng trực tiếp", "Direct Network"),
-                        bypassLabel = stringResource(R.string.vpn_mode_bypass)
-                    )
+                            .background(RavnoColors.Surface2, CircleShape)
+                            .border(1.dp, RavnoColors.Line, CircleShape)
+                            .gamepadClickable(cornerRadius = 18.dp) { onOpenGuide() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = stringResource(R.string.guide_button),
+                            tint = RavnoColors.Muted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xD9060A08), CircleShape)
-                        .border(1.dp, XboxCardBorder, CircleShape)
-                        .gamepadClickable(cornerRadius = 17.dp) { onOpenGuide() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                        contentDescription = stringResource(R.string.guide_button),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Headline & Subtitle
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = config.tr("Chơi Xbox Cloud", "Play Xbox Cloud"),
-                    color = TextPrimary,
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontSize = if (isNarrow) 20.sp else 23.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = config.tr(
-                        "Hàng trăm game, ngay trên điện thoại.",
-                        "Hundreds of console games, right on your phone."
-                    ),
-                    color = TextSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Action Buttons Row: Chơi ngay (Green) + Fortnite (Dark bordered)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                // U3: Chỉ một nút chính lớn "Chơi ngay"
                 Button(
                     onClick = onOpenXboxCloud,
                     modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 46.dp)
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 50.dp)
                         .gamepadActionButton(cornerRadius = 12.dp, onClick = onOpenXboxCloud)
                         .testTag("hero_launch_button"),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = XboxNeonGreen,
-                        contentColor = Color(0xFF03140B)
+                        containerColor = RavnoColors.Accent,
+                        contentColor = RavnoColors.OnAccent
                     ),
                     shape = HERO_BTN_SHAPE,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    if (!isNarrow) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = Color(0xFF03140B),
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                    }
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = RavnoColors.OnAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = config.tr("Chơi ngay", "Play Now"),
                         fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF03140B),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Button(
-                    onClick = onLaunchFortnite,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 46.dp)
-                        .border(1.dp, XboxCardBorder, HERO_BTN_SHAPE)
-                        .gamepadActionButton(cornerRadius = 12.dp, onClick = onLaunchFortnite)
-                        .testTag("hero_launch_fortnite_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xD9060A08),
-                        contentColor = TextPrimary
-                    ),
-                    shape = HERO_BTN_SHAPE,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    if (!isNarrow) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            tint = DirectCyan,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                    }
-                    Text(
-                        text = "Fortnite",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
+                        color = RavnoColors.OnAccent,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Quick Switcher: Giao diện cũ (xbox.com/play) ⇄ Giao diện mới (play.xbox.com)
-            val xboxUiBarLabel = stringResource(R.string.home_xbox_ui_label)
-            val classicUiLabel = stringResource(R.string.home_xbox_ui_classic)
-            val newUiLabel = stringResource(R.string.home_xbox_ui_new)
-            if (stackUiSwitcher) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(COCKPIT_PILL_SHAPE)
-                        .background(Color(0xD9060A08), COCKPIT_PILL_SHAPE)
-                        .border(1.dp, XboxCardBorder, COCKPIT_PILL_SHAPE)
-                        .padding(horizontal = 8.dp, vertical = 7.dp)
-                        .testTag("home_web_ui_mode_bar"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = xboxUiBarLabel,
-                        color = TextSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
-                            val selected = config.xboxWebUiMode == uiMode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 36.dp)
-                                    .clip(COCKPIT_BTN_SHAPE)
-                                    .background(
-                                        if (selected) Color(0xFF16352A) else Color(0xFF0D1511),
-                                        COCKPIT_BTN_SHAPE
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) XboxNeonGreen else XboxCardBorder,
-                                        COCKPIT_BTN_SHAPE
-                                    )
-                                    .gamepadClickable(cornerRadius = 8.dp) {
-                                        SettingsRepository.updateXboxWebUiMode(uiMode)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    .testTag("home_ui_mode_${uiMode.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
-                                        classicUiLabel
-                                    } else {
-                                        newUiLabel
-                                    },
-                                    color = if (selected) XboxNeonGreen else TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(COCKPIT_PILL_SHAPE)
-                        .background(Color(0xD9060A08), COCKPIT_PILL_SHAPE)
-                        .border(1.dp, XboxCardBorder, COCKPIT_PILL_SHAPE)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("home_web_ui_mode_bar"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "$xboxUiBarLabel:",
-                        color = TextSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                    com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
-                        val selected = config.xboxWebUiMode == uiMode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 36.dp)
-                                .clip(COCKPIT_BTN_SHAPE)
-                                .background(
-                                    if (selected) Color(0xFF16352A) else Color(0xFF0D1511),
-                                    COCKPIT_BTN_SHAPE
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) XboxNeonGreen else XboxCardBorder,
-                                    COCKPIT_BTN_SHAPE
-                                )
-                                .gamepadClickable(cornerRadius = 8.dp) {
-                                    SettingsRepository.updateXboxWebUiMode(uiMode)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .testTag("home_ui_mode_${uiMode.name.lowercase()}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (uiMode == com.example.data.XboxWebUiMode.CLASSIC) {
-                                    classicUiLabel
-                                } else {
-                                    newUiLabel
-                                },
-                                color = if (selected) XboxNeonGreen else TextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+        // U3: Lối tắt gọn cho Giao diện cũ/mới (chuyển vào Cài đặt -> Nâng cao) + công tắc nhanh Bypass
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home_web_ui_mode_bar"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RavnoSelectableChip(
+                label = "$xboxUiBarLabel: $currentXboxUiLabel",
+                selected = true,
+                onClick = onNavigateToSettings,
+                minHeight = 36.dp,
+                fontSize = 12.sp,
+                contentDescriptionOverride = "$xboxUiBarLabel: $currentXboxUiLabel",
+                testTagName = "home_xbox_ui_shortcut_chip",
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            RavnoSelectableChip(
+                label = if (isVpnConnected) {
+                    "${config.tr("Tắt", "Off")} $modeShortName"
+                } else {
+                    modeShortName
+                },
+                selected = isVpnConnected,
+                onClick = {
+                    if (isVpnConnected) onDisconnectVpn() else onConnectVpn()
+                },
+                minHeight = 36.dp,
+                fontSize = 12.sp,
+                testTagName = "quick_vpn_toggle_button"
+            )
         }
     }
 }

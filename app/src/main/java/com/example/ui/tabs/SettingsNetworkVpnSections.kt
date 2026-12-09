@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -414,6 +415,48 @@ internal fun SettingsAdvancedSection(
                 checked = config.transitionSoundEnabled,
                 onCheckedChange = { SettingsRepository.updateTransitionSoundEnabled(it) },
                 switchTestTag = "settings_switch_transition_sound"
+            )
+
+            HorizontalDivider(color = RavnoColors.Line, thickness = 1.dp)
+
+            Text(
+                text = config.tr("Giao diện web Xbox", "Xbox Web Interface"),
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                com.example.data.XboxWebUiMode.entries.forEach { uiMode ->
+                    RavnoSelectableSegment(
+                        label = config.tr(uiMode.shortVi, uiMode.shortEn),
+                        selected = config.xboxWebUiMode == uiMode,
+                        onClick = { SettingsRepository.updateXboxWebUiMode(uiMode) },
+                        cornerRadius = 10.dp,
+                        minHeight = 40.dp,
+                        fontSize = 12.5.sp,
+                        testTagName = "settings_xbox_ui_mode_${uiMode.id}",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Text(
+                text = config.tr(config.xboxWebUiMode.descVi, config.xboxWebUiMode.descEn),
+                color = RavnoColors.Muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+
+            SettingToggleRow(
+                title = config.tr("Tự động xử lý thoát Giao diện mới", "Auto-Exit New UI Handler"),
+                subtitle = "",
+                checked = config.autoExitPreviewHandlerEnabled,
+                onCheckedChange = { SettingsRepository.updateAutoExitPreviewHandlerEnabled(it) },
+                switchTestTag = "settings_switch_auto_exit_preview"
             )
         }
 

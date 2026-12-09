@@ -70,6 +70,7 @@ fun SettingsScreen(
     vpnState: VpnConnectionState,
     @Suppress("UNUSED_PARAMETER") onOpenGuide: (com.example.ui.components.GuideSection) -> Unit = {},
     onClearCookies: () -> Unit,
+    useTwoColumnLayout: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var showWebPortalDialog by remember { mutableStateOf(false) }
@@ -117,6 +118,19 @@ fun SettingsScreen(
         }
     }
 
+    if (useTwoColumnLayout) {
+        SettingsTwoColumnLayout(
+            config = config,
+            vpnState = vpnState,
+            isEn = isEn,
+            onOpenAppLog = { showAppLogDialog = true },
+            onOpenWebPortal = { showWebPortalDialog = true },
+            onOpenFullTerms = { openExternalTermsPage() },
+            onClearCookies = onClearCookies,
+            onRequestResetGamepadConfirm = { showResetGamepadConfirmDialog = true },
+            modifier = modifier
+        )
+    } else {
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -501,6 +515,7 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
     }
 
     if (showWebPortalDialog) {

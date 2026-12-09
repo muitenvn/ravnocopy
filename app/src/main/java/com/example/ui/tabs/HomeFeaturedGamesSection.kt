@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -85,6 +86,7 @@ internal fun FeaturedGamesSection(
     lastPlayedGame: GameBookmark?,
     recentGames: List<GameBookmark> = emptyList(),
     onLaunchBookmark: (GameBookmark) -> Unit,
+    onLaunchFortnite: () -> Unit = {},
     onToggleFavorite: (GameBookmark) -> Unit,
     onNavigateToLibrary: () -> Unit,
     onRemovePlayedGame: (GameBookmark) -> Unit = {},
@@ -130,7 +132,7 @@ internal fun FeaturedGamesSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = config.tr("Tiếp tục chơi", "Continue Playing"),
+                        text = config.tr("Gần đây", "Recent"),
                         color = TextPrimary,
                         fontFamily = SpaceGroteskFontFamily,
                         fontSize = 15.sp,
@@ -486,7 +488,7 @@ internal fun FeaturedGamesSection(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = config.tr("Chưa có game trong Tiếp tục chơi", "No games in Continue Playing yet"),
+                            text = config.tr("Chưa có game gần đây", "No recent games yet"),
                             color = TextPrimary,
                             fontFamily = SpaceGroteskFontFamily,
                             fontSize = 13.5.sp,
@@ -494,12 +496,97 @@ internal fun FeaturedGamesSection(
                         )
                         Text(
                             text = config.tr(
-                                "Khi bạn vào Xbox và thực sự khởi chạy một game, ứng dụng sẽ tự lấy thông tin từ đường link và ghi vào danh sách này.",
-                                "When you enter Xbox and actually launch a game stream, the app automatically reads the URL and adds it here."
+                                "Khi bạn vào Xbox và khởi chạy một game, ứng dụng sẽ tự lưu vào danh sách Gần đây.",
+                                "When you launch a game on Xbox, it is automatically added to your Recent list."
                             ),
                             color = TextSecondary,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+
+            // U3: Lối tắt Fortnite chuyển từ thẻ đầu xuống danh sách "Gần đây" (tránh lặp nếu Fortnite đã nằm ở game gần đây)
+            val hasFortniteInRecent = remember(orderedPlayedGames) {
+                orderedPlayedGames.any {
+                    it.id.equals("fortnite", ignoreCase = true) ||
+                        it.title.contains("fortnite", ignoreCase = true)
+                }
+            }
+            if (!hasFortniteInRecent) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(QUICK_RESUME_SHAPE)
+                        .background(XboxSurface, QUICK_RESUME_SHAPE)
+                        .border(1.dp, XboxCardBorder, QUICK_RESUME_SHAPE)
+                        .gamepadClickable(cornerRadius = 12.dp) { onLaunchFortnite() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("hero_launch_fortnite_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(QUICK_RESUME_ICON_SHAPE)
+                            .background(XboxSurfaceVariant, QUICK_RESUME_ICON_SHAPE)
+                            .border(1.dp, XboxCardBorder, QUICK_RESUME_ICON_SHAPE),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            tint = DirectCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Fortnite",
+                            color = TextPrimary,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = config.tr("Chơi miễn phí trên Xbox Cloud", "Free to play on Xbox Cloud"),
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .clip(RECENT_CHIP_SHAPE)
+                            .background(XboxSurfaceVariant, RECENT_CHIP_SHAPE)
+                            .border(1.dp, XboxCardBorder, RECENT_CHIP_SHAPE)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = XboxNeonGreen,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = config.tr("Chơi", "Play"),
+                            color = XboxNeonGreen,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
