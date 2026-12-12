@@ -135,7 +135,8 @@ fun RavnoSelectableSegment(
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
     contentDescriptionOverride: String? = null,
     testTagName: String? = null,
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    onStepHorizontal: ((Int) -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
@@ -149,6 +150,7 @@ fun RavnoSelectableSegment(
                 enabled = enabled,
                 cornerRadius = cornerRadius,
                 focusRequester = focusRequester,
+                onStepHorizontal = onStepHorizontal,
                 onClick = onClick
             )
             .semantics {

@@ -314,32 +314,40 @@ enum class AppLanguage(
     val titleEn: String,
     val flag: String,
     val shortBadge: String,
-    val translateTargetCode: String
+    val translateTargetCode: String,
+    val visibleInPicker: Boolean = false
 ) {
-    SYSTEM("system", "Theo hệ thống (Tự động)", "System Default (Auto)", "◈", "AUTO", ""),
-    ENGLISH("en", "English", "English", "🇺🇸", "EN", "en"),
-    VIETNAMESE("vi", "Tiếng Việt", "Tiếng Việt (Vietnamese)", "🇻🇳", "VI", "vi"),
-    SPANISH("es", "Español", "Español (Spanish)", "🇪🇸", "ES", "es"),
-    PORTUGUESE("pt", "Português", "Português (Portuguese)", "🇧🇷", "PT", "pt"),
-    FRENCH("fr", "Français", "Français (French)", "🇫🇷", "FR", "fr"),
-    GERMAN("de", "Deutsch", "Deutsch (German)", "🇩🇪", "DE", "de"),
-    JAPANESE("ja", "日本語", "日本語 (Japanese)", "🇯🇵", "JA", "ja"),
-    KOREAN("ko", "한국어", "한국어 (Korean)", "🇰🇷", "KO", "ko"),
-    CHINESE("zh", "中文", "中文 (Chinese)", "🇨🇳", "ZH", "zh-CN"),
-    INDONESIAN("id", "Bahasa Indonesia", "Bahasa Indonesia", "🇮🇩", "ID", "id"),
-    THAI("th", "ไทย", "ไทย (Thai)", "🇹🇭", "TH", "th"),
-    RUSSIAN("ru", "Русский", "Русский (Russian)", "🇷🇺", "RU", "ru");
+    SYSTEM("system", "Theo hệ thống (Tự động)", "System Default (Auto)", "◈", "AUTO", "", visibleInPicker = true),
+    ENGLISH("en", "English", "English", "🇺🇸", "EN", "en", visibleInPicker = true),
+    VIETNAMESE("vi", "Tiếng Việt", "Tiếng Việt (Vietnamese)", "🇻🇳", "VI", "vi", visibleInPicker = true),
+    SPANISH("es", "Español", "Español (Spanish)", "🇪🇸", "ES", "es", visibleInPicker = false),
+    PORTUGUESE("pt", "Português", "Português (Portuguese)", "🇧🇷", "PT", "pt", visibleInPicker = false),
+    FRENCH("fr", "Français", "Français (French)", "🇫🇷", "FR", "fr", visibleInPicker = false),
+    GERMAN("de", "Deutsch", "Deutsch (German)", "🇩🇪", "DE", "de", visibleInPicker = false),
+    JAPANESE("ja", "日本語", "日本語 (Japanese)", "🇯🇵", "JA", "ja", visibleInPicker = false),
+    KOREAN("ko", "한국어", "한국어 (Korean)", "🇰🇷", "KO", "ko", visibleInPicker = false),
+    CHINESE("zh", "中文", "中文 (Chinese)", "🇨🇳", "ZH", "zh-CN", visibleInPicker = false),
+    INDONESIAN("id", "Bahasa Indonesia", "Bahasa Indonesia", "🇮🇩", "ID", "id", visibleInPicker = false),
+    THAI("th", "ไทย", "ไทย (Thai)", "🇹🇭", "TH", "th", visibleInPicker = false),
+    RUSSIAN("ru", "Русский", "Русский (Russian)", "🇷🇺", "RU", "ru", visibleInPicker = false);
 
     fun localizedTitle(isEn: Boolean): String = if (isEn) titleEn else title
 
     fun effectiveLanguageCode(): String {
-        if (this != SYSTEM) return code
+        if (this != SYSTEM) {
+            return if (visibleInPicker) code else ENGLISH.code
+        }
         val rawSys = resolveOsSystemLanguage()
         val normalized = if (rawSys == "in") "id" else rawSys
-        return entries.firstOrNull { it != SYSTEM && normalized.startsWith(it.code) }?.code ?: "en"
+        return entries.firstOrNull {
+            it != SYSTEM && it.visibleInPicker && normalized.startsWith(it.code)
+        }?.code ?: ENGLISH.code
     }
 
     companion object {
+        val visibleEntries: List<AppLanguage>
+            get() = entries.filter { it.visibleInPicker }
+
         fun resolveOsSystemLanguage(): String {
             return try {
                 val sysConf = android.content.res.Resources.getSystem().configuration
@@ -358,15 +366,15 @@ enum class AppLanguage(
     }
 
     fun effectiveShortBadge(): String {
-        if (this != SYSTEM) return shortBadge
+        if (this != SYSTEM && visibleInPicker) return shortBadge
         val code = effectiveLanguageCode()
         return entries.firstOrNull { it.code == code }?.shortBadge ?: "EN"
     }
 
     fun effectiveFlag(): String {
-        if (this != SYSTEM) return flag
+        if (this != SYSTEM && visibleInPicker) return flag
         val code = effectiveLanguageCode()
-        return entries.firstOrNull { it.code == code }?.flag ?: "◈"
+        return entries.firstOrNull { it.code == code }?.flag ?: "🇺🇸"
     }
 
     fun resolveTranslateTargetCode(): String {

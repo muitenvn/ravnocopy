@@ -329,7 +329,7 @@ internal fun HudSegmentedControl(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     bgColor: Color = HudSurface,
-    minButtonHeight: Dp = 34.dp,
+    minButtonHeight: Dp = 36.dp,
     fontSize: TextUnit = 12.sp,
     tagPrefix: String? = null
 ) {
@@ -338,38 +338,26 @@ internal fun HudSegmentedControl(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = minButtonHeight)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) HudSelBg else Color.Transparent)
-                    .gamepadClickable(
-                        cornerRadius = 9.dp,
-                        onStepHorizontal = { dir ->
-                            val next = (selectedIndex + dir).coerceIn(0, options.lastIndex)
-                            if (next != selectedIndex) onSelect(next)
-                        }
-                    ) { onSelect(idx) }
-                    .then(if (tagPrefix != null) Modifier.testTag("${tagPrefix}_$idx") else Modifier)
-                    .padding(horizontal = 4.dp, vertical = 5.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    color = if (selected) HudAccent else HudMuted,
-                    fontSize = fontSize,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
+            RavnoSelectableSegment(
+                label = label,
+                selected = selected,
+                onClick = { onSelect(idx) },
+                cornerRadius = 9.dp,
+                minHeight = minButtonHeight,
+                fontSize = fontSize,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                testTagName = if (tagPrefix != null) "${tagPrefix}_$idx" else null,
+                onStepHorizontal = { dir ->
+                    val next = (selectedIndex + dir).coerceIn(0, options.lastIndex)
+                    if (next != selectedIndex) onSelect(next)
+                },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -381,11 +369,12 @@ internal fun HudSliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
+    stepSizeOverride: Float? = null,
     bgColor: Color = HudSurface,
     accentColor: Color = HudAccent,
     modifier: Modifier = Modifier
 ) {
-    val stepSize = ((valueRange.endInclusive - valueRange.start) / 20f).coerceAtLeast(0.01f)
+    val stepSize = stepSizeOverride ?: ((valueRange.endInclusive - valueRange.start) / 20f).coerceAtLeast(0.01f)
     Column(
         modifier = modifier
             .fillMaxWidth()

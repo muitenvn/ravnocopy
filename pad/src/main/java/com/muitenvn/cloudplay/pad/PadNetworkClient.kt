@@ -223,9 +223,11 @@ object PadNetworkClient {
 
     fun cycleLanguage(context: Context) {
         ensureInitialized(context)
-        val all = PadLanguage.entries
-        val curIdx = all.indexOf(_state.value.language).coerceAtLeast(0)
-        val next = all[(curIdx + 1) % all.size]
+        val visible = PadLanguage.visibleEntries
+        val current = _state.value.language
+        val effectiveCurrent = if (current.visibleInPicker) current else PadLanguage.ENGLISH
+        val curIdx = visible.indexOf(effectiveCurrent).coerceAtLeast(0)
+        val next = visible[(curIdx + 1) % visible.size]
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

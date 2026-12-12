@@ -1056,12 +1056,13 @@ internal fun TvSettingsScreen(
                         }
 
                         item(key = "tv_set_app_language") {
-                            val appLangs = AppLanguage.entries
-                            val curIdx = appLangs.indexOf(config.appLanguage).coerceAtLeast(0)
+                            val appLangs = AppLanguage.visibleEntries
+                            val effectiveLang = if (config.appLanguage.visibleInPicker) config.appLanguage else AppLanguage.ENGLISH
+                            val curIdx = appLangs.indexOf(effectiveLang).coerceAtLeast(0)
                             TvSettingSliderRow(
                                 title = config.tr("Ngôn ngữ ứng dụng Ravno", "Ravno App Language"),
                                 subtitle = config.tr("Dùng ◀ ▶ hoặc bấm A để đổi ngôn ngữ hiển thị của ứng dụng.", "Use ◀ ▶ or press A to switch app language."),
-                                valueText = "${config.appLanguage.effectiveFlag()} ${config.appLanguage.localizedTitle(isEn)}",
+                                valueText = "${effectiveLang.effectiveFlag()} ${effectiveLang.localizedTitle(isEn)}",
                                 fraction = curIdx.toFloat() / appLangs.lastIndex.coerceAtLeast(1).toFloat(),
                                 onStep = { dir ->
                                     val next = (curIdx + dir + appLangs.size) % appLangs.size

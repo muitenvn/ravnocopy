@@ -1,11 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -17,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -30,33 +35,30 @@ import com.example.data.GameOptimizationProfile
 import com.example.data.GamepadGenreSizeTier
 import com.example.data.GamepadLayoutMode
 import com.example.data.GyroControlMode
+import com.example.data.RecordingCaptureEngine
+import com.example.data.RecordingStreamAspect
+import com.example.data.ScreenRecordQuality
 import com.example.data.SettingsRepository
 import com.example.data.XboxWebUiMode
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlin.math.roundToInt
 
 /**
- * Tab "Điều khiển" trong Menu nổi mở rộng (chuẩn hud-mockup.html).
+ * Tab "Tay cầm" trong bảng điều khiển trong game thống nhất.
+ * Giữ duy nhất 1 chỗ cho Tay cầm ảo, cỡ nút, độ mờ, Gyro và chế độ điều khiển Fortnite.
  */
 @Composable
-internal fun HudControlsTabContent(
+internal fun HudGamepadTabContent(
     config: AppConfig,
     activeGameKey: String? = null,
     virtualControllerEnabled: Boolean,
-    translationActive: Boolean,
-    translatedCount: Int,
     gameProfile: GameOptimizationProfile?,
-    xboxWebUiMode: XboxWebUiMode,
     onInteraction: () -> Unit,
     onToggleVirtualController: () -> Unit,
-    onSelectFortniteControlMode: (Boolean) -> Unit,
-    onToggleTranslation: (Boolean) -> Unit,
-    onOpenTranslator: () -> Unit,
-    onSelectXboxWebUiMode: (XboxWebUiMode) -> Unit,
-    onToggleOrientation: () -> Unit
+    onSelectFortniteControlMode: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HudSectionLabel(config.tr("Tay cầm ảo", "Virtual Gamepad"))
+        HudSectionLabel(stringResource(R.string.qs_virtual_gamepad))
 
         HudSegmentedControl(
             options = listOf(
@@ -288,8 +290,65 @@ internal fun HudControlsTabContent(
                 tagPrefix = "hud_fortnite_mode_seg"
             )
         }
+    }
+}
 
-        // Dịch giao diện Xbox · N mục + nút Chi tiết + công tắc
+/**
+ * Tab "Công cụ" trong bảng điều khiển trong game thống nhất.
+ * Gộp duy nhất 1 chỗ cho Dịch giao diện Xbox, Giao diện web Xbox, Quay màn hình (đầy đủ chế độ/tỉ lệ/chất lượng),
+ * Xoay màn hình, Giao diện TV, Pin/Nhiệt độ máy và Độ mờ nút nổi.
+ */
+@Composable
+internal fun HudToolsTabContent(
+    config: AppConfig,
+    translationActive: Boolean,
+    translatedCount: Int,
+    xboxWebUiMode: XboxWebUiMode,
+    batteryPercent: Int,
+    isBatteryCharging: Boolean,
+    isThermalSupported: Boolean,
+    thermalStatus: Int,
+    recorderState: com.example.cloudplay.ScreenRecorderState,
+    onInteraction: () -> Unit,
+    onToggleTranslation: (Boolean) -> Unit,
+    onOpenTranslator: () -> Unit,
+    onSelectXboxWebUiMode: (XboxWebUiMode) -> Unit,
+    onToggleRecording: () -> Unit,
+    onToggleOrientation: () -> Unit
+) {
+    val isEn = config.isEnglishUI()
+
+    val batteryVal = if (batteryPercent >= 0) {
+        if (isBatteryCharging) {
+            config.tr("$batteryPercent% · đang sạc", "$batteryPercent% · charging")
+        } else {
+            "$batteryPercent%"
+        }
+    } else {
+        "—%"
+    }
+    val batteryColor = when {
+        isBatteryCharging -> HudAccent
+        batteryPercent in 0..15 -> HudDanger
+        batteryPercent in 16..30 -> HudWarn
+        else -> HudInk
+    }
+
+    val (thermalText, thermalTier) = when {
+        !isThermalSupported -> config.tr("Chưa hỗ trợ", "N/A") to HudTagTier.NEUTRAL
+        thermalStatus >= 2 -> config.tr("Nóng", "Hot") to HudTagTier.BAD
+        thermalStatus == 1 -> config.tr("Ấm", "Warm") to HudTagTier.MID
+        else -> config.tr("Mát", "Cool") to HudTagTier.GOOD
+    }
+    val (thermalBadge, _) = when {
+        !isThermalSupported -> "—" to HudTagTier.NEUTRAL
+        thermalStatus >= 2 -> config.tr("Nên hạ", "Lower") to HudTagTier.BAD
+        thermalStatus == 1 -> config.tr("Chú ý", "Watch") to HudTagTier.MID
+        else -> config.tr("Tốt", "Good") to HudTagTier.GOOD
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Dịch giao diện Xbox (duy nhất 1 chỗ, kèm nút Chi tiết + công tắc)
         HudSurfaceRow(minHeight = 42.dp) {
             Column(
                 modifier = Modifier
@@ -297,7 +356,7 @@ internal fun HudControlsTabContent(
                     .padding(end = 6.dp)
             ) {
                 Text(
-                    text = config.tr("Dịch giao diện Xbox", "Translate Xbox UI"),
+                    text = stringResource(R.string.qs_translate_ui),
                     color = HudInk,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -334,28 +393,213 @@ internal fun HudControlsTabContent(
                         onInteraction()
                         onToggleTranslation(it)
                     },
-                    contentDescription = config.tr("Bật dịch giao diện Xbox", "Toggle Xbox UI translation")
+                    contentDescription = stringResource(R.string.qs_translate_ui)
                 )
             }
         }
 
-        HudSectionLabel(config.tr("Giao diện web Xbox", "Xbox Web UI"))
-        HudSegmentedControl(
-            options = listOf(
-                config.tr("Giao diện cũ", "Classic UI"),
-                config.tr("Giao diện mới", "New UI")
-            ),
-            selectedIndex = if (xboxWebUiMode == XboxWebUiMode.CLASSIC) 0 else 1,
-            onSelect = { idx ->
-                onInteraction()
-                val next = if (idx == 0) XboxWebUiMode.CLASSIC else XboxWebUiMode.NEW_UI
-                if (next != xboxWebUiMode) {
-                    onSelectXboxWebUiMode(next)
-                }
-            },
-            tagPrefix = "hud_ui_mode"
-        )
+        // Giao diện web Xbox (duy nhất 1 chỗ)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(HudSurface)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.qs_xbox_web_ui),
+                color = HudInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            HudSegmentedControl(
+                options = listOf(
+                    stringResource(R.string.qs_xbox_ui_classic),
+                    stringResource(R.string.qs_xbox_ui_new)
+                ),
+                selectedIndex = if (xboxWebUiMode == XboxWebUiMode.CLASSIC) 0 else 1,
+                onSelect = { idx ->
+                    onInteraction()
+                    val next = if (idx == 0) XboxWebUiMode.CLASSIC else XboxWebUiMode.NEW_UI
+                    if (next != xboxWebUiMode) {
+                        onSelectXboxWebUiMode(next)
+                    }
+                },
+                bgColor = HudSurface2,
+                tagPrefix = "hud_ui_mode"
+            )
+            Text(
+                text = stringResource(R.string.qs_xbox_web_ui_note),
+                color = HudFaint,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
+        // Quay màn hình (gộp đầy đủ chế độ, tỉ lệ, chất lượng và nút Quay/Dừng)
+        HudSectionLabel(stringResource(R.string.qs_group_recording))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(HudSurface)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.record_mode_title),
+                color = HudInk,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val recModes = RecordingCaptureEngine.entries
+            HudSegmentedControl(
+                options = listOf(
+                    stringResource(R.string.record_mode_screen_title),
+                    stringResource(R.string.record_mode_xbox_title)
+                ),
+                selectedIndex = recModes.indexOf(config.recordingCaptureEngine).coerceAtLeast(0),
+                onSelect = { idx ->
+                    onInteraction()
+                    recModes.getOrNull(idx)?.let { SettingsRepository.updateRecordingCaptureEngine(it) }
+                },
+                bgColor = HudSurface2,
+                tagPrefix = "hud_record_mode_seg"
+            )
+            Text(
+                text = if (config.recordingCaptureEngine == RecordingCaptureEngine.DIRECT_STREAM) {
+                    stringResource(R.string.record_mode_xbox_desc)
+                } else {
+                    stringResource(R.string.record_mode_screen_desc)
+                },
+                color = HudFaint,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (config.recordingCaptureEngine == RecordingCaptureEngine.DIRECT_STREAM) {
+                Text(
+                    text = stringResource(R.string.record_aspect_title),
+                    color = HudInk,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val aspectEntries = RecordingStreamAspect.entries
+                HudSegmentedControl(
+                    options = listOf(
+                        stringResource(R.string.record_aspect_original),
+                        stringResource(R.string.record_aspect_crop),
+                        stringResource(R.string.record_aspect_stretch)
+                    ),
+                    selectedIndex = aspectEntries.indexOf(config.recordingStreamAspect).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        onInteraction()
+                        aspectEntries.getOrNull(idx)?.let { SettingsRepository.updateRecordingStreamAspect(it) }
+                    },
+                    bgColor = HudSurface2,
+                    tagPrefix = "hud_record_aspect_seg"
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.qs_record_quality),
+                color = HudInk,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val recQualities = ScreenRecordQuality.entries
+            HudSegmentedControl(
+                options = recQualities.map { it.id },
+                selectedIndex = recQualities.indexOf(config.screenRecordQuality).coerceAtLeast(0),
+                onSelect = { idx ->
+                    onInteraction()
+                    recQualities.getOrNull(idx)?.let { SettingsRepository.updateScreenRecordQuality(it) }
+                },
+                bgColor = HudSurface2,
+                tagPrefix = "hud_record_quality_seg"
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (recorderState.isRecording) {
+                    val m = recorderState.elapsedSeconds / 60
+                    val s = recorderState.elapsedSeconds % 60
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(HudDanger)
+                        )
+                        Text(
+                            text = stringResource(R.string.qs_recording_active),
+                            color = HudInk,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "%02d:%02d".format(m, s),
+                            color = HudDanger,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Text(
+                        text = config.screenRecordQuality.localizedShort(isEn),
+                        color = HudMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                }
+
+                HudButton(
+                    text = if (recorderState.isRecording) {
+                        stringResource(R.string.qs_btn_stop)
+                    } else {
+                        stringResource(R.string.qs_btn_record)
+                    },
+                    onClick = {
+                        onInteraction()
+                        onToggleRecording()
+                    },
+                    style = if (recorderState.isRecording) HudButtonStyle.DANGER else HudButtonStyle.MAIN,
+                    minHeight = 36.dp,
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("hud_record_button")
+                )
+            }
+        }
+
+        // Hiển thị & chuyển chế độ
         HudSurfaceRow(
             minHeight = 40.dp,
             onClick = {
@@ -420,73 +664,10 @@ internal fun HudControlsTabContent(
                 fontWeight = FontWeight.ExtraBold
             )
         }
-    }
-}
 
-/**
- * Tab "Máy" trong Menu nổi mở rộng (chuẩn hud-mockup.html).
- */
-@Composable
-internal fun HudDeviceTabContent(
-    config: AppConfig,
-    batteryPercent: Int,
-    isBatteryCharging: Boolean,
-    isThermalSupported: Boolean,
-    thermalStatus: Int,
-    networkStatus: com.example.cloudplay.NetworkOptimizerStatus,
-    recorderState: com.example.cloudplay.ScreenRecorderState,
-    onInteraction: () -> Unit,
-    onToggleWifiSpeedFirst: (Boolean) -> Unit,
-    onToggleRecording: () -> Unit
-) {
-    val batteryVal = if (batteryPercent >= 0) {
-        if (isBatteryCharging) {
-            config.tr("$batteryPercent% · đang sạc", "$batteryPercent% · charging")
-        } else {
-            "$batteryPercent%"
-        }
-    } else {
-        "—%"
-    }
-    val batteryColor = when {
-        isBatteryCharging -> HudAccent
-        batteryPercent in 0..15 -> HudDanger
-        batteryPercent in 16..30 -> HudWarn
-        else -> HudInk
-    }
+        // Thiết bị (Pin & Nhiệt độ)
+        HudSectionLabel(config.tr("Thiết bị", "Device"))
 
-    val (thermalText, thermalTier) = when {
-        !isThermalSupported -> config.tr("Chưa hỗ trợ", "N/A") to HudTagTier.NEUTRAL
-        thermalStatus >= 2 -> config.tr("Nóng", "Hot") to HudTagTier.BAD
-        thermalStatus == 1 -> config.tr("Ấm", "Warm") to HudTagTier.MID
-        else -> config.tr("Mát", "Cool") to HudTagTier.GOOD
-    }
-    val (thermalBadge, _) = when {
-        !isThermalSupported -> "—" to HudTagTier.NEUTRAL
-        thermalStatus >= 2 -> config.tr("Nên hạ", "Lower") to HudTagTier.BAD
-        thermalStatus == 1 -> config.tr("Chú ý", "Watch") to HudTagTier.MID
-        else -> config.tr("Tốt", "Good") to HudTagTier.GOOD
-    }
-
-    val netSummary = when {
-        networkStatus.isWifi -> {
-            val band = when (networkStatus.physicalType) {
-                com.example.cloudplay.PhysicalNetworkType.WIFI_6GHZ -> "Wi-Fi 6GHz"
-                com.example.cloudplay.PhysicalNetworkType.WIFI_5GHZ -> "Wi-Fi 5GHz"
-                com.example.cloudplay.PhysicalNetworkType.WIFI_2_4GHZ -> "Wi-Fi 2.4GHz"
-                else -> "Wi-Fi"
-            }
-            if (networkStatus.isWeakWifiSignal) config.tr("$band · sóng yếu", "$band · weak")
-            else config.tr("$band · sóng tốt", "$band · good")
-        }
-        networkStatus.isCellular -> {
-            if (networkStatus.isWeakCellularSignal) config.tr("4G/5G · sóng yếu", "4G/5G · weak")
-            else config.tr("4G/5G · ổn định", "4G/5G · stable")
-        }
-        else -> config.tr("Đang kết nối", "Active")
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HudSurfaceRow {
             Text(
                 text = config.tr("Pin", "Battery"),
@@ -526,72 +707,8 @@ internal fun HudDeviceTabContent(
             }
         }
 
-        HudSurfaceRow {
-            Text(
-                text = config.tr("Mạng", "Network"),
-                color = HudInk,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = netSummary,
-                color = if (networkStatus.isWeakWifiSignal || networkStatus.isWeakCellularSignal) HudWarn else HudMuted,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        HudSwitchRow(
-            title = config.tr("Ưu tiên phản hồi mượt", "Low-latency Wi-Fi lock"),
-            checked = config.wifiSpeedFirstPriority,
-            onCheckedChange = {
-                onInteraction()
-                onToggleWifiSpeedFirst(it)
-            }
-        )
-
-        HudSurfaceRow(minHeight = 42.dp) {
-            Text(
-                text = config.tr("Quay màn hình", "Screen recording"),
-                color = HudInk,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (recorderState.isRecording) {
-                    val m = recorderState.elapsedSeconds / 60
-                    val s = recorderState.elapsedSeconds % 60
-                    Text(
-                        text = "● %02d:%02d".format(m, s),
-                        color = HudDanger,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JetBrainsMonoFontFamily
-                    )
-                }
-                HudButton(
-                    text = if (recorderState.isRecording) {
-                        config.tr("Dừng", "Stop")
-                    } else {
-                        config.tr("Quay", "Record")
-                    },
-                    onClick = {
-                        onInteraction()
-                        onToggleRecording()
-                    },
-                    style = if (recorderState.isRecording) HudButtonStyle.DANGER else HudButtonStyle.DEFAULT,
-                    minHeight = 32.dp,
-                    fontSize = 12.sp
-                )
-            }
-        }
-
-        HudSectionLabel(config.tr("Menu nổi", "Floating HUD"))
+        // Nút nổi (độ mờ & kéo thả)
+        HudSectionLabel(config.tr("Nút nổi", "Floating button"))
 
         HudSliderRow(
             label = config.tr("Độ mờ khi không chạm", "Idle opacity"),

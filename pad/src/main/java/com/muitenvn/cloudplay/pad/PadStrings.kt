@@ -12,24 +12,27 @@ import java.util.Locale
 enum class PadLanguage(
     val code: String,
     val badge: String,
-    val displayName: String
+    val displayName: String,
+    val visibleInPicker: Boolean = false
 ) {
-    SYSTEM("system", "AUTO", "System"),
-    VIETNAMESE("vi", "VI", "Tiếng Việt"),
-    ENGLISH("en", "EN", "English"),
-    SPANISH("es", "ES", "Español"),
-    PORTUGUESE("pt", "PT", "Português"),
-    FRENCH("fr", "FR", "Français"),
-    GERMAN("de", "DE", "Deutsch"),
-    JAPANESE("ja", "JA", "日本語"),
-    KOREAN("ko", "KO", "한국어"),
-    CHINESE("zh", "ZH", "中文"),
-    INDONESIAN("id", "ID", "Indonesia"),
-    THAI("th", "TH", "ไทย"),
-    RUSSIAN("ru", "RU", "Русский");
+    SYSTEM("system", "AUTO", "System", visibleInPicker = true),
+    VIETNAMESE("vi", "VI", "Tiếng Việt", visibleInPicker = true),
+    ENGLISH("en", "EN", "English", visibleInPicker = true),
+    SPANISH("es", "ES", "Español", visibleInPicker = false),
+    PORTUGUESE("pt", "PT", "Português", visibleInPicker = false),
+    FRENCH("fr", "FR", "Français", visibleInPicker = false),
+    GERMAN("de", "DE", "Deutsch", visibleInPicker = false),
+    JAPANESE("ja", "JA", "日本語", visibleInPicker = false),
+    KOREAN("ko", "KO", "한국어", visibleInPicker = false),
+    CHINESE("zh", "ZH", "中文", visibleInPicker = false),
+    INDONESIAN("id", "ID", "Indonesia", visibleInPicker = false),
+    THAI("th", "TH", "ไทย", visibleInPicker = false),
+    RUSSIAN("ru", "RU", "Русский", visibleInPicker = false);
 
     fun effectiveCode(): String {
-        if (this != SYSTEM) return code
+        if (this != SYSTEM) {
+            return if (visibleInPicker) code else ENGLISH.code
+        }
         val sys = try {
             val conf = Resources.getSystem().configuration
             val loc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !conf.locales.isEmpty) {
@@ -43,7 +46,20 @@ enum class PadLanguage(
             Locale.getDefault().language.lowercase(Locale.ROOT)
         }
         val norm = if (sys == "in") "id" else sys
-        return entries.firstOrNull { it != SYSTEM && norm.startsWith(it.code) }?.code ?: "en"
+        return entries.firstOrNull {
+            it != SYSTEM && it.visibleInPicker && norm.startsWith(it.code)
+        }?.code ?: ENGLISH.code
+    }
+
+    fun effectiveBadge(): String = when {
+        this == SYSTEM -> badge
+        visibleInPicker -> badge
+        else -> ENGLISH.badge
+    }
+
+    companion object {
+        val visibleEntries: List<PadLanguage>
+            get() = entries.filter { it.visibleInPicker }
     }
 }
 

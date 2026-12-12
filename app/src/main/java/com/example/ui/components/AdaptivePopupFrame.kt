@@ -1135,11 +1135,12 @@ fun AdaptiveLanguagePickerDialog(
 ) {
     val activeLabel = stringResource(R.string.menu_item_active)
     val options = remember(currentLanguage, isEnUi, activeLabel) {
-        AppLanguage.entries.map { langOption ->
+        val effectiveCurrent = if (currentLanguage.visibleInPicker) currentLanguage else AppLanguage.ENGLISH
+        AppLanguage.visibleEntries.map { langOption ->
             PopupMenuOption(
                 id = langOption.code,
                 label = langOption.localizedTitle(isEnUi),
-                isSelected = currentLanguage == langOption,
+                isSelected = effectiveCurrent == langOption,
                 activeBadge = activeLabel,
                 leadingText = langOption.flag,
                 testTag = "topbar_lang_item_${langOption.code}",

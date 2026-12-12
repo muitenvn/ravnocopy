@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -14,13 +15,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,14 +43,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,8 +65,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +84,8 @@ import com.example.data.AppConfig
 import com.example.data.AppLogger
 import com.example.data.SettingsRepository
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.RavnoColors
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.rememberXboxMotionEnabled
 import com.example.ui.theme.xboxPressScale
 import com.example.vpn.VpnConnectionState
@@ -106,9 +106,9 @@ enum class HudDockedEdge {
 
 private enum class HudExpandedTab {
     NETWORK,
-    CONTROLS,
     IMAGE,
-    DEVICE
+    GAMEPAD,
+    TOOLS
 }
 
 @Composable
@@ -118,10 +118,10 @@ fun FloatingHud(
     activeGameKey: String? = null,
     virtualControllerEnabled: Boolean,
     physicalControllerConnected: Boolean,
-    controllerName: String,
+    @Suppress("UNUSED_PARAMETER") controllerName: String,
     onToggleNetwork: () -> Unit,
     onToggleVirtualController: () -> Unit,
-    onOpenSettings: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onOpenSettings: () -> Unit = {},
     onNavigateHome: () -> Unit,
     onReloadPage: () -> Unit,
     onToggleClarityBoost: (Boolean) -> Unit,
@@ -164,17 +164,17 @@ fun FloatingHud(
     var showExitConfirmDialog by remember { mutableStateOf(false) }
     var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var isInteracting by remember { mutableStateOf(true) }
-    var prevLoggedHudMode by remember { mutableStateOf(hudMode) }
+    var prevLoggedOpen by remember { mutableStateOf(false) }
 
-    val compactExpandFocusRequester = remember { FocusRequester() }
     val expandedFirstTabFocusRequester = remember { FocusRequester() }
-    val cancelExitFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(hudMode, showExitConfirmDialog) {
-        onHudOpenStateChanged(hudMode != HudMode.MINIMIZED || showExitConfirmDialog)
-        if (prevLoggedHudMode != hudMode) {
-            AppLogger.info("UI", "HUD: ${prevLoggedHudMode.name} -> ${hudMode.name}")
-            prevLoggedHudMode = hudMode
+    val isPanelOpen = hudMode != HudMode.MINIMIZED
+
+    LaunchedEffect(isPanelOpen, showExitConfirmDialog) {
+        onHudOpenStateChanged(isPanelOpen || showExitConfirmDialog)
+        if (prevLoggedOpen != isPanelOpen) {
+            AppLogger.info("UI", "InGamePanel: ${if (isPanelOpen) "OPEN" else "CLOSED"}")
+            prevLoggedOpen = isPanelOpen
         }
     }
 
@@ -187,13 +187,19 @@ fun FloatingHud(
             isInteracting = true
             if (showExitConfirmDialog) {
                 showExitConfirmDialog = false
-            } else if (hudMode == HudMode.MINIMIZED) {
-                dockedEdge = HudDockedEdge.NONE
+            } else if (!isPanelOpen) {
                 hudMode = HudMode.EXPANDED
             } else {
                 hudMode = HudMode.MINIMIZED
             }
         }
+    }
+
+    // Back / B button closes the unified right-side panel cleanly
+    BackHandler(enabled = isPanelOpen && !showExitConfirmDialog) {
+        lastInteractionTime = System.currentTimeMillis()
+        isInteracting = true
+        hudMode = HudMode.MINIMIZED
     }
 
     // Theo dõi nhiệt độ máy (API 29+) & pin
@@ -328,9 +334,9 @@ fun FloatingHud(
         isInteracting = true
     }
 
-    // Tự mờ theo config.hudIdleOpacity sau 3s không chạm
-    LaunchedEffect(lastInteractionTime, hudMode) {
-        if (hudMode != HudMode.EXPANDED) {
+    // Tự mờ theo config.hudIdleOpacity sau 3s không chạm khi đang thu gọn
+    LaunchedEffect(lastInteractionTime, isPanelOpen) {
+        if (!isPanelOpen) {
             delay(3000)
             isInteracting = false
         } else {
@@ -339,7 +345,7 @@ fun FloatingHud(
     }
 
     val idleAlpha = config.hudIdleOpacity.coerceIn(0.15f, 0.90f)
-    val targetAlpha = if (isInteracting || isDragging || hudMode == HudMode.EXPANDED) 1.0f else idleAlpha
+    val targetAlpha = if (isInteracting || isDragging || isPanelOpen) 1.0f else idleAlpha
     val hudAlpha by animateFloatAsState(
         targetValue = targetAlpha,
         animationSpec = tween(if (lowEndDeviceMode) 0 else 280),
@@ -362,7 +368,6 @@ fun FloatingHud(
         val edgeMarginPx = with(density) { 8.dp.toPx() }
         val safeLeftPx = (safeInsets.getLeft(density, layoutDirection).toFloat() + edgeMarginPx).coerceAtLeast(edgeMarginPx)
         val safeTopPx = (safeInsets.getTop(density).toFloat() + edgeMarginPx).coerceAtLeast(edgeMarginPx)
-        val safeRightPx = (safeInsets.getRight(density, layoutDirection).toFloat() + edgeMarginPx).coerceAtLeast(edgeMarginPx)
         val safeBottomPx = (safeInsets.getBottom(density).toFloat() + edgeMarginPx).coerceAtLeast(edgeMarginPx)
 
         val rightScreenEdgeX = (maxWidthPx - hudWidthPx.toFloat()).coerceAtLeast(0f)
@@ -392,7 +397,7 @@ fun FloatingHud(
                     val isFirstInit = lastOrientationPortrait == null
                     lastOrientationPortrait = isPortrait
                     if (isFirstInit) {
-                        offsetX = safeLeftPx
+                        offsetX = (rightScreenEdgeX - edgeMarginPx).coerceAtLeast(safeLeftPx)
                         offsetY = if (isPortrait) portraitDefaultY else safeTopPx
                     } else {
                         offsetX = offsetX.coerceIn(0f, rightScreenEdgeX)
@@ -416,94 +421,88 @@ fun FloatingHud(
             label = "hud_offset_y"
         )
         val isAnchoredRight = (offsetX + hudWidthPx / 2f) > (maxWidthPx * 0.5f)
-        val isNearEdgeForDock = isDragging && hudMode != HudMode.EXPANDED &&
+        val isNearEdgeForDock = isDragging && !isPanelOpen &&
             (offsetX <= edgeDockThresholdPx || offsetX >= (rightScreenEdgeX - edgeDockThresholdPx))
 
-        if (dockedEdge != HudDockedEdge.NONE && hudMode == HudMode.MINIMIZED) {
-            val isRight = dockedEdge == HudDockedEdge.RIGHT
-            val handleWidth = 22.dp
-            val handleHeight = 52.dp
-            val handleX = if (isRight) {
-                (maxWidthPx - with(density) { handleWidth.toPx() }).roundToInt().coerceAtLeast(0)
-            } else {
-                0
-            }
-            val handleShape = if (isRight) {
-                RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
-            } else {
-                RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
-            }
-            Surface(
-                modifier = Modifier
-                    .offset { IntOffset(handleX, animatedOffsetY.roundToInt()) }
-                    .size(width = handleWidth, height = handleHeight)
-                    .graphicsLayer { alpha = hudAlpha }
-                    .clip(handleShape)
-                    .clickable {
-                        markUserInteraction()
-                        offsetX = if (isRight) {
-                            (rightScreenEdgeX - restorePaddingPx).coerceAtLeast(safeLeftPx)
-                        } else {
-                            safeLeftPx
-                        }
-                        dockedEdge = HudDockedEdge.NONE
-                        hudMode = HudMode.COMPACT
-                    }
-                    .testTag("hud_edge_dock_handle"),
-                shape = handleShape,
-                color = HudPanelBg,
-                border = BorderStroke(1.dp, HudLine),
-                shadowElevation = 0.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isRight) {
-                            Icons.AutoMirrored.Filled.KeyboardArrowLeft
-                        } else {
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight
-                        },
-                        contentDescription = config.tr("Mở menu nhanh", "Open quick menu"),
-                        tint = HudAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
+        if (!isPanelOpen) {
+            // ── MỘT NÚT NỔI DUY NHẤT (thu gọn hoặc dính mép) ───────────────────────
+            if (dockedEdge != HudDockedEdge.NONE) {
+                val isRight = dockedEdge == HudDockedEdge.RIGHT
+                val handleWidth = 22.dp
+                val handleHeight = 52.dp
+                val handleX = if (isRight) {
+                    (maxWidthPx - with(density) { handleWidth.toPx() }).roundToInt().coerceAtLeast(0)
+                } else {
+                    0
                 }
-            }
-        } else {
-            val containerShape = when (hudMode) {
-                HudMode.MINIMIZED -> RoundedCornerShape(20.dp)
-                HudMode.COMPACT -> RoundedCornerShape(18.dp)
-                HudMode.EXPANDED -> RoundedCornerShape(20.dp)
-            }
-
-            Column(
-                modifier = Modifier
-                    .offset { IntOffset(animatedOffsetX.roundToInt(), animatedOffsetY.roundToInt()) }
-                    .onGloballyPositioned { coords ->
-                        if (coords.size.width > 0 && coords.size.height > 0) {
-                            hudWidthPx = coords.size.width
-                            hudHeightPx = coords.size.height
+                val handleShape = if (isRight) {
+                    RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+                } else {
+                    RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+                }
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset(handleX, animatedOffsetY.roundToInt()) }
+                        .size(width = handleWidth, height = handleHeight)
+                        .graphicsLayer { alpha = hudAlpha }
+                        .clip(handleShape)
+                        .clickable {
+                            markUserInteraction()
+                            offsetX = if (isRight) {
+                                (rightScreenEdgeX - restorePaddingPx).coerceAtLeast(safeLeftPx)
+                            } else {
+                                safeLeftPx
+                            }
+                            dockedEdge = HudDockedEdge.NONE
+                            hudMode = HudMode.EXPANDED
                         }
-                    }
-                    .graphicsLayer { alpha = if (isNearEdgeForDock) 0.65f else hudAlpha }
-                    .pointerInput(maxWidthPx, maxHeightPx, rightScreenEdgeX, safeLeftPx, safeTopPx, maxBoundY, edgeDockThresholdPx, hudMode) {
-                        detectDragGestures(
-                            onDragStart = {
-                                isDragging = true
-                                markUserInteraction()
+                        .testTag("hud_edge_dock_handle"),
+                    shape = handleShape,
+                    color = HudPanelBg,
+                    border = BorderStroke(1.dp, HudLine),
+                    shadowElevation = 0.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isRight) {
+                                Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                            } else {
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight
                             },
-                            onDragEnd = {
-                                isDragging = false
-                                markUserInteraction()
-                                if (hudMode != HudMode.EXPANDED) {
+                            contentDescription = config.tr("Mở bảng điều khiển", "Open control panel"),
+                            tint = HudAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            } else {
+                val pillShape = RoundedCornerShape(20.dp)
+                Column(
+                    modifier = Modifier
+                        .offset { IntOffset(animatedOffsetX.roundToInt(), animatedOffsetY.roundToInt()) }
+                        .onGloballyPositioned { coords ->
+                            if (coords.size.width > 0 && coords.size.height > 0) {
+                                hudWidthPx = coords.size.width
+                                hudHeightPx = coords.size.height
+                            }
+                        }
+                        .graphicsLayer { alpha = if (isNearEdgeForDock) 0.65f else hudAlpha }
+                        .pointerInput(maxWidthPx, maxHeightPx, rightScreenEdgeX, safeLeftPx, safeTopPx, maxBoundY, edgeDockThresholdPx) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    isDragging = true
+                                    markUserInteraction()
+                                },
+                                onDragEnd = {
+                                    isDragging = false
+                                    markUserInteraction()
                                     when {
                                         offsetX <= edgeDockThresholdPx -> {
                                             offsetX = 0f
-                                            hudMode = HudMode.MINIMIZED
                                             dockedEdge = HudDockedEdge.LEFT
                                         }
                                         offsetX >= (rightScreenEdgeX - edgeDockThresholdPx) -> {
                                             offsetX = rightScreenEdgeX
-                                            hudMode = HudMode.MINIMIZED
                                             dockedEdge = HudDockedEdge.RIGHT
                                         }
                                         else -> {
@@ -511,391 +510,355 @@ fun FloatingHud(
                                             offsetX = offsetX.coerceIn(0f, rightScreenEdgeX)
                                         }
                                     }
-                                } else {
-                                    offsetX = offsetX.coerceIn(0f, rightScreenEdgeX)
-                                }
-                                offsetY = offsetY.coerceIn(safeTopPx, maxBoundY)
-                            },
-                            onDragCancel = {
-                                isDragging = false
-                                markUserInteraction()
-                                offsetX = offsetX.coerceIn(0f, rightScreenEdgeX)
-                                offsetY = offsetY.coerceIn(safeTopPx, maxBoundY)
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                markUserInteraction()
-                                offsetX = (offsetX + dragAmount.x).coerceIn(0f, rightScreenEdgeX)
-                                offsetY = (offsetY + dragAmount.y).coerceIn(safeTopPx, maxBoundY)
-                            }
-                        )
-                    },
-                horizontalAlignment = if (isAnchoredRight) Alignment.End else Alignment.Start
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .clip(containerShape)
-                        .border(
-                            1.dp,
-                            if (isNearEdgeForDock) HudAccent else HudLine,
-                            containerShape
-                        )
-                        .testTag("floating_hud_container"),
-                    shape = containerShape,
-                    color = HudPanelBg,
-                    shadowElevation = 0.dp
-                ) {
-                    when (hudMode) {
-                        HudMode.MINIMIZED -> {
-                            HudMinimizedPill(
-                                config = config,
-                                telemetry = telemetry,
-                                isAnchoredRight = isAnchoredRight,
-                                motionEnabled = motionEnabled,
-                                onExpandToCompact = {
+                                    offsetY = offsetY.coerceIn(safeTopPx, maxBoundY)
+                                },
+                                onDragCancel = {
+                                    isDragging = false
                                     markUserInteraction()
-                                    hudMode = HudMode.COMPACT
+                                    offsetX = offsetX.coerceIn(0f, rightScreenEdgeX)
+                                    offsetY = offsetY.coerceIn(safeTopPx, maxBoundY)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    markUserInteraction()
+                                    offsetX = (offsetX + dragAmount.x).coerceIn(0f, rightScreenEdgeX)
+                                    offsetY = (offsetY + dragAmount.y).coerceIn(safeTopPx, maxBoundY)
                                 }
                             )
-                        }
+                        },
+                    horizontalAlignment = if (isAnchoredRight) Alignment.End else Alignment.Start
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(pillShape)
+                            .border(
+                                1.dp,
+                                if (isNearEdgeForDock) HudAccent else HudLine,
+                                pillShape
+                            )
+                            .testTag("floating_hud_container"),
+                        shape = pillShape,
+                        color = HudPanelBg,
+                        shadowElevation = 0.dp
+                    ) {
+                        HudMinimizedPill(
+                            config = config,
+                            telemetry = telemetry,
+                            recorderState = recorderState,
+                            isAnchoredRight = isAnchoredRight,
+                            motionEnabled = motionEnabled,
+                            onOpenPanel = {
+                                markUserInteraction()
+                                hudMode = HudMode.EXPANDED
+                            }
+                        )
+                    }
 
-                        HudMode.COMPACT -> {
-                            GamepadSurfaceController(
-                                enabled = !showExitConfirmDialog,
-                                defaultFocusRequester = compactExpandFocusRequester,
-                                autoRequestDefaultFocus = true,
-                                onBackPress = {
-                                    markUserInteraction()
-                                    hudMode = HudMode.MINIMIZED
-                                }
+                    // Banner cảnh báo nhỏ tự ẩn (nhiệt độ / pin yếu / chuyển mạng)
+                    val currentBanner = autoHudBannerText
+                    if (currentBanner != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        HudNoteCard(
+                            text = currentBanner,
+                            isWarning = true,
+                            onClick = { autoHudBannerText = null },
+                            modifier = Modifier
+                                .widthIn(max = 270.dp)
+                                .testTag(autoHudBannerTag)
+                        )
+                    }
+                }
+            }
+        } else {
+            // ── MỘT BẢNG ĐIỀU KHIỂN THỐNG NHẤT BÊN PHẢI (4 TAB: Mạng, Hình ảnh, Tay cầm, Công cụ) ──
+            val panelWidth = (screenMaxWidth * 0.48f)
+                .coerceIn(304.dp, 404.dp)
+                .coerceAtMost((screenMaxWidth - 16.dp).coerceAtLeast(260.dp))
+            val bodyScrollState = rememberScrollState()
+            val isThermalWarmOrHot = isThermalSupported && thermalStatus >= 1
+            val panelShape = RoundedCornerShape(18.dp)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(HudScrimColor)
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            markUserInteraction()
+                            hudMode = HudMode.MINIMIZED
+                        }
+                    }
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                GamepadSurfaceController(
+                    enabled = !showExitConfirmDialog,
+                    defaultFocusRequester = expandedFirstTabFocusRequester,
+                    autoRequestDefaultFocus = true,
+                    onPreviousTab = {
+                        markUserInteraction()
+                        val allTabs = HudExpandedTab.entries
+                        val curIdx = allTabs.indexOf(activeTab).coerceAtLeast(0)
+                        activeTab = allTabs[(curIdx - 1 + allTabs.size) % allTabs.size]
+                    },
+                    onNextTab = {
+                        markUserInteraction()
+                        val allTabs = HudExpandedTab.entries
+                        val curIdx = allTabs.indexOf(activeTab).coerceAtLeast(0)
+                        activeTab = allTabs[(curIdx + 1) % allTabs.size]
+                    },
+                    onBackPress = {
+                        markUserInteraction()
+                        hudMode = HudMode.MINIMIZED
+                    }
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .width(panelWidth)
+                            .fillMaxHeight()
+                            .clip(panelShape)
+                            .border(1.dp, RavnoColors.Line, panelShape)
+                            .pointerInput(Unit) { detectTapGestures {} }
+                            .testTag("floating_hud_container"),
+                        shape = panelShape,
+                        color = RavnoColors.Surface,
+                        shadowElevation = 0.dp
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Header cố định trên cùng: Ping trực tiếp + thời gian quay (nếu có) + nút Đóng
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                HudCompactRail(
-                                    config = config,
-                                    telemetry = telemetry,
-                                    isAnchoredRight = isAnchoredRight,
-                                    maxHeight = (screenMaxHeight - 16.dp).coerceAtLeast(220.dp),
-                                    gamepadActive = virtualControllerEnabled || physicalControllerConnected,
-                                    recorderState = recorderState,
-                                    expandFocusRequester = compactExpandFocusRequester,
-                                    onExpand = {
-                                        markUserInteraction()
-                                        hudMode = HudMode.EXPANDED
-                                    },
-                                    onToggleGamepad = {
-                                        markUserInteraction()
-                                        onToggleVirtualController()
-                                    },
-                                    onToggleRecording = {
-                                        markUserInteraction()
-                                        onToggleRecording()
-                                    },
-                                    onReload = {
-                                        markUserInteraction()
-                                        onReloadPage()
-                                    },
-                                    onMinimize = {
+                                HudPingDotIndicator(
+                                    pingMs = if (telemetry.rttMs > 0) telemetry.rttMs else null,
+                                    hasSample = telemetry.hasStatsSample,
+                                    fontSize = 15.sp,
+                                    showMsSuffix = true
+                                )
+                                if (recorderState.isRecording) {
+                                    val mins = recorderState.elapsedSeconds / 60
+                                    val secs = recorderState.elapsedSeconds % 60
+                                    Text(
+                                        text = "● %02d:%02d".format(mins, secs),
+                                        color = HudDanger,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                HudPanelIconButton(
+                                    icon = Icons.Default.Close,
+                                    contentDescription = config.tr("Đóng bảng điều khiển", "Close control panel"),
+                                    onClick = {
                                         markUserInteraction()
                                         hudMode = HudMode.MINIMIZED
                                     },
-                                    onRequestExit = {
-                                        markUserInteraction()
-                                        showExitConfirmDialog = true
-                                    }
+                                    size = 38.dp,
+                                    modifier = Modifier.testTag("hud_minimize_48dp_button")
                                 )
                             }
-                        }
 
-                        HudMode.EXPANDED -> {
-                            val panelWidth = (screenMaxWidth - 16.dp).coerceIn(260.dp, 388.dp)
-                            val panelMaxHeight = (screenMaxHeight - 16.dp).coerceAtLeast(240.dp)
-                            val bodyScrollState = rememberScrollState()
-                            val isThermalWarmOrHot = isThermalSupported && thermalStatus >= 1
-
-                            GamepadSurfaceController(
-                                enabled = !showExitConfirmDialog,
-                                defaultFocusRequester = expandedFirstTabFocusRequester,
-                                autoRequestDefaultFocus = true,
-                                onPreviousTab = {
-                                    markUserInteraction()
-                                    val allTabs = HudExpandedTab.entries
-                                    val curIdx = allTabs.indexOf(activeTab).coerceAtLeast(0)
-                                    activeTab = allTabs[(curIdx - 1 + allTabs.size) % allTabs.size]
-                                },
-                                onNextTab = {
-                                    markUserInteraction()
-                                    val allTabs = HudExpandedTab.entries
-                                    val curIdx = allTabs.indexOf(activeTab).coerceAtLeast(0)
-                                    activeTab = allTabs[(curIdx + 1) % allTabs.size]
-                                },
-                                onBackPress = {
-                                    markUserInteraction()
-                                    hudMode = HudMode.MINIMIZED
-                                }
+                            // 4 Tabs thống nhất dùng RavnoSelectableSegment: Mạng | Hình ảnh | Tay cầm | Công cụ
+                            val tabs = listOf(
+                                HudExpandedTab.NETWORK to config.tr("Mạng", "Net"),
+                                HudExpandedTab.IMAGE to config.tr("Hình ảnh", "Image"),
+                                HudExpandedTab.GAMEPAD to config.tr("Tay cầm", "Gamepad"),
+                                HudExpandedTab.TOOLS to config.tr("Công cụ", "Tools")
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .width(panelWidth)
-                                        .heightIn(max = panelMaxHeight)
-                                ) {
-                                    // Header (.p-head)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        HudPingDotIndicator(
-                                            pingMs = if (telemetry.rttMs > 0) telemetry.rttMs else null,
-                                            hasSample = telemetry.hasStatsSample,
-                                            fontSize = 15.sp,
-                                            showMsSuffix = true
-                                        )
-                                        if (recorderState.isRecording) {
-                                            val mins = recorderState.elapsedSeconds / 60
-                                            val secs = recorderState.elapsedSeconds % 60
-                                            Text(
-                                                text = "● %02d:%02d".format(mins, secs),
-                                                color = HudDanger,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.weight(1f))
-                                        HudPanelIconButton(
-                                            icon = if (isAnchoredRight) {
-                                                Icons.AutoMirrored.Filled.KeyboardArrowRight
-                                            } else {
-                                                Icons.AutoMirrored.Filled.KeyboardArrowLeft
-                                            },
-                                            contentDescription = config.tr("Thu gọn", "Collapse"),
-                                            onClick = {
-                                                markUserInteraction()
-                                                hudMode = HudMode.COMPACT
-                                            },
-                                            modifier = Modifier.testTag("hud_collapse_48dp_button")
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(HudSurface2)
-                                                .gamepadClickable(cornerRadius = 12.dp) {
-                                                    markUserInteraction()
-                                                    hudMode = HudMode.MINIMIZED
-                                                }
-                                                .testTag("hud_minimize_48dp_button"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "─",
-                                                color = HudMuted,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-
-                                    // 4 Tabs (.tabs)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        val tabs = listOf(
-                                            HudExpandedTab.NETWORK to config.tr("Mạng", "Net"),
-                                            HudExpandedTab.CONTROLS to config.tr("Điều khiển", "Controls"),
-                                            HudExpandedTab.IMAGE to config.tr("Hình ảnh", "Image"),
-                                            HudExpandedTab.DEVICE to config.tr("Máy", "Device")
-                                        )
-                                        tabs.forEach { (tab, title) ->
-                                            val selected = activeTab == tab
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 34.dp)
-                                                    .clip(RoundedCornerShape(11.dp))
-                                                    .background(if (selected) HudSelBg else HudSurface)
-                                                    .gamepadClickable(
-                                                        cornerRadius = 11.dp,
-                                                        focusRequester = if (selected) expandedFirstTabFocusRequester else null,
-                                                        onStepHorizontal = { dir ->
-                                                            markUserInteraction()
-                                                            val curIdx = tabs.indexOfFirst { it.first == activeTab }.coerceAtLeast(0)
-                                                            val nextIdx = (curIdx + dir).coerceIn(0, tabs.lastIndex)
-                                                            if (nextIdx != curIdx) {
-                                                                activeTab = tabs[nextIdx].first
-                                                            }
-                                                        }
-                                                    ) {
-                                                        markUserInteraction()
-                                                        activeTab = tab
-                                                    }
-                                                    .testTag("hud_tab_${tab.name.lowercase()}")
-                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = title,
-                                                    color = if (selected) HudAccent else HudMuted,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                tabs.forEach { (tab, title) ->
+                                    val selected = activeTab == tab
+                                    RavnoSelectableSegment(
+                                        label = title,
+                                        selected = selected,
+                                        onClick = {
+                                            markUserInteraction()
+                                            activeTab = tab
+                                        },
+                                        cornerRadius = 10.dp,
+                                        minHeight = 36.dp,
+                                        fontSize = 12.sp,
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                        testTagName = "hud_tab_${tab.name.lowercase()}",
+                                        focusRequester = if (selected) expandedFirstTabFocusRequester else null,
+                                        onStepHorizontal = { dir ->
+                                            markUserInteraction()
+                                            val curIdx = tabs.indexOfFirst { it.first == activeTab }.coerceAtLeast(0)
+                                            val nextIdx = (curIdx + dir).coerceIn(0, tabs.lastIndex)
+                                            if (nextIdx != curIdx) {
+                                                activeTab = tabs[nextIdx].first
                                             }
-                                        }
-                                    }
-
-                                // Body (.p-body)
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .fillMaxWidth()
-                                        .verticalScroll(bodyScrollState)
-                                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    when (activeTab) {
-                                        HudExpandedTab.NETWORK -> HudNetworkTabContent(
-                                            config = config,
-                                            vpnState = vpnState,
-                                            networkStatus = networkStatus,
-                                            telemetry = telemetry,
-                                            adaptiveQualityState = adaptiveQualityState,
-                                            isThermalWarmOrHot = isThermalWarmOrHot,
-                                            onInteraction = ::markUserInteraction,
-                                            onToggleNetwork = onToggleNetwork
-                                        )
-
-                                        HudExpandedTab.CONTROLS -> HudControlsTabContent(
-                                            config = config,
-                                            activeGameKey = activeGameKey,
-                                            virtualControllerEnabled = virtualControllerEnabled,
-                                            translationActive = translationActive,
-                                            translatedCount = translatedCount,
-                                            gameProfile = gameProfile,
-                                            xboxWebUiMode = xboxWebUiMode,
-                                            onInteraction = ::markUserInteraction,
-                                            onToggleVirtualController = onToggleVirtualController,
-                                            onSelectFortniteControlMode = onSelectFortniteControlMode,
-                                            onToggleTranslation = onToggleTranslation,
-                                            onOpenTranslator = onOpenTranslator,
-                                            onSelectXboxWebUiMode = onSelectXboxWebUiMode,
-                                            onToggleOrientation = onToggleOrientation
-                                        )
-
-                                        HudExpandedTab.IMAGE -> HudImageTabContent(
-                                            config = config,
-                                            clarityBoostActive = clarityBoostActive,
-                                            hideStreamStats = hideStreamStats,
-                                            networkStatus = networkStatus,
-                                            adaptiveQualityState = adaptiveQualityState,
-                                            isThermalWarmOrHot = isThermalWarmOrHot,
-                                            onInteraction = ::markUserInteraction,
-                                            onSelectCellularMode = onSelectCellularMode,
-                                            onToggleClarityBoost = onToggleClarityBoost,
-                                            onToggleHideStreamStats = onToggleHideStreamStats,
-                                            onSelectLadderStep = onSelectLadderStep,
-                                            onToggleAutoAdapting = onToggleAutoAdapting
-                                        )
-
-                                        HudExpandedTab.DEVICE -> HudDeviceTabContent(
-                                            config = config,
-                                            batteryPercent = batteryPercent,
-                                            isBatteryCharging = isBatteryCharging,
-                                            isThermalSupported = isThermalSupported,
-                                            thermalStatus = thermalStatus,
-                                            networkStatus = networkStatus,
-                                            recorderState = recorderState,
-                                            onInteraction = ::markUserInteraction,
-                                            onToggleWifiSpeedFirst = onToggleWifiSpeedFirst,
-                                            onToggleRecording = onToggleRecording
-                                        )
-                                    }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
+                            }
 
-                                // Sticky Footer (.p-foot): Tải lại | Trang chủ | Cài đặt | Thoát
-                                Box(
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(RavnoColors.Line)
+                            )
+
+                            // Nội dung cuộn dọc của tab đang chọn
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(bodyScrollState)
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                when (activeTab) {
+                                    HudExpandedTab.NETWORK -> HudNetworkTabContent(
+                                        config = config,
+                                        vpnState = vpnState,
+                                        networkStatus = networkStatus,
+                                        telemetry = telemetry,
+                                        adaptiveQualityState = adaptiveQualityState,
+                                        isThermalWarmOrHot = isThermalWarmOrHot,
+                                        onInteraction = ::markUserInteraction,
+                                        onToggleWifiSpeedFirst = onToggleWifiSpeedFirst,
+                                        onToggleNetwork = onToggleNetwork
+                                    )
+
+                                    HudExpandedTab.IMAGE -> HudImageTabContent(
+                                        config = config,
+                                        clarityBoostActive = clarityBoostActive,
+                                        hideStreamStats = hideStreamStats,
+                                        networkStatus = networkStatus,
+                                        adaptiveQualityState = adaptiveQualityState,
+                                        isThermalWarmOrHot = isThermalWarmOrHot,
+                                        onInteraction = ::markUserInteraction,
+                                        onSelectCellularMode = onSelectCellularMode,
+                                        onToggleClarityBoost = onToggleClarityBoost,
+                                        onToggleHideStreamStats = onToggleHideStreamStats,
+                                        onSelectLadderStep = onSelectLadderStep,
+                                        onToggleAutoAdapting = onToggleAutoAdapting
+                                    )
+
+                                    HudExpandedTab.GAMEPAD -> HudGamepadTabContent(
+                                        config = config,
+                                        activeGameKey = activeGameKey,
+                                        virtualControllerEnabled = virtualControllerEnabled,
+                                        gameProfile = gameProfile,
+                                        onInteraction = ::markUserInteraction,
+                                        onToggleVirtualController = onToggleVirtualController,
+                                        onSelectFortniteControlMode = onSelectFortniteControlMode
+                                    )
+
+                                    HudExpandedTab.TOOLS -> HudToolsTabContent(
+                                        config = config,
+                                        translationActive = translationActive,
+                                        translatedCount = translatedCount,
+                                        xboxWebUiMode = xboxWebUiMode,
+                                        batteryPercent = batteryPercent,
+                                        isBatteryCharging = isBatteryCharging,
+                                        isThermalSupported = isThermalSupported,
+                                        thermalStatus = thermalStatus,
+                                        recorderState = recorderState,
+                                        onInteraction = ::markUserInteraction,
+                                        onToggleTranslation = onToggleTranslation,
+                                        onOpenTranslator = onOpenTranslator,
+                                        onSelectXboxWebUiMode = onSelectXboxWebUiMode,
+                                        onToggleRecording = {
+                                            val wasRecording = recorderState.isRecording
+                                            if (!wasRecording) {
+                                                hudMode = HudMode.MINIMIZED
+                                            }
+                                            onToggleRecording()
+                                        },
+                                        onToggleOrientation = onToggleOrientation
+                                    )
+                                }
+                            }
+
+                            // Thanh chân cố định: Tải lại | Trang chủ | Thoát (không lặp nút Cài đặt)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(RavnoColors.Line)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HudFooterActionButton(
+                                    icon = Icons.Default.Refresh,
+                                    label = config.tr("Tải lại", "Reload"),
+                                    onClick = {
+                                        markUserInteraction()
+                                        onReloadPage()
+                                    },
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(HudFootBorder)
+                                        .weight(1f)
+                                        .testTag("hud_expanded_reload_button")
                                 )
+                                HudFooterActionButton(
+                                    icon = Icons.Default.Home,
+                                    label = config.tr("Trang chủ", "Home"),
+                                    onClick = {
+                                        markUserInteraction()
+                                        showExitConfirmDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("hud_expanded_go_home_card")
+                                )
+                                HudFooterActionButton(
+                                    icon = Icons.AutoMirrored.Filled.ExitToApp,
+                                    label = config.tr("Thoát", "Exit"),
+                                    isDanger = true,
+                                    onClick = {
+                                        markUserInteraction()
+                                        AppLogger.info("UI", "HUD exit dialog opened")
+                                        showExitConfirmDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("hud_expanded_home_button")
+                                )
+                            }
+
+                            // Gợi ý phím tay cầm khi đang dùng tay cầm vật lý / TV
+                            if (physicalControllerConnected) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        .background(RavnoColors.Bg)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    HudFooterActionButton(
-                                        icon = Icons.Default.Refresh,
-                                        label = config.tr("Tải lại", "Reload"),
-                                        onClick = {
-                                            markUserInteraction()
-                                            onReloadPage()
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("hud_expanded_reload_button")
-                                    )
-                                    HudFooterActionButton(
-                                        icon = Icons.Default.Home,
-                                        label = config.tr("Trang chủ", "Home"),
-                                        onClick = {
-                                            markUserInteraction()
-                                            showExitConfirmDialog = true
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("hud_expanded_go_home_card")
-                                    )
-                                    HudFooterActionButton(
-                                        icon = Icons.Default.Tune,
-                                        label = config.tr("Cài đặt", "Settings"),
-                                        onClick = {
-                                            markUserInteraction()
-                                            onOpenSettings()
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("hud_expanded_video_settings_card")
-                                    )
-                                    HudFooterActionButton(
-                                        icon = Icons.AutoMirrored.Filled.ExitToApp,
-                                        label = config.tr("Thoát", "Exit"),
-                                        isDanger = true,
-                                        onClick = {
-                                            markUserInteraction()
-                                            AppLogger.info("UI", "HUD exit dialog opened")
-                                            showExitConfirmDialog = true
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("hud_expanded_home_button")
+                                    Text(
+                                        text = "A ${stringResource(R.string.popup_hint_select)} · B ${stringResource(R.string.popup_hint_back)} · LB/RB ${config.tr("Đổi mục", "Tabs")}",
+                                        color = RavnoColors.Muted,
+                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            }
                         }
                     }
-                }
-
-                // Banner cảnh báo nhỏ tự ẩn (nhiệt độ / pin yếu / chuyển mạng)
-                val currentBanner = autoHudBannerText
-                if (currentBanner != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    HudNoteCard(
-                        text = currentBanner,
-                        isWarning = true,
-                        onClick = { autoHudBannerText = null },
-                        modifier = Modifier
-                            .widthIn(max = 270.dp)
-                            .testTag(autoHudBannerTag)
-                    )
                 }
             }
         }
@@ -928,9 +891,10 @@ fun FloatingHud(
 private fun HudMinimizedPill(
     config: AppConfig,
     telemetry: com.example.cloudplay.StreamTelemetry,
+    recorderState: com.example.cloudplay.ScreenRecorderState,
     isAnchoredRight: Boolean,
     motionEnabled: Boolean,
-    onExpandToCompact: () -> Unit
+    onOpenPanel: () -> Unit
 ) {
     val chevIcon = if (isAnchoredRight) {
         Icons.AutoMirrored.Filled.KeyboardArrowLeft
@@ -943,7 +907,7 @@ private fun HudMinimizedPill(
         modifier = Modifier
             .height(40.dp)
             .xboxPressScale(enabled = motionEnabled, pressedScale = 0.94f)
-            .clickable(onClick = onExpandToCompact)
+            .clickable(onClick = onOpenPanel)
             .padding(
                 start = if (isAnchoredRight) 10.dp else 8.dp,
                 end = if (isAnchoredRight) 8.dp else 10.dp
@@ -953,7 +917,7 @@ private fun HudMinimizedPill(
         if (!isAnchoredRight) {
             Icon(
                 imageVector = chevIcon,
-                contentDescription = config.tr("Mở menu nhanh", "Open quick menu"),
+                contentDescription = config.tr("Mở bảng điều khiển", "Open control panel"),
                 tint = HudInk,
                 modifier = Modifier.size(18.dp)
             )
@@ -964,172 +928,26 @@ private fun HudMinimizedPill(
             fontSize = 13.sp,
             showMsSuffix = false
         )
+        if (recorderState.isRecording) {
+            val m = recorderState.elapsedSeconds / 60
+            val s = recorderState.elapsedSeconds % 60
+            Text(
+                text = "● %02d:%02d".format(m, s),
+                color = HudDanger,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = JetBrainsMonoFontFamily,
+                maxLines = 1
+            )
+        }
         if (isAnchoredRight) {
             Icon(
                 imageVector = chevIcon,
-                contentDescription = config.tr("Mở menu nhanh", "Open quick menu"),
+                contentDescription = config.tr("Mở bảng điều khiển", "Open control panel"),
                 tint = HudInk,
                 modifier = Modifier.size(18.dp)
             )
         }
-    }
-}
-
-@Composable
-private fun HudCompactRail(
-    config: AppConfig,
-    telemetry: com.example.cloudplay.StreamTelemetry,
-    isAnchoredRight: Boolean,
-    maxHeight: androidx.compose.ui.unit.Dp,
-    gamepadActive: Boolean,
-    recorderState: com.example.cloudplay.ScreenRecorderState,
-    expandFocusRequester: FocusRequester,
-    onExpand: () -> Unit,
-    onToggleGamepad: () -> Unit,
-    onToggleRecording: () -> Unit,
-    onReload: () -> Unit,
-    onMinimize: () -> Unit,
-    onRequestExit: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(56.dp)
-            .heightIn(max = maxHeight)
-            .verticalScroll(rememberScrollState())
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        HudPingDotIndicator(
-            pingMs = if (telemetry.rttMs > 0) telemetry.rttMs else null,
-            hasSample = telemetry.hasStatsSample,
-            fontSize = 12.sp,
-            showMsSuffix = false,
-            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
-        )
-
-        // Mở rộng (.on)
-        HudRailButton(
-            icon = Icons.Default.OpenInFull,
-            contentDescription = config.tr("Mở rộng", "Expand"),
-            bgColor = HudSelBg,
-            tint = HudAccent,
-            onClick = onExpand,
-            modifier = Modifier
-                .focusRequester(expandFocusRequester)
-                .testTag("hud_expand_button")
-        )
-
-        // Tay cầm ảo
-        HudRailButton(
-            icon = Icons.Default.SportsEsports,
-            contentDescription = config.tr("Tay cầm ảo", "Virtual Gamepad"),
-            bgColor = if (gamepadActive) HudSelBg else Color.Transparent,
-            tint = if (gamepadActive) HudAccent else HudInk,
-            onClick = onToggleGamepad,
-            modifier = Modifier.testTag("hud_toggle_controller_button")
-        )
-
-        // Quay màn hình (hiển thị MM:SS khi đang quay)
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(if (recorderState.isRecording) HudDangerBg else Color.Transparent)
-                .gamepadClickable(cornerRadius = 13.dp, onClick = onToggleRecording)
-                .testTag("hud_record_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FiberManualRecord,
-                    contentDescription = config.tr("Quay màn hình", "Record screen"),
-                    tint = if (recorderState.isRecording) HudDanger else HudInk,
-                    modifier = Modifier.size(if (recorderState.isRecording) 16.dp else 20.dp)
-                )
-                if (recorderState.isRecording) {
-                    val m = recorderState.elapsedSeconds / 60
-                    val s = recorderState.elapsedSeconds % 60
-                    Text(
-                        text = "%02d:%02d".format(m, s),
-                        color = HudDanger,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-
-        // Tải lại
-        HudRailButton(
-            icon = Icons.Default.Refresh,
-            contentDescription = config.tr("Tải lại", "Reload"),
-            bgColor = Color.Transparent,
-            tint = HudInk,
-            onClick = onReload
-        )
-
-        Box(
-            modifier = Modifier
-                .padding(vertical = 2.dp)
-                .size(width = 28.dp, height = 1.dp)
-                .background(HudLine)
-        )
-
-        // Thu nhỏ
-        HudRailButton(
-            icon = if (isAnchoredRight) {
-                Icons.AutoMirrored.Filled.KeyboardArrowRight
-            } else {
-                Icons.AutoMirrored.Filled.KeyboardArrowLeft
-            },
-            contentDescription = config.tr("Thu nhỏ", "Minimize"),
-            bgColor = Color.Transparent,
-            tint = HudInk,
-            onClick = onMinimize,
-            modifier = Modifier.testTag("hud_minimize_button")
-        )
-
-        // Thoát
-        HudRailButton(
-            icon = Icons.AutoMirrored.Filled.ExitToApp,
-            contentDescription = config.tr("Thoát game", "Exit game"),
-            bgColor = Color.Transparent,
-            tint = HudDanger,
-            onClick = onRequestExit,
-            modifier = Modifier.testTag("hud_home_button")
-        )
-    }
-}
-
-@Composable
-private fun HudRailButton(
-    icon: ImageVector,
-    contentDescription: String,
-    bgColor: Color,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(bgColor)
-            .gamepadClickable(cornerRadius = 13.dp, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(21.dp)
-        )
     }
 }
 

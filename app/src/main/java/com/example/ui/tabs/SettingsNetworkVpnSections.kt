@@ -239,6 +239,7 @@ internal fun SettingsLanguageBasicSection(
                     }
                 }
 
+                val effectiveAppLang = if (config.appLanguage.visibleInPicker) config.appLanguage else AppLanguage.ENGLISH
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -250,7 +251,7 @@ internal fun SettingsLanguageBasicSection(
                     ).forEach { (lang, label, tag) ->
                         RavnoSelectableSegment(
                             label = label,
-                            selected = config.appLanguage == lang,
+                            selected = effectiveAppLang == lang,
                             onClick = { SettingsRepository.updateAppLanguage(lang) },
                             cornerRadius = 10.dp,
                             minHeight = 40.dp,
@@ -273,7 +274,7 @@ internal fun SettingsLanguageBasicSection(
                     AppLanguage.INDONESIAN,
                     AppLanguage.THAI,
                     AppLanguage.RUSSIAN
-                )
+                ).filter { it.visibleInPicker }
                 worldLanguages.chunked(2).forEach { rowLangs ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),

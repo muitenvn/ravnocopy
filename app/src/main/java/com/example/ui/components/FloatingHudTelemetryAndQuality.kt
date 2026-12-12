@@ -35,16 +35,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.data.AppConfig
 import com.example.data.CellularOptimizationMode
 import com.example.data.SettingsRepository
+import com.example.data.StreamFpsCap
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.vpn.NetworkMode
 import com.example.vpn.VpnConnectionState
 import kotlin.math.roundToInt
 
 /**
- * Tab "Mạng" trong Menu nổi mở rộng (chuẩn hud-mockup.html: .stats + .g2 + .note + accordion + VPN row).
+ * Tab "Mạng" trong bảng điều khiển trong game thống nhất.
  */
 @Composable
 internal fun HudNetworkTabContent(
@@ -55,6 +59,7 @@ internal fun HudNetworkTabContent(
     adaptiveQualityState: com.example.cloudplay.AdaptiveQualityState,
     isThermalWarmOrHot: Boolean,
     onInteraction: () -> Unit,
+    onToggleWifiSpeedFirst: (Boolean) -> Unit,
     onToggleNetwork: () -> Unit
 ) {
     val context = LocalContext.current
@@ -337,10 +342,56 @@ internal fun HudNetworkTabContent(
             }
         }
 
+        // Network type & signal summary + Low-latency Wi-Fi lock (merged from old Device tab)
+        val netSummary = when {
+            networkStatus.isWifi -> {
+                val band = when (networkStatus.physicalType) {
+                    com.example.cloudplay.PhysicalNetworkType.WIFI_6GHZ -> "Wi-Fi 6GHz"
+                    com.example.cloudplay.PhysicalNetworkType.WIFI_5GHZ -> "Wi-Fi 5GHz"
+                    com.example.cloudplay.PhysicalNetworkType.WIFI_2_4GHZ -> "Wi-Fi 2.4GHz"
+                    else -> "Wi-Fi"
+                }
+                if (networkStatus.isWeakWifiSignal) config.tr("$band · sóng yếu", "$band · weak")
+                else config.tr("$band · sóng tốt", "$band · good")
+            }
+            networkStatus.isCellular -> {
+                if (networkStatus.isWeakCellularSignal) config.tr("4G/5G · sóng yếu", "4G/5G · weak")
+                else config.tr("4G/5G · ổn định", "4G/5G · stable")
+            }
+            else -> config.tr("Đang kết nối", "Active")
+        }
+
+        HudSurfaceRow {
+            Text(
+                text = config.tr("Kết nối", "Connection"),
+                color = HudInk,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = netSummary,
+                color = if (networkStatus.isWeakWifiSignal || networkStatus.isWeakCellularSignal) HudWarn else HudMuted,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        HudSwitchRow(
+            title = config.tr("Ưu tiên phản hồi mượt", "Low-latency Wi-Fi lock"),
+            checked = config.wifiSpeedFirstPriority,
+            onCheckedChange = {
+                onInteraction()
+                onToggleWifiSpeedFirst(it)
+            },
+            testTag = "hud_wifi_speed_first_switch"
+        )
+
         // VPN quick switch row
         val isVpnOn = vpnState.mode != NetworkMode.DIRECT_NETWORK
         HudSurfaceRow(minHeight = 42.dp) {
-            val hudModeName = androidx.compose.ui.res.stringResource(com.example.R.string.vpn_mode_bypass)
+            val hudModeName = stringResource(R.string.vpn_mode_bypass)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = hudModeName,
@@ -434,7 +485,7 @@ private fun HudDiagLayerRow(label: String, value: String, isWarnOrBad: Boolean) 
 }
 
 /**
- * Tab "Hình ảnh" trong Menu nổi mở rộng (chuẩn hud-mockup.html, KHÔNG có nút giả "Đồng bộ lại khung hình").
+ * Tab "Hình ảnh" trong bảng điều khiển trong game thống nhất (gộp cả cài đặt chất lượng, FPS và màu sắc).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -452,65 +503,110 @@ internal fun HudImageTabContent(
     onSelectLadderStep: (Int) -> Unit,
     onToggleAutoAdapting: (Boolean) -> Unit
 ) {
+    val isEn = config.isEnglishUI()
     val liveMbps = adaptiveQualityState.smoothBitrateMbps.coerceIn(1.0, 20.0)
     val liveBufMs = adaptiveQualityState.smoothBufferMs.roundToInt().coerceIn(8, 45)
     val currentStep = adaptiveQualityState.currentStepIndex
     val stepMbps = adaptiveQualityState.currentStep.targetBitrateMbps.roundToInt()
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HudSectionLabel(config.tr("Chất lượng truyền tải", "Stream quality"))
-
-        // 5 options from CellularOptimizationMode (Auto, 720p, 900p, 1080p, 1080p+)
-        val modeOptions = listOf(
-            CellularOptimizationMode.AUTO to config.tr("Tự động", "Auto"),
-            CellularOptimizationMode.DATA_SAVER_HIGH_SPEED to "720p",
-            CellularOptimizationMode.MEDIUM to "900p",
-            CellularOptimizationMode.HIGH to "1080p",
-            CellularOptimizationMode.MAX_SPEED_UNCAPPED to "1080p+"
-        )
-        val selectedModeIdx = modeOptions.indexOfFirst { it.first == config.cellularMode }.coerceAtLeast(0)
-        Row(
+        // Độ phân giải (gộp duy nhất 1 chỗ, dùng RavnoSelectableSegment)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(HudSurface)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            modeOptions.forEach { (mode, shortLabel) ->
-                val selected = config.cellularMode == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) HudSelBg else Color.Transparent)
-                        .gamepadClickable(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.qs_resolution_label),
+                    color = HudInk,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = config.cellularMode.localizedSubtitle(isEn),
+                    color = HudMuted,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            val modeOptions = listOf(
+                CellularOptimizationMode.AUTO to stringResource(R.string.qs_res_auto),
+                CellularOptimizationMode.DATA_SAVER_HIGH_SPEED to "720p",
+                CellularOptimizationMode.MEDIUM to "900p",
+                CellularOptimizationMode.HIGH to "1080p",
+                CellularOptimizationMode.MAX_SPEED_UNCAPPED to "1080p+"
+            )
+            val selectedModeIdx = modeOptions.indexOfFirst { it.first == config.cellularMode }.coerceAtLeast(0)
+
+            @Composable
+            fun ResolutionRow(indices: IntRange) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    for (idx in indices) {
+                        val (mode, shortLabel) = modeOptions[idx]
+                        RavnoSelectableSegment(
+                            label = shortLabel,
+                            selected = idx == selectedModeIdx,
+                            onClick = {
+                                onInteraction()
+                                onSelectCellularMode(mode)
+                            },
                             cornerRadius = 9.dp,
+                            minHeight = 36.dp,
+                            fontSize = 12.sp,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            testTagName = "hud_resolution_opt_$idx",
                             onStepHorizontal = { dir ->
                                 val nextIdx = (selectedModeIdx + dir).coerceIn(0, modeOptions.lastIndex)
                                 if (nextIdx != selectedModeIdx) {
                                     onInteraction()
                                     onSelectCellularMode(modeOptions[nextIdx].first)
                                 }
-                            }
-                        ) {
-                            onInteraction()
-                            onSelectCellularMode(mode)
-                        }
-                        .padding(horizontal = 2.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = shortLabel,
-                        color = if (selected) HudAccent else HudMuted,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1
-                    )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
+
+            ResolutionRow(0..2)
+            ResolutionRow(3..4)
+
+            Text(
+                text = stringResource(R.string.qs_resolution_legend),
+                color = HudFaint,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+
+        // Giới hạn FPS (gộp từ bảng cài đặt nhanh)
+        HudSectionLabel(stringResource(R.string.qs_fps_label))
+        val fpsEntries = StreamFpsCap.entries
+        HudSegmentedControl(
+            options = fpsEntries.map { "${it.fps} FPS" },
+            selectedIndex = fpsEntries.indexOf(config.streamFpsCap).coerceAtLeast(0),
+            onSelect = { idx ->
+                onInteraction()
+                fpsEntries.getOrNull(idx)?.let { SettingsRepository.updateStreamFpsCap(it) }
+            },
+            tagPrefix = "hud_fps_cap_seg"
+        )
 
         HudSwitchRow(
             title = config.tr("Làm nét", "Clarity boost"),
@@ -518,26 +614,30 @@ internal fun HudImageTabContent(
             onCheckedChange = {
                 onInteraction()
                 onToggleClarityBoost(it)
-            }
+            },
+            testTag = "hud_clarity_boost_switch"
         )
 
         HudSwitchRow(
-            title = config.tr("Giảm nền", "Reduce background GPU"),
+            title = stringResource(R.string.qs_gpu_reduction),
+            subtitle = stringResource(R.string.qs_gpu_reduction_sub),
             checked = config.gpuLoadReductionEnabled,
             onCheckedChange = {
                 onInteraction()
                 SettingsRepository.updateGpuLoadReductionEnabled(it)
-            }
+            },
+            testTag = "hud_gpu_reduction_switch"
         )
 
         HudSwitchRow(
-            title = config.tr("Chế độ máy yếu", "Low-end device mode"),
-            subtitle = config.tr("Nhẹ 5 Mbps, giữ máy mát", "Light 5 Mbps stream, runs cool"),
+            title = stringResource(R.string.qs_low_end_mode),
+            subtitle = stringResource(R.string.qs_low_end_mode_sub),
             checked = config.lowEndDeviceMode,
             onCheckedChange = {
                 onInteraction()
                 SettingsRepository.updateLowEndDeviceMode(it)
-            }
+            },
+            testTag = "hud_low_end_mode_switch"
         )
 
         HudSwitchRow(
@@ -546,7 +646,8 @@ internal fun HudImageTabContent(
             onCheckedChange = {
                 onInteraction()
                 onToggleHideStreamStats(it)
-            }
+            },
+            testTag = "hud_hide_stats_switch"
         )
 
         // Trần SDP & Bộ đệm
@@ -574,24 +675,19 @@ internal fun HudImageTabContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (adaptiveQualityState.isAutoAdapting) HudSelBg else HudSurface2)
-                        .gamepadClickable(cornerRadius = 9.dp) {
-                            onInteraction()
-                            onToggleAutoAdapting(!adaptiveQualityState.isAutoAdapting)
-                        }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = config.tr("Tự động", "Auto"),
-                        color = if (adaptiveQualityState.isAutoAdapting) HudAccent else HudMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                RavnoSelectableSegment(
+                    label = config.tr("Tự động", "Auto"),
+                    selected = adaptiveQualityState.isAutoAdapting,
+                    onClick = {
+                        onInteraction()
+                        onToggleAutoAdapting(!adaptiveQualityState.isAutoAdapting)
+                    },
+                    cornerRadius = 9.dp,
+                    minHeight = 32.dp,
+                    fontSize = 11.sp,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                    testTagName = "hud_sdp_auto_toggle"
+                )
                 val maxIdx = (adaptiveQualityState.ladderSteps.size - 1).coerceAtLeast(0)
                 HudStepperControl(
                     valueText = "${stepMbps}M",
@@ -607,10 +703,65 @@ internal fun HudImageTabContent(
             }
         }
 
+        // Màu sắc hình ảnh (gộp từ bảng cài đặt nhanh)
+        HudSectionLabel(config.tr("Màu sắc & hiển thị", "Color & display"))
+
+        HudSliderRow(
+            label = stringResource(R.string.qs_brightness),
+            valueText = "${config.videoBrightness}%",
+            value = config.videoBrightness.toFloat(),
+            valueRange = 80f..130f,
+            stepSizeOverride = 5f,
+            onValueChange = {
+                onInteraction()
+                SettingsRepository.updateVideoBrightness(it.roundToInt())
+            },
+            modifier = Modifier.testTag("hud_video_brightness_slider")
+        )
+
+        HudSliderRow(
+            label = stringResource(R.string.qs_contrast),
+            valueText = "${config.videoContrast}%",
+            value = config.videoContrast.toFloat(),
+            valueRange = 80f..140f,
+            stepSizeOverride = 5f,
+            onValueChange = {
+                onInteraction()
+                SettingsRepository.updateVideoContrast(it.roundToInt())
+            },
+            modifier = Modifier.testTag("hud_video_contrast_slider")
+        )
+
+        HudSliderRow(
+            label = stringResource(R.string.qs_saturation),
+            valueText = "${config.videoSaturation}%",
+            value = config.videoSaturation.toFloat(),
+            valueRange = 80f..150f,
+            stepSizeOverride = 5f,
+            onValueChange = {
+                onInteraction()
+                SettingsRepository.updateVideoSaturation(it.roundToInt())
+            },
+            modifier = Modifier.testTag("hud_video_saturation_slider")
+        )
+
+        HudButton(
+            text = stringResource(R.string.qs_reset_video_defaults),
+            onClick = {
+                onInteraction()
+                SettingsRepository.resetVideoDisplayDefaults()
+            },
+            style = HudButtonStyle.DEFAULT,
+            minHeight = 38.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("hud_reset_video_defaults_btn")
+        )
+
         if (networkStatus.isWeakWifiSignal || networkStatus.isWeakCellularSignal) {
             HudNoteCard(
-                text = androidx.compose.ui.res.stringResource(
-                    com.example.R.string.hud_note_weak_signal,
+                text = stringResource(
+                    R.string.hud_note_weak_signal,
                     liveBufMs,
                     String.format("%.1f", liveMbps)
                 ),
@@ -620,9 +771,9 @@ internal fun HudImageTabContent(
 
         HudNoteCard(
             text = if (isThermalWarmOrHot) {
-                androidx.compose.ui.res.stringResource(com.example.R.string.hud_note_thermal_warm)
+                stringResource(R.string.hud_note_thermal_warm)
             } else {
-                androidx.compose.ui.res.stringResource(com.example.R.string.hud_note_quality_next_session)
+                stringResource(R.string.hud_note_quality_next_session)
             },
             isWarning = isThermalWarmOrHot
         )

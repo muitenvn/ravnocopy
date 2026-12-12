@@ -453,7 +453,7 @@ private fun PadFindTvScreen(
                         .testTag("pad_language_btn")
                 ) {
                     Text(
-                        text = lang.badge,
+                        text = lang.effectiveBadge(),
                         color = PadInk,
                         fontSize = m.captionFont,
                         fontWeight = FontWeight.Bold
