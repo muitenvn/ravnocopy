@@ -802,7 +802,7 @@ object RemotePadTvServer {
                             clientDeviceId = authFrame.deviceId,
                             candidateHmacHex = authFrame.quickTokenHmacHex
                         )
-                    if (!validQuick || pending == null) {
+                    if (!validQuick) {
                         sendFrame(
                             writer,
                             RemoteControlFrame.AuthFail(

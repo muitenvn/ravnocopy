@@ -181,13 +181,13 @@ fun DashboardScreen(
         showOverflowMenu || showLanguageMenu || showSwitchToTvConfirm
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-    val useSideNavigationRail = maxWidth >= 600.dp || (maxWidth > maxHeight && maxWidth >= 480.dp)
-    val currentTabTitle = when (currentTab) {
-        DashboardTab.HOME -> config.tr("Trang chủ", "Home")
-        DashboardTab.LIBRARY -> config.tr("Thư viện", "Library")
-        DashboardTab.SERVERS -> config.tr("Máy chủ", "Servers")
-        DashboardTab.SETTINGS -> config.tr("Cài đặt", "Settings")
-    }
+        val useSideNavigationRail = maxWidth >= 600.dp || (maxWidth > maxHeight && maxWidth >= 480.dp)
+        val currentTabTitle = when (currentTab) {
+            DashboardTab.HOME -> config.tr("Trang chủ", "Home")
+            DashboardTab.LIBRARY -> config.tr("Thư viện", "Library")
+            DashboardTab.SERVERS -> config.tr("Máy chủ", "Servers")
+            DashboardTab.SETTINGS -> config.tr("Cài đặt", "Settings")
+        }
 
     val renderTabBody: @Composable (Modifier) -> Unit = { contentModifier ->
         com.example.ui.components.CyberBackdrop(modifier = contentModifier) {
